@@ -571,19 +571,30 @@ impl App {
         result: Result<String, String>,
     ) -> wry::Result<()> {
         let extensions = &mut self.extensions;
-        let Some(saved) = extensions.kept.extensions.iter_mut().find(|saved| saved.id == id) else { return Ok(()) };
-        match result {
-            Ok(running) => {
+        let saved = extensions.kept.extensions.iter_mut().find(|saved| saved.id == id && saved.accepted);
+        match (result, saved) {
+            (Ok(running), Some(saved)) => {
                 // The same folder always gets the same name.
                 extensions.kept.gone.remove(&running);
                 saved.running = Some(running);
+                if !saved.enabled {
+                    // The user has turned it off while it was loading, which has turned it on.
+                    extensions.applied.remove(&profile);
+                }
+                extensions.renewed.insert((profile, id.to_owned()));
                 extensions.save();
             }
-            Err(error) => {
+            (Ok(running), None) => {
+                // The user has removed it in the meantime.
+                extensions.kept.gone.insert(running);
+                extensions.applied.remove(&profile);
+                extensions.save();
+            }
+            (Err(_), None) => return Ok(()),
+            (Err(error), Some(saved)) => {
                 eprintln!("alp: cannot load an extension: {error}");
                 saved.enabled = false;
                 extensions.problem = Some(format!("WebView2 cannot run this extension: {error}"));
-                extensions.renewed.remove(&(profile, id.to_owned()));
                 // The profiles may still have an older version, or have it already.
                 extensions.applied.clear();
                 extensions.save();
@@ -654,8 +665,12 @@ impl App {
                 done
             }));
         }
+        let start = Instant::now();
         self.apply_extensions()?;
-        Ok(self.extensions.worker.is_some().then(|| Instant::now() + WORKER_CHECK))
+        // What was due before belongs to a profile without a page, which has to wait for one.
+        let retries = self.extensions.applied.values().flatten().copied().filter(|due| *due > start);
+        let check = self.extensions.worker.is_some().then(|| start + WORKER_CHECK);
+        Ok(retries.chain(check).min())
     }
 
     fn finish_downloads(&mut self, downloaded: Downloaded) -> wry::Result<()> {
@@ -728,8 +743,6 @@ impl App {
             };
             let kept = &self.extensions.kept;
             let wanted: Vec<_> = kept.extensions.iter().filter(|saved| saved.accepted).map(wanted).collect();
-            let new = wanted.iter().filter(|extension| extension.is_new && extension.enabled);
-            let new: Vec<_> = new.map(|extension| (tab.logins, extension.id.clone())).collect();
             let (events, changes, profile) = (self.factory.proxy.clone(), self.factory.proxy.clone(), tab.logins);
             let gone = kept.gone.iter().cloned().collect();
             // If it fails, the answer sets when to try again.
@@ -740,7 +753,6 @@ impl App {
             platform::apply_extensions(&page.webview, wanted, gone, loaded, move |result| {
                 let _ = changes.send_event(UserEvent::ExtensionsApplied(profile, result));
             });
-            self.extensions.renewed.extend(new);
         }
         Ok(())
     }
