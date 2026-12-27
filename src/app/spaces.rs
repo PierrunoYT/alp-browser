@@ -10,15 +10,11 @@ use wry::WebView;
 
 use crate::{
     App, UserEvent, platform,
-    session::{self, Folder, FolderId, SessionFile, Space, SpaceId},
+    session::{self, Folder, FolderId, SessionFile, Space, SpaceId, logins_in},
     start::START,
     tab::{Tab, TabId},
     unix_time,
 };
-
-fn logins_in(spaces: &[Space]) -> Vec<SpaceId> {
-    spaces.iter().filter(|space| space.own_logins || space.had_logins).map(|space| space.id).collect()
-}
 
 impl App {
     /// Whether the sidebar shows one space at a time. The tabs at the top belong to all of them.
@@ -148,7 +144,7 @@ impl App {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            self.clearing.clear();
+            self.clearing.retain(|(_, space, _)| *space != Some(logins));
             self.delete_logins(logins)
         }
     }
@@ -262,7 +258,7 @@ impl App {
             if self.shell_focused.get() { &self.factory.shell } else { self.tabs[self.active].webview() };
         self.focus_webview(focused)?;
         platform::clear_site_data(&page.webview)?;
-        self.clearing.push((Instant::now(), page));
+        self.clearing.push((Instant::now(), space, page));
         Ok(())
     }
 
@@ -271,17 +267,18 @@ impl App {
         if self.has_own_logins { logins_in(&self.spaces) } else { Vec::new() }
     }
 
-    /// The same for all windows, as only the main one knows the spaces of the user.
-    fn all_used_logins(&self) -> Vec<SpaceId> {
-        if self.session.is_some() || !platform::has_own_logins(&self.factory.shell) {
-            return self.used_logins();
+    /// The same for all windows, as only the main one knows the spaces of the user. Includes those of deleted spaces
+    /// that undoing something could still bring back.
+    fn all_used_logins(&self) -> wry::Result<Vec<SpaceId>> {
+        if self.session.is_some() {
+            let mut spaces = self.used_logins();
+            spaces.extend(self.deleted_spaces.iter().filter(|id| self.steps.has_gone_space(**id)));
+            return Ok(spaces);
         }
-        let spaces = platform::profile_dir().map(|folder| SessionFile::spaces(&folder)).transpose();
-        let spaces = spaces.unwrap_or_else(|error| {
-            eprintln!("alp: cannot read the spaces of the main window: {error}");
-            None
-        });
-        logins_in(&spaces.unwrap_or_default())
+        match platform::profile_dir().filter(|_| platform::has_own_logins(&self.factory.shell)) {
+            Some(folder) => Ok(SessionFile::logins(&folder)?),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// Deletes what websites have kept in a space with its own logins. Its pages must be gone.
@@ -345,10 +342,7 @@ impl App {
         }
         self.forget_mail(None)?;
         // All pages without own logins share their data. On Windows, the toolbar has a profile of its own.
-        let mut spaces = self.all_used_logins();
-        // Undoing something could still bring these back.
-        spaces.extend(self.deleted_spaces.iter().filter(|id| self.steps.has_gone_space(**id)));
-        let spaces = spaces.into_iter().map(Some);
+        let spaces = self.all_used_logins()?.into_iter().map(Some);
         for space in std::iter::once(None).chain(spaces) {
             let open = self.tabs.iter().filter(|tab| tab.logins == space).find_map(|tab| tab.page.as_ref());
             match open {

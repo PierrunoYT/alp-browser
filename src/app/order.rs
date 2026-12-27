@@ -123,21 +123,18 @@ impl App {
 
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
-            let mut has_other_space = false;
             let place = step.before.place(tab.id).filter(|place| step.moved.contains(&place.id));
             if let Some(place) = place {
-                has_other_space = tab.space != place.space;
                 (tab.pinned, tab.favorite, tab.space) = (place.pinned, place.favorite, place.space);
                 (tab.home, tab.folder) = (step.home(place, tab.home.take()), place.folder);
             }
             let (space, folders) = (tab.space, &self.folders);
             tab.folder.take_if(|id| !folders.iter().any(|folder| (folder.id, folder.space) == (*id, space)));
-            let (id, favorite) = (tab.id, tab.favorite);
-            // A split only has tabs of one space, besides favorites.
-            if has_other_space || !favorite && self.has_split_outside(id, space) {
-                self.leave_split(id);
-            }
         }
+        let tabs = &self.tabs;
+        step.leave_splits(&mut self.splits, |id| {
+            tabs.iter().find(|tab| tab.id == id && !tab.favorite).map(|tab| tab.space)
+        });
         let source = step.before.tabs.iter().find(|tab| step.moved.contains(&tab.id)).map(|tab| tab.space);
         for id in step.new_spaces {
             let is_used = self.tabs.iter().any(|tab| tab.space == id && !tab.favorite)

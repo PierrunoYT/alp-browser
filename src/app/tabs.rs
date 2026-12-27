@@ -121,16 +121,16 @@ impl App {
         self.steps.rename_tab(old, id);
         self.selection.rename(old, id);
         self.cards.rename_tab(old, id);
+        self.moving.iter_mut().filter(|moving| moving.tab == old).for_each(|moving| moving.tab = id);
         self.closed_now.iter_mut().for_each(|tab| tab.rename_in_split(old, id));
     }
 
-    /// Opens addresses that come from other programs, and shows the window.
-    pub fn open_from_others(&mut self, addresses: impl IntoIterator<Item = String>) -> wry::Result<()> {
+    /// Opens addresses that come from other programs, and shows the window. Returns whether all of them are open.
+    pub fn open_from_others(&mut self, addresses: &[String]) -> wry::Result<bool> {
         let engine = self.settings.get().search;
-        let urls: Vec<String> =
-            addresses.into_iter().filter_map(|address| address::resolve(&address, engine)).collect();
+        let urls: Vec<String> = addresses.iter().filter_map(|address| address::resolve(address, engine)).collect();
         if urls.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         self.factory.window.set_minimized(false);
         self.factory.window.set_focus();
@@ -138,16 +138,18 @@ impl App {
         let first = &self.tabs[0];
         let is_loading = first.url.is_empty() && first.pending.is_none();
         let is_unused = self.tabs.len() == 1 && (is_loading || self.is_new_tab()?);
+        let mut are_open = true;
         for url in &urls {
             self.enter_space_for(url);
             if let Err(error) = self.open_tab(Some(url)) {
                 eprintln!("alp: cannot open {url}: {error}");
+                are_open = false;
             }
         }
         if is_unused && self.tabs.len() > 1 {
             self.close(0)?;
         }
-        Ok(())
+        Ok(are_open)
     }
 
     /// Shows the space that the rules of the user name for an address, before a tab for it opens.
@@ -197,6 +199,8 @@ impl App {
             if let Some((url, state)) = &tab.kept
                 // The user may want another page now.
                 && tab.pending.as_ref() == Some(url)
+                // The pages before and after it belong to the logins that the tab had.
+                && tab.logins == logins
             {
                 let page = self.factory.build_page(tab.id, None, None, logins)?;
                 platform::apply_filter(&page.webview, &page.hooks, &self.factory.blocker, url);

@@ -197,7 +197,8 @@ impl App {
         add(self.has_spaces(), "Copy this space to share", Command::ShareSpace);
         add(split.is_some(), "Copy this split view to share", Command::ShareSplit);
         add(true, "Close tab", Command::CloseActiveTab);
-        add(true, "Archive other tabs", Command::CloseOtherTabs(base));
+        let others = if self.can_archive() { "Archive other tabs" } else { "Close other tabs" };
+        add(true, others, Command::CloseOtherTabs(base));
         add(!self.folders.is_empty(), "Open all folders", Command::OpenAllFolders(true));
         add(!self.folders.is_empty(), "Close all folders", Command::OpenAllFolders(false));
         add(true, "Close all tabs that are not pinned", Command::CloseUnpinned);

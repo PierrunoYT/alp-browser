@@ -219,7 +219,7 @@ impl App {
                 self.settle_focus()?;
                 if self.tabs[self.active].id == id {
                     self.page_fullscreen = fullscreen;
-                    self.show_pages()?;
+                    self.show_beside_fullscreen()?;
                     self.note_fullscreen(fullscreen.then_some(id))?;
                     self.apply_fullscreen()?;
                 }
@@ -322,7 +322,13 @@ impl App {
             }
             UserEvent::HandedOver => {
                 if let Some(folder) = platform::profile_dir() {
-                    self.open_from_others(handover::receive(&folder))?;
+                    for handed in handover::receive(&folder) {
+                        let opened = self.open_from_others(&handed.addresses);
+                        handed.answer(*opened.as_ref().unwrap_or(&false));
+                        if let Err(error) = opened {
+                            eprintln!("alp: cannot open what another window has sent: {error}");
+                        }
+                    }
                 }
             }
             UserEvent::AnywherePressed => return self.run(Command::NewSmallWindow),

@@ -8,20 +8,23 @@ use crate::{
     App,
     command::Command,
     session::{FolderId, Space, SpaceId},
-    split::{self, Side},
+    split::{self, Side, Split},
     start::START,
     tab::{Tab, TabId},
 };
 
 impl App {
-    /// The tabs that the user sees, in their order. Those in closed folders are not among them.
+    /// The tabs that the user sees, in their order. Those in closed folders are not among them, unless they use the camera
+    /// or microphone.
     fn visible_tabs(&self) -> Vec<TabId> {
         let main = self.split_base();
         let is_open = |id: FolderId| {
             self.folders.iter().filter(|folder| self.is_folder_inside(id, folder.id)).all(|folder| folder.open)
         };
         let shown = self.shown_tabs().into_iter().map(|index| &self.tabs[index]);
-        let is_visible = |tab: &&Tab| tab.id == main || !self.has_spaces() || tab.folder.is_none_or(is_open);
+        let is_visible = |tab: &&Tab| {
+            tab.id == main || tab.is_recording() || !self.has_spaces() || tab.folder.is_none_or(is_open)
+        };
         shown.filter(is_visible).map(|tab| tab.id).collect()
     }
 
@@ -77,13 +80,13 @@ impl App {
         first.push((format!("{name} {count} tabs"), Command::MuteTabs { ids: ids.clone(), muted }));
         first.push((format!("Copy links to {count} tabs"), Command::CopyTabLinks(ids.clone())));
         if count <= split::MAX_TABS {
-            first.push((format!("Open {count} tabs as split view"), Command::SplitTabs(ids.clone())));
+            let warning = self.split_warning(ids[0], &ids);
+            first.push((format!("Open {count} tabs as split view{warning}"), Command::SplitTabs(ids.clone())));
         }
         groups.push(first);
 
         let mut close = vec![(format!("Close {count} tabs"), Command::CloseTabs(ids.clone()))];
-        // With the sidebar, there is an archive at hand.
-        if has_spaces {
+        if self.can_archive() {
             close.push((format!("Archive {count} tabs"), Command::ArchiveTabs(ids.clone())));
         }
         groups.push(close);
@@ -209,8 +212,10 @@ impl App {
             return Ok(());
         }
         let main = self.split_base();
-        self.leave_split(*first);
-        self.split_all(*first, others, Side::Right)?;
+        let Some(split) = Split::new(vec![*first], false, Vec::new()).with(others, *first, Side::Right) else {
+            return Ok(());
+        };
+        self.show_split(split, *first, others)?;
         // The page that the user was on keeps the keyboard.
         match self.position(main).filter(|_| ids.contains(&main)) {
             Some(index) => self.select(index),

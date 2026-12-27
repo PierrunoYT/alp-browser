@@ -121,8 +121,7 @@ impl App {
         }
         self.fullscreen = false;
         self.page_fullscreen = false;
-        // A page in fullscreen was alone.
-        self.show_pages()?;
+        self.show_beside_fullscreen()?;
         self.note_fullscreen(None)?;
         self.apply_fullscreen()
     }
@@ -184,7 +183,7 @@ impl App {
             let height = height.min(all.height - y - 16.0).max(COMMAND_BAR.1);
             let x = page_area.x + ((page_area.width - width) / 2.0).round();
             pages.push((bar, Area { x, y, width, height }));
-        } else if let (Some(area), Some(front)) = (self.landing, self.factory.command_bar.get()) {
+        } else if let (Some((area, _)), Some(front)) = (self.landing, self.factory.command_bar.get()) {
             pages.push((front, area));
         } else if let (Some(area), Some(front)) = (self.card_area(all, page_area), self.factory.command_bar.get()) {
             pages.push((front, area));

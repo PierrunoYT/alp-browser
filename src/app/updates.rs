@@ -34,8 +34,8 @@ impl App {
             eprintln!("alp: {error}");
         }
         let mut next = self.update_blocker().min(self.next_settings_check);
-        self.clearing.retain(|(since, _)| since.elapsed() < CLEARING_TIME);
-        if let Some((since, _)) = self.clearing.first() {
+        self.clearing.retain(|(since, ..)| since.elapsed() < CLEARING_TIME);
+        if let Some((since, ..)) = self.clearing.first() {
             next = next.min(*since + CLEARING_TIME);
         }
         #[cfg(not(windows))]

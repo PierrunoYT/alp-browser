@@ -154,9 +154,13 @@ impl App {
     #[cfg(windows)]
     pub fn suspended(&mut self, id: TabId) -> wry::Result<()> {
         let Some(index) = self.position(id) else { return Ok(()) };
-        // The user may have selected it in the meantime.
-        let is_asleep = self.tabs[index].page.as_ref().is_some_and(|page| platform::is_suspended(&page.webview));
-        self.tabs[index].sleeping = is_asleep && !self.on_screen().contains(&index);
+        if self.on_screen().contains(&index) {
+            // The user has selected it in the meantime.
+            self.wake(index)?;
+        } else {
+            let page = self.tabs[index].page.as_ref();
+            self.tabs[index].sleeping = page.is_some_and(|page| platform::is_suspended(&page.webview));
+        }
         self.render()
     }
 

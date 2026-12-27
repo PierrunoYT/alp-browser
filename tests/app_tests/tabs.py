@@ -426,6 +426,7 @@ def test_lets_unused_tabs_sleep():
     frame = url("b", "frame")
     app.go(url("a", "sleeper", tick=1, frame=frame))
     wait_title("sleeper")
+    app.press("mute")
     popup = url("b", "popup", talk=1, tick=1)
     with_input = {"typed": {"draft": 1}, "hidden": {"draft": "hidden"}, "searched": {"draft": "search"},
                   "framed": {"frame": frame}}
@@ -461,6 +462,16 @@ def test_lets_unused_tabs_sleep():
     for name in with_input:
         check(ticks[name] > 0, f"the tab {name!r} sleeps although it has input of the user")
     check(ticks["opener"] > 0 and ticks["popup"] > 0, "a popup or its opener sleeps, although they need each other")
+    # On Windows, the window is too narrow for tabs of the usual width, and sleeping tabs keep their pages anyway.
+    if not WINDOWS:
+        # Its button does not wake it up. The mouse stays there, as the tab looks different below it.
+        app.rest_on(*app.speaker())
+        time.sleep(0.5)
+        muted = app.sound()
+        app.click(*app.speaker())
+        wait_for("the button did not unmute the tab that sleeps", lambda: app.sound() != muted)
+        time.sleep(1)
+        check(len(ages("sleeper")) == before["sleeper"], "the button has woken the tab up")
     app.press("first tab")
     wait_title("sleeper")
     wait_for("the tab does not wake up", lambda: len(ages("sleeper")) > before["sleeper"])

@@ -301,8 +301,9 @@ struct App {
     /// How often to try again until the next start.
     #[cfg(not(windows))]
     deletion_tries: u32,
-    /// Pages that are only there until the web engine has deleted the data of their websites.
-    clearing: Vec<(Instant, Page)>,
+    /// Pages that are only there until the web engine has deleted the data of their websites, and the space whose own
+    /// logins these are, if they are.
+    clearing: Vec<(Instant, Option<SpaceId>, Page)>,
     /// The tab that was active last in each space.
     last_tabs: HashMap<SpaceId, TabId>,
     /// All tabs that were active, the last one first.
@@ -330,8 +331,8 @@ struct App {
     mouse: (f64, f64),
     /// The gap that the user moves, as the place of the tab before it.
     dragged_gap: Option<usize>,
-    /// Where the tabs would go that the user drags over the page.
-    landing: Option<platform::Area>,
+    /// Where the tabs would go that the user drags over the page, and a warning about their logins.
+    landing: Option<(platform::Area, &'static str)>,
     /// Whether to forget everything when the window closes, except for what the user keeps on purpose, such as
     /// bookmarks. A private window has its own process.
     private: bool,

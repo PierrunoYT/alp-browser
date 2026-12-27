@@ -28,13 +28,13 @@ const FIRST_LINK: Duration = Duration::from_secs(2);
 
 /// A tab that stays here until another window has opened its page.
 pub struct Moving {
-    tab: TabId,
+    pub tab: TabId,
     url: String,
     worker: JoinHandle<io::Result<()>>,
 }
 
 impl App {
-    /// Whether this is a further window next to the main one, whose tabs go to the archive when it closes.
+    /// Whether this is a further window next to the main one, but not a small one.
     pub fn is_another(&self) -> bool {
         self.kind() == Kind::Another
     }
@@ -146,6 +146,6 @@ impl App {
                 Err(error) => eprintln!("alp: cannot open links in another window: {error}"),
             }
         }
-        self.open_from_others(links)
+        self.open_from_others(&links).map(|_| ())
     }
 }

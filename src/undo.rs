@@ -7,7 +7,7 @@
 use crate::{
     TabId,
     session::{Folder, FolderId, Space, SpaceId, arrange_folders},
-    split::Split,
+    split::{self, Split},
     tab::{ClosedTab, Tab},
 };
 
@@ -37,6 +37,8 @@ pub struct Move {
     gone_spaces: Vec<(usize, Space)>,
     /// The spaces that this has made.
     pub new_spaces: Vec<SpaceId>,
+    /// The splits that this has made or changed.
+    new_splits: Vec<Split>,
 }
 
 /// Where a tab was.
@@ -114,6 +116,19 @@ impl Move {
             }
         }
         back
+    }
+
+    /// Takes the splits apart that this has made or changed, once the tabs are back at their places. Others stay as long
+    /// as their tabs are in one space, which `space` tells. It returns `None` for a tab that every space shows.
+    pub fn leave_splits(&self, splits: &mut Vec<Split>, space: impl Fn(TabId) -> Option<SpaceId>) {
+        splits.retain(|split| !self.new_splits.iter().any(|new| new.tabs == split.tabs));
+        for id in &self.moved {
+            let Some(own) = space(*id) else { continue };
+            let is_outside = |other: &TabId| space(*other).is_some_and(|other| other != own);
+            if splits.iter().any(|split| split.tabs.contains(id) && split.tabs.iter().any(is_outside)) {
+                split::leave(splits, *id);
+            }
+        }
     }
 
     /// The folders as they were, and those that are new since. They keep their names, and whether they are open.
@@ -202,6 +217,7 @@ impl Steps {
         step.moved = step.before.tabs.iter().filter(has_moved).map(|tab| tab.id).collect();
         let has_other_home = |tab: &&TabPlace| now.place(tab.id).is_some_and(|now| now.home != tab.home);
         step.homes = step.before.tabs.iter().filter(has_other_home).map(|tab| tab.id).collect();
+        step.new_splits = now.splits.iter().filter(|split| !step.before.splits.contains(split)).cloned().collect();
         step.before.splits.retain(|split| !now.splits.contains(split));
         let is_known = |spaces: &[Space], id: SpaceId| spaces.iter().any(|space| space.id == id);
         let before = step.before.spaces.iter().cloned().enumerate();
@@ -266,10 +282,10 @@ impl Steps {
         for step in &mut self.steps {
             match step {
                 Step::Close(tabs) => tabs.iter_mut().for_each(|tab| tab.rename_in_split(old, id)),
-                Step::Move(Move { before, moved, homes, .. }) => {
+                Step::Move(Move { before, moved, homes, new_splits, .. }) => {
                     let places = before.tabs.iter_mut().map(|tab| &mut tab.id);
                     places.chain(moved).chain(homes).filter(|tab| **tab == old).for_each(|tab| *tab = id);
-                    before.splits.iter_mut().for_each(|split| split.rename(old, id));
+                    before.splits.iter_mut().chain(new_splits).for_each(|split| split.rename(old, id));
                 }
             }
         }
@@ -397,6 +413,38 @@ mod tests {
         let Some(Step::Move(step)) = steps.take() else { panic!("there is no step") };
         assert_eq!((step.moved, step.before.splits), (vec![9], vec![split(&[1, 9])]));
         assert!(step.before.tabs.iter().map(|tab| tab.id).eq([1, 9, 3, 4]));
+    }
+
+    #[test]
+    fn takes_only_the_right_splits_apart() {
+        // The first tab stays in its space, and the others move from another one.
+        let step = |splits_before: &[Split], splits_now: &[Split]| {
+            let mut before = arrangement(&[1, 2, 3, 4]);
+            before.tabs[1..].iter_mut().for_each(|tab| tab.space = 5);
+            before.splits = splits_before.to_vec();
+            let mut now = arrangement(&[1, 2, 3, 4]);
+            now.splits = splits_now.to_vec();
+            let mut steps = Steps::default();
+            steps.start_move(before);
+            steps.finish_move(&now, 0);
+            let Some(Step::Move(step)) = steps.take() else { panic!("there is no step") };
+            step
+        };
+        let left = |step: &Move, splits: &[Split]| {
+            let mut splits = splits.to_vec();
+            step.leave_splits(&mut splits, |id| step.before.place(id).map(|place| place.space));
+            splits
+        };
+        // The space of the split has become a folder.
+        let kept = step(&[split(&[2, 3])], &[split(&[2, 3])]);
+        assert!(kept.before.splits.is_empty());
+        assert_eq!(left(&kept, &[split(&[2, 3])]), [split(&[2, 3])]);
+        // The user has put the fourth next to the first one since.
+        assert_eq!(left(&kept, &[split(&[2, 3]), split(&[1, 4])]), [split(&[2, 3])]);
+        // The user has dragged two tabs next to the first one.
+        let made = step(&[split(&[2, 4])], &[split(&[1, 2, 3])]);
+        assert_eq!(made.before.splits, [split(&[2, 4])]);
+        assert!(left(&made, &[split(&[1, 2, 3])]).is_empty());
     }
 
     #[test]

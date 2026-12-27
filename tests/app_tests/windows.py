@@ -152,6 +152,7 @@ def test_opens_links_of_other_programs_in_a_small_window():
             app.click(left + width - 100, top + TITLE_BAR + TOOLBAR - 22)
             wait_for("the small window is still open", lambda: app.process.poll() is not None, 30)
         wait_title("small")
+        check(not tabs_in("archive.json"), "the moved tab is in the archive, too")
         app.start_anew()
         return
     main = app.process
@@ -170,6 +171,7 @@ def test_opens_links_of_other_programs_in_a_small_window():
             app.click(left + width - 100, top + TOOLBAR - 22)
             wait_for("the page did not move", lambda: seen("a", "/small"), 30)
             wait_for("the small window is still open", lambda: small.poll() is not None)
+            check(not tabs_in("archive.json"), "the moved tab is in the archive, too")
     finally:
         app.process = main
         if small.poll() is None:
@@ -225,6 +227,7 @@ def test_opens_a_small_window_from_any_program():
             wait_title(name)
             app.screenshot("small_window_anywhere")
             app.close()
+            check(tabs_in("archive.json")[-1:] == [url("a", name)], "the tab of the small window is lost")
         if name == "first":
             # The other window has to take the shortcut over.
             app.close()

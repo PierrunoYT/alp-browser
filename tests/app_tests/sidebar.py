@@ -586,6 +586,36 @@ def test_splits_by_dragging_a_tab():
     app.start_anew()
 
 
+def test_undoes_a_split_with_a_tab_of_another_space():
+    app.start_anew()
+    app.stop()
+    # At the top, the tabs of both spaces are next to each other.
+    spaces = [{"id": 0, "name": "Main"}, {"id": 1, "name": "Work", "own_logins": True}]
+    tabs = [{"url": url("a", name), "title": name, "space": space} for space, name in enumerate(("one", "two"))]
+    (app.profile / "session.json").write_text(json.dumps({"tabs": tabs, "active": 1, "space": 1, "spaces": spaces}))
+    (app.profile / "shortcuts.json").write_text(json.dumps({"undo": "Cmd+E" if MAC else "Ctrl+E"}))
+    app.start()
+    wait_title("two")
+    app.focus()
+    time.sleep(1)
+    session = lambda: json.loads(saved("session.json"))
+    places = lambda: ([tab["space"] for tab in session()["tabs"]], [split["tabs"] for split in session()["splits"]])
+    left, top, width, height = app.bounds()
+
+    def look():
+        # The first time, the page that shows the place has to load.
+        time.sleep(1.5)
+        app.screenshot("drag_to_other_logins")
+
+    app.drag((left + 86, top + TITLE_BAR + 22), (left + width // 2, top + height - 60), during=look)
+    wait_title("one")
+    wait_for("the tabs are not in one space", lambda: places() == ([1, 1], [[1, 0]]))
+    app.press("own")
+    wait_for("the tab is not back in its space", lambda: places() == ([0, 1], []))
+    wait_title("one")
+    app.start_anew()
+
+
 def test_knows_the_page_of_a_split_that_was_used_last():
     app.start_anew()
     app.press("sidebar")
