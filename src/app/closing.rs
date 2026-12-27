@@ -158,6 +158,7 @@ impl App {
         self.leave_split(self.tabs[index].id);
         let page = self.tabs.remove(index).page;
         self.forget_media(id);
+        self.recent.retain(|other| *other != id);
         #[cfg(not(windows))]
         drop(page);
         #[cfg(windows)]
