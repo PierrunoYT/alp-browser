@@ -124,7 +124,10 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
   rules, as all running copies share it. Do not compile new ones before the last have finished:
   `Blocker::installing` tells.
 - **On macOS, a popup needs its own `WKUserContentController`.** It would otherwise share the rules and
-  scripts of the page that opens it. On Linux, it always shares them, so `Content` keeps track of the pages.
+  scripts of the page that opens it. On Linux, it always shares them, so `Content` keeps track of the pages. If the
+  user allows ads on only one of them, both get the `shared` rules, which leave out the allowed sites.
+- **On macOS and Linux, load addresses with `TabFactory::load`.** Right after the start, WebKit has not loaded the
+  rules yet, so the first pages wait for `FilterChanged`, but no longer than `MAX_HOLD`.
 - **On macOS, unhandled keys must skip tao's view.** `FocusObserver` in `macos/observers.rs` arranges this. Without
   it, Home and End type control characters.
 - **On Linux, turn the sandbox on before the first page loads.** WebKitGTK leaves it off by default and
