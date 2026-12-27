@@ -70,6 +70,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Calculator.** Type a sum such as `12*3.5` or `20% of 50` there, and Enter copies the result. Add `=` if it could also
   be something else, such as `24/7=`.
 - **Clean links.** Addresses that you copy or share leave out what only tracks, such as `utm_source`.
+- **Links to a quote.** Select some text, and "Copy link to the selected text" makes a link that goes right there.
 - **Zoom.** Alp keeps the size that you choose for a site.
 - **Captures.** Save an area of a page, what you see of it, or the whole page.
 

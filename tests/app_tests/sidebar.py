@@ -228,6 +228,44 @@ def test_copies_the_address_without_trackers():
     app.start_anew()
 
 
+def test_copies_a_link_to_a_quote():
+    app.start_anew()
+    app.press("sidebar")
+    app.go(url("a", "quote", quote=1, utm_source="mail"))
+    wait_title("quote")
+    places = lambda: [int(request[2].split("=")[1]) for request in seen("a", "/scrolled")]
+    wait_for("the page did not stay at its top", lambda: places() == [0])
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("copy link to the sel", suggestion=True)
+    time.sleep(1)
+    app.screenshot("copies_no_quote")
+    left, top, *_ = app.bounds()
+    app.click(left + 500, top + TITLE_BAR + 100)
+    time.sleep(0.5)
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("copy link to the sel", suggestion=True)
+    time.sleep(1)
+    app.screenshot("copies_a_quote")
+    requests.clear()
+    app.press("new tab")
+    time.sleep(1)
+    app.press("paste")
+    time.sleep(1)
+    app.script("key code 36") if MAC else app.key("Return")
+    # The same text is at the top, too.
+    wait_for("the page did not go to the quote", lambda: places() and places()[0] > 1500)
+    app.screenshot("opens_a_quote")
+    check([request[2] for request in seen("a", "/quote")] == ["/quote?quote=1"], "another address was copied")
+    # The link still works after a restart.
+    app.stop()
+    requests.clear()
+    app.start()
+    wait_for("the page did not go to the quote again", lambda: places() and places()[0] > 1500)
+    app.start_anew()
+
+
 def test_shares_a_space():
     app.start_anew()
     app.press("sidebar")

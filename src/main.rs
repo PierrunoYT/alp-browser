@@ -38,6 +38,7 @@ mod notes;
 mod placement;
 mod platform;
 mod profile;
+mod quote;
 #[cfg(windows)]
 mod reopen;
 mod routes;
@@ -147,6 +148,12 @@ enum UserEvent {
         url: String,
         text: String,
         question: String,
+    },
+    /// The selected text of the page at this address and what is around it, for a link to it.
+    QuoteRead {
+        id: TabId,
+        url: String,
+        answer: String,
     },
     /// WebView2 has given an extension a name of its own, or could not load it.
     #[cfg(windows)]

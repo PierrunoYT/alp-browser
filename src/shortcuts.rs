@@ -137,6 +137,7 @@ pub fn actions() -> Vec<Action> {
         ("address", "Address bar", Command::FocusAddress),
         ("copyAddress", "Copy address", Command::CopyAddress { markdown: false }),
         ("copyMarkdown", "Copy address as Markdown", Command::CopyAddress { markdown: true }),
+        ("copyQuote", "Copy link to the selected text", Command::CopyQuote),
         ("back", "Back", Command::Back),
         ("forward", "Forward", Command::Forward),
         ("reload", "Reload", Command::Reload),

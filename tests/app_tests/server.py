@@ -154,6 +154,13 @@ class Server(BaseHTTPRequestHandler):
         if "wait" in query:
             # Keeps the page loading while it is there already.
             content += f'<img src="picture?late={query["wait"]}">'
+        if "quote" in query:
+            # A click selects the second place with this text. The page tells where it has scrolled to.
+            text = "<p>The red <b>ferret</b> eats a-b, c &amp; d.</p>"
+            content += (f"<button onclick='getSelection().selectAllChildren(document.getElementById(\"quote\"))'>select</button>{text}"
+                        f'<div style="height: 3000px"></div><p>Another one:</p><div id="quote">{text}</div>'
+                        '<div style="height: 3000px"></div><script>addEventListener("load", () => '
+                        'setTimeout(() => fetch("scrolled?y=" + Math.round(scrollY)), 1500));</script>')
         if "keep" in query:
             # Tells what the site has kept from the visit before, and by which page.
             content += (f'<script>fetch("stored?by={name}&had=" + localStorage.kept);'

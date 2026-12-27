@@ -76,6 +76,8 @@ impl App {
                         self.apply_zoom(&self.tabs[index])?;
                         self.record_visit(index, true);
                         self.fill_start_page(&self.tabs[index])?;
+                        #[cfg(target_os = "macos")]
+                        self.keep_selection(index)?;
                     }
                     self.render()?;
                 }
@@ -173,6 +175,7 @@ impl App {
                 }
             }
             UserEvent::PageRead { id, url, text, question } => self.page_read(id, url, text, question)?,
+            UserEvent::QuoteRead { id, url, answer } => self.quote_read(id, &url, &answer)?,
             #[cfg(windows)]
             UserEvent::ExtensionLoaded(profile, id, result) => self.extension_loaded(profile, &id, result)?,
             #[cfg(windows)]

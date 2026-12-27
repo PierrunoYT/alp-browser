@@ -180,6 +180,8 @@ impl App {
         let has_address = tab.lasting_url().is_some();
         add(has_address, "Copy address", Command::CopyAddress { markdown: false });
         add(has_address, "Copy address as Markdown", Command::CopyAddress { markdown: true });
+        let is_site = tab.lasting_url().is_some_and(|url| url.starts_with("http"));
+        add(is_site, "Copy link to the selected text", Command::CopyQuote);
         add(true, "Copy links to the tabs of this space", Command::CopyLinks(None));
         add(true, "Copy links to all tabs, by space", Command::CopySpaces);
         add(self.has_spaces(), "Copy this space to share", Command::ShareSpace);
@@ -203,7 +205,6 @@ impl App {
         add(true, "New note", Command::AddNote);
         add(tab.save().is_some(), "New note with this page", Command::AddNoteWithPage);
         add(self.has_spaces(), "Tabs of all spaces", Command::TogglePanel(Panel::AllTabs));
-        let is_site = tab.lasting_url().is_some_and(|url| url.starts_with("http"));
         add(is_site, "Boost: change the look of this site", Command::TogglePanel(Panel::Boost));
         let has_ai = self.ai.is_ready();
         add(is_site, "Ask about this page", Command::TogglePanel(Panel::Ask));

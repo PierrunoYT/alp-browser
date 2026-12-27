@@ -100,6 +100,8 @@ pub enum Command {
     CopyAddress {
         markdown: bool,
     },
+    /// Copies a link to the text that is selected on the page.
+    CopyQuote,
     /// Copies the result of a sum.
     CopyResult(String),
     /// Whether to leave out the parts of an address that only track when copying it.

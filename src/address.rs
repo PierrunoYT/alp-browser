@@ -248,6 +248,7 @@ mod tests {
         check("http://example.com/%20?a=%C3%A4#%41", "http://example.com/%20?a=%C3%A4#%41");
         check("http://example.com/[a]|b?c={d}^e", "http://example.com/%5Ba%5D%7Cb?c=%7Bd%7D%5Ee");
         check("http://example.com/#a#b", "http://example.com/#a%23b");
+        check("http://example.com/#a:~:text=b%2Dc-,d,e", "http://example.com/#a:~:text=b%2Dc-,d,e");
         check("http://[::1]:8080/a?b=c&d=(e)", "http://[::1]:8080/a?b=c&d=(e)");
         check("about:blank", "about:blank");
     }

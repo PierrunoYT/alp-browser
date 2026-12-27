@@ -490,6 +490,7 @@ impl App {
                     }
                 }
             }
+            Command::CopyQuote => self.copy_quote()?,
             Command::CopyResult(result) => self.copy(&result, &result)?,
             Command::CopyWithoutTrackers(without) => {
                 self.change_settings(|settings| settings.copy_without_trackers = without)?;
