@@ -16,7 +16,9 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    App, address, platform,
+    App, address,
+    ai::quote_for_curl,
+    platform,
     profile::{lock, replace_file},
 };
 
@@ -80,8 +82,8 @@ fn download(address: &str) -> io::Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    // `Url` has escaped all quotes.
-    curl.stdin.take().expect("it is piped").write_all(format!("url = \"{address}\"\n").as_bytes())?;
+    let config = format!("url = {}\n", quote_for_curl(address));
+    curl.stdin.take().expect("it is piped").write_all(config.as_bytes())?;
     let output = curl.wait_with_output()?;
     if !output.status.success() {
         return Err(io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned()));

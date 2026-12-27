@@ -99,19 +99,19 @@ fn read_address(text: &str) -> Option<String> {
 }
 
 /// Puts a value into the configuration of `curl`.
-fn quote(text: &str) -> String {
+pub fn quote_for_curl(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn ask(model: &Model, messages: &[Message]) -> io::Result<String> {
     let body = json!({ "model": model.name, "messages": messages, "stream": false }).to_string();
     // Other programs can see the arguments, but not this. A redirect could take the key somewhere else.
-    let mut config = format!("url = {}\n", quote(&format!("{}/chat/completions", model.address)));
+    let mut config = format!("url = {}\n", quote_for_curl(&format!("{}/chat/completions", model.address)));
     config += "header = \"Content-Type: application/json\"\n";
     if !model.key.is_empty() {
-        config += &format!("header = {}\n", quote(&format!("Authorization: Bearer {}", model.key)));
+        config += &format!("header = {}\n", quote_for_curl(&format!("Authorization: Bearer {}", model.key)));
     }
-    config += &format!("data-binary = {}\n", quote(&body));
+    config += &format!("data-binary = {}\n", quote_for_curl(&body));
     let mut curl = platform::curl()
         .args(["--disable", "--silent", "--show-error", "--max-time", "300", "--max-filesize", "10000000"])
         .args(["--proto", "=https,http", "--config", "-"])
@@ -332,6 +332,7 @@ impl App {
 
     /// Lets the model find a short name for the tab on screen.
     pub fn name_tab(&mut self) -> wry::Result<()> {
+        self.reload_model()?;
         let Some(host) = self.ai.host().filter(|_| self.ai.worker.is_none()) else { return Ok(()) };
         let messages = vec![
             message(
