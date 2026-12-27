@@ -1,5 +1,6 @@
 # Copyright (C) 2026 PierrunoYT
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 #
 # Builds target\installer\Alp-Setup.exe. Needs Rust and Inno Setup 6.3 or later.
 

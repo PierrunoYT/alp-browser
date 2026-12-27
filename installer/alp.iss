@@ -1,5 +1,6 @@
 ; Copyright (C) 2026 PierrunoYT
 ; SPDX-License-Identifier: GPL-3.0-or-later
+; Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 ;
 ; Inno Setup script. Build it with installer/build.ps1, which passes in the defines used here.
 

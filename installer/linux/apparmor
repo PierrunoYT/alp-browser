@@ -1,5 +1,6 @@
 # Copyright (C) 2026 PierrunoYT
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 #
 # Ubuntu 24.04 and later only let programs with such a profile create user namespaces, which the
 # sandbox for websites needs. The profile restricts nothing else.

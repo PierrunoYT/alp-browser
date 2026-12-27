@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 PierrunoYT
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 #
 # Builds target/installer/alp.deb for Debian, Ubuntu and systems based on them. Needs Rust,
 # dpkg-dev and the libraries listed in the README. The package runs on the release it was built on and

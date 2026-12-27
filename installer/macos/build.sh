@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 PierrunoYT
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 #
 # Builds target/installer/Alp.dmg for Macs with Apple silicon and Intel. Needs Rust and the Xcode
 # Command Line Tools.
