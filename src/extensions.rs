@@ -288,7 +288,9 @@ fn read_manifest(folder: &Path) -> io::Result<Manifest> {
     let mut name = text(&manifest["name"]).ok_or_else(|| io::Error::other("the extension has no name"))?;
     // Its name can be in a file for each language.
     if let Some(key) = name.strip_prefix("__MSG_").and_then(|name| name.strip_suffix("__")) {
-        let language = manifest["default_locale"].as_str().filter(|name| !name.contains(['/', '\\', '.']));
+        // It is also the name of a folder, and must not lead to another place.
+        let is_language = |name: &&str| name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte));
+        let language = manifest["default_locale"].as_str().filter(is_language);
         let messages = read_value(&folder.join("_locales").join(language.unwrap_or("en")).join("messages.json"));
         let messages = messages.unwrap_or_default();
         let found = messages.as_object().into_iter().flatten().find(|(name, _)| name.eq_ignore_ascii_case(key));
@@ -793,6 +795,16 @@ mod tests {
         fs::write(folder.join("manifest.json"), r#"{ "name": "All", "host_permissions": ["*://*/*"] }"#).unwrap();
         let asks = read_manifest(&folder).unwrap().asks;
         assert_eq!(Vec::from_iter(asks), ["Read and change everything on all websites"]);
+
+        // This would be a folder next to the one of the extension.
+        fs::create_dir_all(folder.join("other")).unwrap();
+        fs::write(folder.join("other/messages.json"), r#"{ "a": { "message": "Secret" } }"#).unwrap();
+        let there = folder.join("other");
+        for language in ["../other", "..\\other", "C:other", there.to_str().unwrap()] {
+            let manifest = serde_json::json!({ "name": "__MSG_a__", "default_locale": language });
+            fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
+            assert_eq!(read_manifest(&folder).unwrap().name, "Extension", "{language}");
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 
