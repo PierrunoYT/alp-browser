@@ -8,7 +8,7 @@ use crate::{
     App, links,
     placement::{Moves, Place},
     platform,
-    session::{SavedSplit, Session, SpaceId},
+    session::{SavedSplit, SavedTab, Session, SpaceId, place_near, saved_places},
     split::Split,
     tab::{Tab, TabId},
 };
@@ -31,22 +31,26 @@ impl App {
 
     /// Keeps the open tabs for the next start.
     pub fn save_session(&mut self, closing: bool) {
-        let active = self.behind_peek().unwrap_or(self.active);
-        let Some(file) = &mut self.session else { return };
-        // The index without the tabs that cannot be saved.
-        let saved_index = |index: usize| self.tabs[..index].iter().filter_map(Tab::save).count();
-        let place = |id: TabId| self.tabs.iter().position(|tab| tab.id == id);
-        let last = |(space, id): (&SpaceId, &TabId)| Some((*space, saved_index(place(*id)?)));
+        if self.session.is_none() {
+            return;
+        }
+        let tabs: Vec<Option<SavedTab>> = self.tabs.iter().map(Tab::save).collect();
+        let places = saved_places(&tabs);
+        let place = |id: TabId| places[self.position(id)?];
+        let last = |(space, id): (&SpaceId, &TabId)| Some((*space, place(*id)?));
         let split = |Split { tabs, stacked, shares }: &Split| {
-            let is_saved = |index: &usize| self.tabs[*index].save().is_some();
-            let tabs = tabs.iter().zip(shares).filter_map(|(id, share)| Some((place(*id).filter(is_saved)?, *share)));
-            let (tabs, shares) = tabs.map(|(index, share)| (saved_index(index), share)).unzip();
+            let tabs = tabs.iter().zip(shares).filter_map(|(id, share)| Some((place(*id)?, *share)));
+            let (tabs, shares) = tabs.unzip();
             SavedSplit { tabs, stacked: *stacked, shares }
         };
+        let main = self.behind_peek().unwrap_or(self.active);
+        let active = places.get(main).copied().flatten();
+        let active = active.or_else(|| place_near(main, &self.shown_tabs(), &places));
+        let tabs: Vec<SavedTab> = tabs.into_iter().flatten().collect();
         let session = Session {
             splits: self.splits.iter().map(split).collect(),
-            tabs: self.tabs.iter().filter_map(Tab::save).collect(),
-            active: saved_index(active.min(self.tabs.len())),
+            active: active.unwrap_or(tabs.len()),
+            tabs,
             next_space: self.next_space,
             deleted_spaces: self.deleted_spaces.clone(),
             last: self.last_tabs.iter().filter_map(last).collect(),
@@ -54,7 +58,9 @@ impl App {
             space: self.space,
             folders: self.folders.clone(),
         };
-        if let Err(error) = file.save(session, closing) {
+        if let Some(file) = &mut self.session
+            && let Err(error) = file.save(session, closing)
+        {
             eprintln!("alp: cannot save the open tabs: {error}");
         }
     }

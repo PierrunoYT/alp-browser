@@ -160,9 +160,24 @@ pub fn arrange_folders(folders: &mut Vec<Folder>) {
     }
 }
 
+/// The index in the file for each tab, as some tabs cannot be saved.
+pub fn saved_places(tabs: &[Option<SavedTab>]) -> Vec<Option<usize>> {
+    let mut next = 0..;
+    tabs.iter().map(|tab| tab.as_ref().and_then(|_| next.next())).collect()
+}
+
+/// The index in the file of the tab that takes the place of one that is not there: the next one on screen, or else
+/// the one before.
+pub fn place_near(index: usize, shown: &[usize], places: &[Option<usize>]) -> Option<usize> {
+    let at = shown.iter().position(|other| *other == index).unwrap_or_default();
+    let (before, behind) = shown.split_at(at);
+    behind.iter().chain(before.iter().rev()).find_map(|index| places[*index])
+}
+
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Session {
     pub tabs: Vec<SavedTab>,
+    /// The index of the tab to show. Without such a tab, the next start opens a new one.
     pub active: usize,
     /// Never empty once `repair` has run.
     #[serde(default)]
@@ -319,6 +334,18 @@ mod tests {
             lost.repair();
             assert_eq!(lost.tabs[0].folder, kept);
         }
+    }
+
+    #[test]
+    fn finds_a_place_for_tabs_that_cannot_be_saved() {
+        let tab = || Some(session("https://example.com/", "").tabs.remove(0));
+        let places = saved_places(&[tab(), None, tab(), None, tab()]);
+        assert_eq!(places, [Some(0), None, Some(1), None, Some(2)]);
+        // The third is in another space. The last one is pinned, and thus in front.
+        assert_eq!(place_near(1, &[4, 0, 1, 3], &places), Some(0));
+        assert_eq!(place_near(1, &[1, 3, 4], &places), Some(2));
+        assert_eq!(place_near(1, &[1, 3], &places), None);
+        assert_eq!(place_near(0, &[], &[]), None);
     }
 
     #[test]

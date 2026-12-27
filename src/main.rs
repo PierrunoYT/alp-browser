@@ -572,11 +572,11 @@ impl App {
         #[cfg(windows)]
         left.into_iter().for_each(reopen::Left::delete);
         if urls.is_empty() {
-            if app.tabs.is_empty() || !restore_all {
+            if active >= app.tabs.len() || !restore_all {
                 app.open_tab(Some(START))?;
                 app.focus_address()?;
             } else {
-                app.select(active.min(app.tabs.len() - 1))?;
+                app.select(active)?;
                 if app.tabs[app.active].url == START {
                     app.focus_address()?;
                 }
