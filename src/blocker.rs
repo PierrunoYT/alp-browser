@@ -151,8 +151,8 @@ pub type ListText = (String, bool);
 struct Update {
     /// Missing if the lists are the same as before.
     list: Option<platform::PreparedList>,
-    /// When it started to read the lists.
-    time: SystemTime,
+    /// When it started to read the lists, or found that they are the same. Missing if it has crashed.
+    time: Option<SystemTime>,
     /// The other lists can still be used after this.
     error: Option<io::Error>,
 }
@@ -169,7 +169,7 @@ pub struct Blocker {
     pub filter: RefCell<Option<platform::Filter>>,
     /// Reads or downloads the lists, and prepares them.
     worker: RefCell<Option<Receiver<Update>>>,
-    /// When the lists in use were read.
+    /// When the lists in use were read, or known to be the latest.
     loaded: Cell<Option<SystemTime>>,
     /// Whether the user changed the rules or lists after the worker read them.
     outdated: Cell<bool>,
@@ -237,8 +237,8 @@ impl Blocker {
             return None;
         }
         self.next_check.set(if error.is_some() { now + RETRY } else { now });
-        if list.is_some() {
-            self.loaded.set(Some(time));
+        if time.is_some() {
+            self.loaded.set(time);
         }
         list
     }
@@ -427,7 +427,7 @@ impl Blocker {
                 Err(TryRecvError::Empty) => return (now + WORKER_CHECK, None),
                 Err(TryRecvError::Disconnected) => {
                     let error = Some(io::Error::other("the worker failed"));
-                    Some(Update { list: None, time: SystemTime::now(), error })
+                    Some(Update { list: None, time: None, error })
                 }
                 Ok(update) => Some(update),
             },
@@ -445,11 +445,7 @@ impl Blocker {
         let added: Vec<AddedList> = lists.iter().map(|url| AddedList::new(url)).collect();
         let read = match self.loaded.get() {
             // Another running Alp may have downloaded new ones.
-            Some(time) => all_lists(&added).any(|list| {
-                let modified = fs::metadata(folder.join(list.file)).and_then(|file| file.modified());
-                // A date in the future would have them read again and again.
-                modified.is_ok_and(|modified| modified > time && modified.elapsed().is_ok())
-            }),
+            Some(time) => all_lists(&added).any(|list| has_changed(list, &folder, time)),
             // Old lists are better than none until the new ones have arrived. Without any, this gets rid of
             // rules that the user has deleted.
             None => self.has_lists() || self.filter.borrow().is_some(),
@@ -468,7 +464,7 @@ impl Blocker {
                 lists.push((translate(&rules), true));
                 platform::prepare_list(lists, allowed_sites)
             });
-            let _ = sender.send(Update { list, time, error });
+            let _ = sender.send(Update { list, time: Some(time), error });
         });
         *self.worker.borrow_mut() = Some(receiver);
         (now + WORKER_CHECK, None)
@@ -523,16 +519,27 @@ fn is_outdated(list: List, folder: &Path) -> bool {
     modified.map_or(true, |modified| modified.elapsed().unwrap_or_default() > LIST_LIFETIME)
 }
 
+/// Whether somebody has written this list since then.
+fn has_changed(list: List, folder: &Path, time: SystemTime) -> bool {
+    let modified = fs::metadata(folder.join(list.file)).and_then(|file| file.modified());
+    // A date in the future would have it read again and again.
+    modified.is_ok_and(|modified| modified > time && modified.elapsed().is_ok())
+}
+
 /// Downloads the outdated lists. Returns whether any has changed, and one of the errors.
 fn download_lists(folder: &Path, added: &[AddedList]) -> (bool, Option<io::Error>) {
+    let start = SystemTime::now();
+    let (outdated, others): (Vec<List>, Vec<List>) =
+        all_lists(added).partition(|list| is_outdated(*list, folder));
     let results: Vec<io::Result<bool>> = thread::scope(|scope| {
-        let outdated = all_lists(added).filter(|list| is_outdated(*list, folder));
         let downloads: Vec<_> =
-            outdated.map(|list| scope.spawn(move || download_list(list, folder))).collect();
+            outdated.into_iter().map(|list| scope.spawn(move || download_list(list, folder))).collect();
         let failed = |_| Err(io::Error::other("the download crashed"));
         downloads.into_iter().map(|download| download.join().unwrap_or_else(failed)).collect()
     });
-    let changed = results.iter().any(|result| matches!(result, Ok(true)));
+    // Another running Alp may have been faster.
+    let changed = results.iter().any(|result| matches!(result, Ok(true)))
+        || others.into_iter().any(|list| has_changed(list, folder, start));
     (changed, results.into_iter().find_map(Result::err))
 }
 
@@ -541,6 +548,10 @@ fn download_list(list: List, folder: &Path) -> io::Result<bool> {
     fs::create_dir_all(folder)?;
     let file = folder.join(list.file);
     let _lock = lock(&file)?;
+    if !is_outdated(list, folder) {
+        // Another running Alp has just done this.
+        return Ok(true);
+    }
     let new = file.with_extension("download");
     let _ = fs::remove_file(&new);
     let mut curl = platform::curl();
@@ -704,6 +715,11 @@ mod tests {
         assert!(blocker.worker.borrow().is_none(), "the lists are the same");
 
         let file = fs::File::options().write(true).open(folder.join("lists/easylist.txt")).unwrap();
+        // What a download does that finds nothing new.
+        file.set_modified(SystemTime::now()).unwrap();
+        assert!(blocker.finish(Update { list: None, time: Some(SystemTime::now()), error: None }).is_none());
+        blocker.update();
+        assert!(blocker.worker.borrow().is_none(), "the lists are still the same");
         file.set_modified(SystemTime::now() + Duration::from_secs(60)).unwrap();
         blocker.next_check.set(Instant::now());
         blocker.update();
