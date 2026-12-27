@@ -8,7 +8,7 @@ use crate::{
     TabId,
     session::{Folder, FolderId, SpaceId, arrange_folders},
     split::Split,
-    tab::ClosedTab,
+    tab::{ClosedTab, Tab},
 };
 
 const MAX_MOVES: usize = 50;
@@ -29,6 +29,8 @@ pub struct Move {
     pub before: Arrangement,
     /// The tabs that have changed more than their order.
     pub moved: Vec<TabId>,
+    /// Those of them that have pinned another page by that, or none anymore.
+    pub homes: Vec<TabId>,
     /// Folders with this number or a higher one are new since.
     pub next_folder: FolderId,
 }
@@ -42,6 +44,19 @@ pub struct TabPlace {
     pub home: Option<String>,
     pub space: SpaceId,
     pub folder: Option<FolderId>,
+}
+
+impl TabPlace {
+    pub fn of(tab: &Tab) -> Self {
+        Self {
+            id: tab.id,
+            pinned: tab.pinned,
+            favorite: tab.favorite,
+            home: tab.home.clone(),
+            space: tab.space,
+            folder: tab.folder,
+        }
+    }
 }
 
 /// Where all tabs and folders were.
@@ -71,6 +86,13 @@ impl Arrangement {
 }
 
 impl Move {
+    /// The page that a tab has pinned once it is back at its place. One that the user has chosen since stays, unless
+    /// the move has changed that itself.
+    pub fn home(&self, place: &TabPlace, now: Option<String>) -> Option<String> {
+        let stays = place.pinned && now.is_some() && !self.homes.contains(&place.id);
+        if stays { now } else { place.home.clone() }
+    }
+
     /// The folders as they were, and those that are new since. They keep their names, and whether they are open.
     pub fn folders(&mut self, now: Vec<Folder>) -> Vec<Folder> {
         let mut folders = std::mem::take(&mut self.before.folders);
@@ -105,7 +127,7 @@ impl Steps {
 
     /// Starts to move something, which is like this before.
     pub fn start_move(&mut self, before: Arrangement) {
-        self.add(Step::Move(Move { before, moved: Vec::new(), next_folder: 0 }));
+        self.add(Step::Move(Move { before, moved: Vec::new(), homes: Vec::new(), next_folder: 0 }));
     }
 
     /// Notes what that has moved. Without anything, there is no step.
@@ -117,6 +139,8 @@ impl Steps {
         }
         let has_moved = |tab: &&TabPlace| now.place(tab.id).is_some_and(|now| now != *tab);
         step.moved = step.before.tabs.iter().filter(has_moved).map(|tab| tab.id).collect();
+        let has_other_home = |tab: &&TabPlace| now.place(tab.id).is_some_and(|now| now.home != tab.home);
+        step.homes = step.before.tabs.iter().filter(has_other_home).map(|tab| tab.id).collect();
         step.before.splits.retain(|split| !now.splits.contains(split));
         step.next_folder = next_folder;
     }
@@ -146,14 +170,28 @@ impl Steps {
         tab
     }
 
+    /// Notes a closed tab that is back at this index, but whose folder is gone. Undoing the removal of that puts the
+    /// tab into it again.
+    pub fn miss_folder(&mut self, index: usize, place: TabPlace) {
+        let is_missing = |folder: &Folder| (Some(folder.id), folder.space) == (place.folder, place.space);
+        let removal = self.0.iter_mut().rev().find_map(|step| match step {
+            Step::Move(step) if step.before.folders.iter().any(is_missing) => Some(step),
+            _ => None,
+        });
+        if let Some(Move { before, moved, .. }) = removal {
+            moved.push(place.id);
+            before.tabs.insert(index.min(before.tabs.len()), place);
+        }
+    }
+
     /// Notes that a tab has another ID now.
     pub fn rename_tab(&mut self, old: TabId, id: TabId) {
         for step in &mut self.0 {
             match step {
                 Step::Close(tabs) => tabs.iter_mut().for_each(|tab| tab.rename_in_split(old, id)),
-                Step::Move(Move { before, moved, .. }) => {
+                Step::Move(Move { before, moved, homes, .. }) => {
                     let places = before.tabs.iter_mut().map(|tab| &mut tab.id);
-                    places.chain(moved).filter(|tab| **tab == old).for_each(|tab| *tab = id);
+                    places.chain(moved).chain(homes).filter(|tab| **tab == old).for_each(|tab| *tab = id);
                     before.splits.iter_mut().for_each(|split| split.rename(old, id));
                 }
             }
@@ -270,8 +308,57 @@ mod tests {
         before.folders = vec![folder(0, "Gone", None), folder(1, "Old", None)];
         // The user has removed the first and made the third. The others came without a step.
         let now = vec![folder(1, "New name", None), folder(2, "Made", None), folder(3, "In", Some(2)), folder(4, "In", Some(1))];
-        let mut step = Move { before, moved: Vec::new(), next_folder: 3 };
+        let mut step = Move { before, moved: Vec::new(), homes: Vec::new(), next_folder: 3 };
         let expected = [folder(0, "Gone", None), folder(1, "New name", None), folder(4, "In", Some(1)), folder(3, "In", None)];
         assert_eq!(step.folders(now), expected);
+    }
+
+    #[test]
+    fn keeps_a_page_that_was_pinned_since() {
+        let home = |text: &str| Some(text.to_owned());
+        let mut before = arrangement(&[1, 2, 3]);
+        for tab in &mut before.tabs[..2] {
+            (tab.pinned, tab.home) = (true, home("old"));
+        }
+        // The first one goes into a folder, the second one loses its pin, and the third one gets one.
+        let mut now = before.clone();
+        now.tabs[0].folder = Some(1);
+        (now.tabs[1].pinned, now.tabs[1].home) = (false, None);
+        (now.tabs[2].pinned, now.tabs[2].home) = (true, home("first"));
+        let mut steps = Steps::default();
+        steps.start_move(before);
+        steps.finish_move(&now, 0);
+        steps.rename_tab(2, 9);
+        let Some(Step::Move(step)) = steps.take() else { panic!("there is no step") };
+        let after = |id, now| step.home(step.before.place(id).unwrap(), now);
+        assert_eq!(after(1, home("new")), home("new"));
+        // Another device has removed the pin since.
+        assert_eq!(after(1, None), home("old"));
+        assert_eq!(after(9, home("new")), home("old"));
+        assert_eq!(after(3, home("new")), None);
+    }
+
+    #[test]
+    fn brings_a_tab_back_into_a_folder_that_was_gone() {
+        let mut steps = Steps::default();
+        // The second tab was in the folder, and is closed. Then the folder goes, and another tab moves.
+        steps.add(Step::Close(vec![closed(2, None)]));
+        let mut before = arrangement(&[1, 3]);
+        before.folders = vec![folder(1, "Gone", None)];
+        steps.start_move(before);
+        steps.finish_move(&arrangement(&[1, 3]), 2);
+        steps.start_move(arrangement(&[1, 3]));
+        steps.finish_move(&arrangement(&[3, 1]), 2);
+
+        assert_eq!(steps.take_closed(), Some(closed(2, None)));
+        let place = TabPlace { id: 7, pinned: true, folder: Some(1), ..arrangement(&[7]).tabs.remove(0) };
+        steps.miss_folder(1, place.clone());
+        // One from a folder of another space does not belong there.
+        steps.miss_folder(1, TabPlace { id: 8, space: 5, ..place.clone() });
+        let Some(Step::Move(last)) = steps.take() else { panic!("there is no step") };
+        assert_eq!(last.before, arrangement(&[1, 3]));
+        let Some(Step::Move(removal)) = steps.take() else { panic!("there is no step") };
+        assert_eq!((removal.before.place(7), removal.moved), (Some(&place), vec![7]));
+        assert!(removal.before.tabs.iter().map(|tab| tab.id).eq([1, 7, 3]));
     }
 }

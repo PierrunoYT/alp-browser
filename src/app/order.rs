@@ -86,15 +86,7 @@ impl App {
     }
 
     pub fn arrangement(&self) -> Arrangement {
-        let place = |tab: &Tab| TabPlace {
-            id: tab.id,
-            pinned: tab.pinned,
-            favorite: tab.favorite,
-            home: tab.home.clone(),
-            space: tab.space,
-            folder: tab.folder,
-        };
-        let tabs = self.tabs.iter().map(place).collect();
+        let tabs = self.tabs.iter().map(TabPlace::of).collect();
         Arrangement { tabs, folders: self.folders.clone(), splits: self.splits.clone() }
     }
 
@@ -105,10 +97,9 @@ impl App {
         step.before.folders.retain(|folder| has_space(folder.space));
         step.before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);
         self.folders = step.folders(std::mem::take(&mut self.folders));
-        let Move { before, moved, .. } = step;
 
         let active = self.tabs[self.active].id;
-        let numbers = before.order(self.tabs.iter().map(|tab| tab.id));
+        let numbers = step.before.order(self.tabs.iter().map(|tab| tab.id));
         let mut tabs: Vec<(usize, Tab)> = numbers.into_iter().zip(std::mem::take(&mut self.tabs)).collect();
         tabs.sort_by_key(|(number, _)| *number);
         self.tabs = tabs.into_iter().map(|(_, tab)| tab).collect();
@@ -117,11 +108,11 @@ impl App {
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
             let mut has_other_space = false;
-            let place = before.place(tab.id).filter(|place| moved.contains(&place.id));
+            let place = step.before.place(tab.id).filter(|place| step.moved.contains(&place.id));
             if let Some(place) = place {
                 has_other_space = tab.space != place.space;
                 (tab.pinned, tab.favorite, tab.space) = (place.pinned, place.favorite, place.space);
-                (tab.home, tab.folder) = (place.home.clone(), place.folder);
+                (tab.home, tab.folder) = (step.home(place, tab.home.take()), place.folder);
             }
             let (space, folders) = (tab.space, &self.folders);
             tab.folder.take_if(|id| !folders.iter().any(|folder| (folder.id, folder.space) == (*id, space)));
@@ -131,7 +122,7 @@ impl App {
                 self.leave_split(id);
             }
         }
-        for split in before.splits {
+        for split in step.before.splits {
             self.bring_back_split(split);
         }
         for index in 0..self.tabs.len() {

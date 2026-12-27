@@ -10,6 +10,7 @@ use crate::{
     App,
     start::START,
     tab::{ClosedTab, TabId},
+    undo::TabPlace,
 };
 
 impl App {
@@ -73,8 +74,11 @@ impl App {
             if !self.spaces.iter().any(|space| space.id == tab.space) {
                 tab.space = self.space;
             }
-            let (space, folders) = (tab.space, &self.folders);
-            tab.folder.take_if(|id| !folders.iter().any(|folder| (folder.id, folder.space) == (*id, space)));
+            let holds = |id| self.folders.iter().any(|folder| (folder.id, folder.space) == (id, tab.space));
+            if tab.folder.is_some_and(|id| !holds(id)) {
+                self.steps.miss_folder(index, TabPlace::of(&tab));
+                tab.folder = None;
+            }
             let new_id = tab.id;
             self.steps.rename_tab(id, new_id);
             closed.iter_mut().for_each(|tab| tab.rename_in_split(id, new_id));
