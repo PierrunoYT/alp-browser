@@ -146,7 +146,10 @@ enum UserEvent {
     },
     /// WebView2 has given an extension a name of its own, or could not load it.
     #[cfg(windows)]
-    ExtensionLoaded(String, Result<String, String>),
+    ExtensionLoaded(Option<SpaceId>, String, Result<String, String>),
+    /// WebView2 has turned the extensions of a profile on or off, or has failed to.
+    #[cfg(windows)]
+    ExtensionsApplied(Option<SpaceId>, Result<(), String>),
     /// The ad blocker stopped more requests of a tab. WebKitGTK does not tell.
     #[cfg(not(target_os = "linux"))]
     Blocked(TabId),

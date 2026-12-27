@@ -162,7 +162,9 @@ impl App {
             }
             UserEvent::PageRead { id, url, text, question } => self.page_read(id, url, text, question)?,
             #[cfg(windows)]
-            UserEvent::ExtensionLoaded(id, result) => self.extension_loaded(&id, result)?,
+            UserEvent::ExtensionLoaded(profile, id, result) => self.extension_loaded(profile, &id, result)?,
+            #[cfg(windows)]
+            UserEvent::ExtensionsApplied(profile, result) => self.extensions_applied(profile, result)?,
             #[cfg(windows)]
             UserEvent::Navigating(id, url) => {
                 if let Some(index) = self.position(id) {

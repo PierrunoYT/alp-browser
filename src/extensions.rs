@@ -5,7 +5,7 @@
 //! Browser extensions from the stores of Chrome and Edge. Only WebView2 can run them.
 
 use std::{
-    collections::{BTreeSet, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     env, fs,
     io,
     os::windows::process::CommandExt,
@@ -29,6 +29,8 @@ use crate::{
 const CHECK_AFTER: u64 = 24 * 60 * 60;
 /// How often to look whether the worker has finished.
 const WORKER_CHECK: Duration = Duration::from_millis(500);
+/// How long to wait after WebView2 has failed to change the extensions of a profile.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
 const MAX_SIZE: &str = "200000000";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -72,6 +74,10 @@ struct Manifest {
     options: Option<String>,
 }
 
+/// What the settings show after WebView2 has failed to change the extensions of a profile.
+const NOT_APPLIED: &str =
+    "WebView2 could not change the extensions, so some may still be as before. Alp tries again in a minute.";
+
 /// Whether there are new files, by extension.
 type Downloaded = Vec<(String, io::Result<bool>)>;
 
@@ -79,8 +85,8 @@ pub struct Extensions {
     /// Contains a folder for each extension. That of a new version has `.new` at its end.
     folder: PathBuf,
     kept: Kept,
-    /// The profiles that have the current extensions.
-    applied: HashSet<Option<SpaceId>>,
+    /// The profiles that have got the current extensions, and when to try again if that has failed.
+    applied: HashMap<Option<SpaceId>, Option<Instant>>,
     /// Those whose files have changed since the start.
     changed: HashSet<String>,
     /// The profiles that have loaded them again since.
@@ -321,7 +327,7 @@ impl Extensions {
         Self {
             folder,
             kept,
-            applied: HashSet::new(),
+            applied: HashMap::new(),
             changed: HashSet::new(),
             renewed: HashSet::new(),
             queue: VecDeque::new(),
@@ -472,8 +478,13 @@ impl App {
         self.extensions.shown().into_iter().filter(|shown| shown.has_popup).map(|shown| (shown.name, shown.id)).collect()
     }
 
-    /// Hears that WebView2 has loaded an extension, or why it has not.
-    pub fn extension_loaded(&mut self, id: &str, result: Result<String, String>) -> wry::Result<()> {
+    /// Hears that WebView2 has loaded an extension into a profile, or why it has not.
+    pub fn extension_loaded(
+        &mut self,
+        profile: Option<SpaceId>,
+        id: &str,
+        result: Result<String, String>,
+    ) -> wry::Result<()> {
         let extensions = &mut self.extensions;
         let Some(saved) = extensions.kept.extensions.iter_mut().find(|saved| saved.id == id) else { return Ok(()) };
         match result {
@@ -487,7 +498,30 @@ impl App {
                 eprintln!("alp: cannot load an extension: {error}");
                 saved.enabled = false;
                 extensions.problem = Some(format!("WebView2 cannot run this extension: {error}"));
+                extensions.renewed.remove(&(profile, id.to_owned()));
+                // The profiles may still have an older version, or have it already.
+                extensions.applied.clear();
                 extensions.save();
+            }
+        }
+        self.show_extensions()
+    }
+
+    /// Hears whether WebView2 has made all other changes to the extensions of a profile.
+    pub fn extensions_applied(&mut self, profile: Option<SpaceId>, result: Result<(), String>) -> wry::Result<()> {
+        let extensions = &mut self.extensions;
+        match result {
+            Ok(()) if extensions.problem.as_deref() == Some(NOT_APPLIED) => {
+                // It may have failed for another profile.
+                if extensions.applied.values().all(Option::is_none) {
+                    extensions.problem = None;
+                }
+            }
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                eprintln!("alp: cannot change the extensions of a profile: {error}");
+                extensions.applied.insert(profile, Some(Instant::now() + RETRY_AFTER));
+                extensions.problem = Some(NOT_APPLIED.into());
             }
         }
         self.show_extensions()
@@ -594,8 +628,10 @@ impl App {
         }
         for tab in &self.tabs {
             let Some(page) = &tab.page else { continue };
-            if !self.extensions.applied.insert(tab.logins) {
-                continue;
+            match self.extensions.applied.get(&tab.logins) {
+                Some(None) => continue,
+                Some(Some(due)) if Instant::now() < *due => continue,
+                _ => {}
             }
             let wanted = |saved: &Saved| platform::Wanted {
                 id: saved.id.clone(),
@@ -609,11 +645,16 @@ impl App {
             let wanted: Vec<_> = kept.extensions.iter().filter(|saved| saved.accepted).map(wanted).collect();
             let new = wanted.iter().filter(|extension| extension.is_new && extension.enabled);
             let new: Vec<_> = new.map(|extension| (tab.logins, extension.id.clone())).collect();
-            let events = self.factory.proxy.clone();
+            let (events, changes, profile) = (self.factory.proxy.clone(), self.factory.proxy.clone(), tab.logins);
             let gone = kept.gone.iter().cloned().collect();
-            platform::apply_extensions(&page.webview, wanted, gone, move |id, result| {
-                let _ = events.send_event(UserEvent::ExtensionLoaded(id, result));
-            })?;
+            // If it fails, the answer sets when to try again.
+            self.extensions.applied.insert(profile, None);
+            let loaded = move |id, result| {
+                let _ = events.send_event(UserEvent::ExtensionLoaded(profile, id, result));
+            };
+            platform::apply_extensions(&page.webview, wanted, gone, loaded, move |result| {
+                let _ = changes.send_event(UserEvent::ExtensionsApplied(profile, result));
+            });
             self.extensions.renewed.extend(new);
         }
         Ok(())
