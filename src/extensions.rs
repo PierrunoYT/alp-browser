@@ -201,17 +201,33 @@ fn download(id: &str, store: Store, folder: &Path, current: Option<&str>) -> io:
         return Err(io::Error::other("the file is damaged"));
     }
     let archive = archive_in(&file).ok_or_else(|| io::Error::other("the store has sent no extension"))?;
-    if folder.exists() {
-        fs::remove_dir_all(folder)?;
+    install(archive, folder).map(|()| true)
+}
+
+/// Puts the extension in an archive into a folder, which only appears once it is complete.
+fn install(archive: &[u8], folder: &Path) -> io::Result<()> {
+    let part = folder.with_extension("part");
+    // Alp may have closed while it unpacked the last one.
+    remove_folder(&part)?;
+    fs::create_dir_all(&part)?;
+    let installed = unpack(archive, &part)
+        // WebView2 refuses folders with this one, which belongs to the store.
+        .and_then(|()| remove_folder(&part.join("_metadata")))
+        .and_then(|()| read_manifest(&part))
+        .and_then(|_| remove_folder(folder))
+        .and_then(|()| fs::rename(&part, folder));
+    if installed.is_err() && let Err(error) = remove_folder(&part) {
+        eprintln!("alp: cannot delete {}: {error}", part.display());
     }
-    fs::create_dir_all(folder)?;
-    unpack(archive, folder)?;
-    // WebView2 refuses folders with this one, which belongs to the store.
-    match fs::remove_dir_all(folder.join("_metadata")) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
+    installed
+}
+
+/// Deletes a folder if it is there.
+fn remove_folder(folder: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
-    read_manifest(folder).map(|_| true)
 }
 
 /// Unpacks a zip archive with the `tar` of Windows, which refuses paths that lead out of the folder.
@@ -777,6 +793,20 @@ mod tests {
         fs::write(folder.join("manifest.json"), r#"{ "name": "All", "host_permissions": ["*://*/*"] }"#).unwrap();
         let asks = read_manifest(&folder).unwrap().asks;
         assert_eq!(Vec::from_iter(asks), ["Read and change everything on all websites"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn keeps_no_half_unpacked_extension() {
+        let folder = env::temp_dir().join(format!("alp-unpacked-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let [new, part] = ["a.new", "a.part"].map(|name| folder.join(name));
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join("manifest.json"), r#"{ "name": "Before" }"#).unwrap();
+        // One that Alp had no time to finish.
+        fs::create_dir_all(&part).unwrap();
+        assert!(install(b"PK\x03\x04 and no more", &new).is_err());
+        assert_eq!((read_manifest(&new).unwrap().name.as_str(), part.exists()), ("Before", false));
         fs::remove_dir_all(folder).unwrap();
     }
 }
