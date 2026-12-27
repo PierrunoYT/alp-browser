@@ -700,7 +700,8 @@ impl App {
     fn drop_shared_tab(&mut self, space: &str, url: &str, left: &mut Vec<FolderId>) -> wry::Result<()> {
         while let Some(index) = self.shared_tab(space, url) {
             left.extend(self.tabs[index].folder);
-            if self.tabs[index].page.is_some() || self.tabs.len() == 1 {
+            let tab = &self.tabs[index];
+            if tab.page.is_some() || tab.sleeping || self.tabs.len() == 1 {
                 // Also brings a favorite into the space on screen, which may have no other tab.
                 self.toggle_pin(index)?;
             } else {
