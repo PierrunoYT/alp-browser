@@ -68,8 +68,8 @@ struct Kept {
 struct Manifest {
     name: String,
     version: String,
-    /// What it can do, for the user.
-    asks: BTreeSet<String>,
+    /// The permissions that matter to the user, and the patterns of the sites that it can change.
+    grants: BTreeSet<String>,
     popup: Option<String>,
     options: Option<String>,
 }
@@ -279,6 +279,70 @@ fn meaning(permission: &str) -> Option<&str> {
     })
 }
 
+/// The parts of a pattern for websites: scheme, host and path.
+fn parts(pattern: &str) -> Option<(&str, &str, &str)> {
+    if pattern == "<all_urls>" {
+        return Some(("*", "*", "/*"));
+    }
+    let (scheme, rest) = pattern.split_once("://")?;
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    Some((scheme, host, path))
+}
+
+/// Whether a permission or pattern allows everything that another one does.
+fn covers(old: &str, new: &str) -> bool {
+    if old == new || old == "<all_urls>" && parts(new).is_some() {
+        return true;
+    }
+    let (Some((old_scheme, old_host, old_path)), Some((scheme, host, path))) = (parts(old), parts(new)) else {
+        return false;
+    };
+    let has_scheme = old_scheme == scheme || old_scheme == "*" && matches!(scheme, "http" | "https");
+    let has_host = old_host == host
+        || old_host == "*"
+        || old_host.strip_prefix("*.").is_some_and(|site| {
+            let host = host.strip_prefix("*.").unwrap_or(host);
+            host.strip_suffix(site).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        });
+    // Only `<all_urls>` includes the files on the PC.
+    has_scheme && has_host && new != "<all_urls>" && (old_path == "/*" || old_path == path)
+}
+
+/// Whether this is a pattern for all websites.
+fn is_everywhere(grant: &str) -> bool {
+    parts(grant).is_some_and(|(_, host, _)| matches!(host, "*" | ""))
+}
+
+/// Tells the user what these permissions and patterns mean.
+fn describe<'a>(grants: impl Iterator<Item = &'a str> + Clone) -> BTreeSet<String> {
+    let everywhere = grants.clone().any(is_everywhere);
+    let describe = |grant: &str| match parts(grant) {
+        Some(_) if everywhere => Some("Read and change everything on all websites".into()),
+        Some((_, host, _)) => Some(format!("Read and change everything on {}", host.trim_start_matches("*."))),
+        None => meaning(grant).map(str::to_owned),
+    };
+    grants.filter_map(describe).collect()
+}
+
+impl Manifest {
+    /// What it can do, for the user.
+    fn asks(&self) -> BTreeSet<String> {
+        describe(self.grants.iter().map(String::as_str))
+    }
+
+    /// What it can do in addition to an older version, for the user.
+    fn asks_beyond(&self, old: &Self) -> BTreeSet<String> {
+        let is_new = |grant: &&str| !old.grants.iter().any(|old| covers(old, grant));
+        let new = self.grants.iter().map(String::as_str).filter(is_new);
+        let known = old.asks();
+        // The words for it can be the same as before, and would tell nothing.
+        let name = |grant: &str| describe([grant].into_iter()).is_subset(&known).then(|| format!("Use \"{grant}\""));
+        let mut asks: BTreeSet<String> = describe(new.clone()).difference(&known).cloned().collect();
+        asks.extend(new.filter_map(name));
+        asks
+    }
+}
+
 fn read_manifest(folder: &Path) -> io::Result<Manifest> {
     let manifest = read_value(&folder.join("manifest.json"))?;
     let text = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(str::to_owned);
@@ -296,36 +360,17 @@ fn read_manifest(folder: &Path) -> io::Result<Manifest> {
         let found = messages.as_object().into_iter().flatten().find(|(name, _)| name.eq_ignore_ascii_case(key));
         name = found.and_then(|(_, message)| text(&message["message"])).unwrap_or_else(|| "Extension".into());
     }
-    let mut asks = BTreeSet::new();
-    let mut sites = BTreeSet::new();
-    let mut is_everywhere = false;
     let mut permissions = texts(&manifest["permissions"]);
     permissions.extend(texts(&manifest["host_permissions"]));
     for script in manifest["content_scripts"].as_array().into_iter().flatten() {
         permissions.extend(texts(&script["matches"]));
     }
-    for permission in permissions {
-        if permission == "<all_urls>" {
-            is_everywhere = true;
-        } else if let Some((_, rest)) = permission.split_once("://") {
-            match rest.split('/').next().unwrap_or_default().trim_start_matches("*.") {
-                "" | "*" => is_everywhere = true,
-                site => drop(sites.insert(site.to_owned())),
-            }
-        } else {
-            asks.extend(meaning(&permission).map(str::to_owned));
-        }
-    }
-    if is_everywhere {
-        asks.insert("Read and change everything on all websites".into());
-    } else {
-        asks.extend(sites.into_iter().map(|site| format!("Read and change everything on {site}")));
-    }
+    let matters = |permission: &String| parts(permission).is_some() || meaning(permission).is_some();
     let action = if manifest["action"].is_object() { &manifest["action"] } else { &manifest["browser_action"] };
     Ok(Manifest {
         name,
         version: text(&manifest["version"]).unwrap_or_default(),
-        asks,
+        grants: permissions.into_iter().filter(matters).collect(),
         popup: text(&action["default_popup"]),
         options: text(&manifest["options_ui"]["page"]).or_else(|| text(&manifest["options_page"])),
     })
@@ -384,10 +429,12 @@ impl Extensions {
             let new = read_manifest(&self.new_files(&saved.id)).ok();
             let current = read_manifest(&self.files(&saved.id)).ok();
             let wants = match (&current, &new) {
-                (Some(current), Some(new)) => new.asks.difference(&current.asks).cloned().collect(),
+                (Some(current), Some(new)) => new.asks_beyond(current),
                 _ => BTreeSet::new(),
             };
-            let Manifest { name, version, asks, popup, options } = current.or(new)?;
+            let manifest = current.or(new)?;
+            let asks = manifest.asks();
+            let Manifest { name, version, popup, options, .. } = manifest;
             Some(Shown {
                 id: saved.id.clone(),
                 name,
@@ -620,7 +667,7 @@ impl App {
             };
             let done = if old.version == new.version {
                 fs::remove_dir_all(extensions.new_files(&id))
-            } else if new.asks.is_subset(&old.asks) {
+            } else if new.asks_beyond(&old).is_empty() {
                 extensions.take_new(&id)
             } else {
                 // The settings ask the user.
@@ -784,8 +831,7 @@ mod tests {
         let found = read_manifest(&folder).unwrap();
         assert_eq!((&*found.name, &*found.version), ("Ferret", "1.2"));
         assert_eq!((found.popup.as_deref(), found.options.as_deref()), (Some("popup.html"), Some("/options.html")));
-        let asks: Vec<_> = found.asks.iter().map(String::as_str).collect();
-        assert_eq!(asks, [
+        assert_eq!(Vec::from_iter(found.asks()), [
             "Read and change cookies, which contain logins",
             "Read and change everything on mail.test",
             "Read and change everything on news.test",
@@ -793,7 +839,7 @@ mod tests {
         ]);
 
         fs::write(folder.join("manifest.json"), r#"{ "name": "All", "host_permissions": ["*://*/*"] }"#).unwrap();
-        let asks = read_manifest(&folder).unwrap().asks;
+        let asks = read_manifest(&folder).unwrap().asks();
         assert_eq!(Vec::from_iter(asks), ["Read and change everything on all websites"]);
 
         // This would be a folder next to the one of the extension.
@@ -806,6 +852,39 @@ mod tests {
             assert_eq!(read_manifest(&folder).unwrap().name, "Extension", "{language}");
         }
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn asks_again_when_an_extension_can_do_more() {
+        let with = |grants: &[&str]| Manifest {
+            grants: grants.iter().map(|grant| (*grant).to_owned()).collect(),
+            ..Manifest::default()
+        };
+        let beyond = |old: &[&str], new: &[&str]| Vec::from_iter(with(new).asks_beyond(&with(old)));
+        for (old, new) in [
+            ("*://*.a.test/*", "https://a.test/*"),
+            ("*://*.a.test/*", "https://*.b.a.test/x/*"),
+            ("https://*/*", "https://a.test/*"),
+            ("<all_urls>", "*://*/*"),
+            ("<all_urls>", "file:///*"),
+        ] {
+            assert!(beyond(&[old], &[new]).is_empty(), "{old} {new}");
+        }
+        for (old, new) in [
+            ("https://a.test/*", "https://*.a.test/*"),
+            ("https://a.test/*", "*://a.test/*"),
+            ("https://a.test/x/*", "https://a.test/*"),
+            ("*://*/*", "<all_urls>"),
+            ("bookmarks", "privacy"),
+        ] {
+            assert_eq!(beyond(&[old], &[new]), [format!("Use \"{new}\"")], "{old} {new}");
+        }
+        let new = ["https://a.test/*", "https://not-a.test/*", "cookies"];
+        assert_eq!(beyond(&["*://*.a.test/*"], &new), [
+            "Read and change cookies, which contain logins",
+            "Read and change everything on not-a.test",
+        ]);
+        assert_eq!(beyond(&["https://a.test/*"], &["*://*/*"]), ["Read and change everything on all websites"]);
     }
 
     #[test]
