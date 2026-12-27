@@ -91,8 +91,7 @@ pub struct ShellSettings<'a> {
     pub bookmarks_bar: bool,
     pub sidebar: bool,
     pub archive_after: Option<u32>,
-    /// `None` if the system has none.
-    pub small_windows: Option<bool>,
+    pub small_windows: bool,
     pub small_windows_after: Option<u32>,
     pub peek_from_pinned: bool,
     pub recent_tabs: bool,

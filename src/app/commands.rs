@@ -231,12 +231,10 @@ impl App {
                 self.change_settings(|settings| settings.archive_after = hours)?;
                 self.next_archive_check = Instant::now();
             }
-            #[cfg(not(target_os = "macos"))]
             Command::UseSmallWindows(small) => {
                 self.change_settings(|settings| settings.small_windows = small)?;
                 self.refresh_settings()?;
             }
-            #[cfg(not(target_os = "macos"))]
             Command::CloseSmallWindowsAfter(hours) => {
                 self.change_settings(|settings| settings.small_windows_after = hours)?;
             }

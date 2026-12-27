@@ -13,6 +13,14 @@ def tabs_in(name):
     return [tab["url"] for tab in (kept["tabs"] if isinstance(kept, dict) else kept)]
 
 
+def open_link(address):
+    """Opens an address while Alp runs, as another program does."""
+    if MAC:
+        output("open", "-a", str(Path(app.binary).parents[2]), address)
+    else:
+        subprocess.run([app.binary, address], env=app.environment(), timeout=30)
+
+
 def test_opens_another_window():
     open_tabs("first")
     if WINDOWS:
@@ -105,10 +113,7 @@ def test_brings_the_main_window_back():
         app.focus()
         # A link of another program goes there, and not to the window that was in front last.
         with app.using(other):
-            if MAC:
-                output("open", "-a", str(Path(app.binary).parents[2]), url("a", "link"))
-            else:
-                subprocess.run([app.binary, url("a", "link")], env=app.environment(), timeout=30)
+            open_link(url("a", "link"))
             wait_for("the link did not open", lambda: seen("a", "/link"), 30)
             check(app.title().startswith("second"), "the link has opened in the other window")
         wait_title("link")
@@ -127,14 +132,27 @@ def test_brings_the_main_window_back():
 
 
 def test_opens_links_of_other_programs_in_a_small_window():
-    if MAC:
-        # The system gives links to the running app there.
-        return
     app.start_anew()
     app.stop()
     (app.profile / "settings.json").write_text('{"small_windows": true, "check_version": false}')
     app.start()
     wait_title("home")
+    if MAC:
+        # The system gives links to the app that runs, but the one that has started it belongs to the first window.
+        time.sleep(2)
+        open_link(url("a", "small", size=1))
+        with app.using(app.opened("/small")):
+            wait_title("small")
+            check(app.script("get frontmost") == "true", "the small window is not in front")
+            _, _, width, height = app.bounds()
+            check((width, height) == (900, 680 + TITLE_BAR), f"the small window is {width} by {height}")
+            left, top, *_ = app.bounds()
+            app.screenshot("small_window")
+            app.click(left + width - 100, top + TITLE_BAR + TOOLBAR - 22)
+            wait_for("the small window is still open", lambda: app.process.poll() is not None, 30)
+        wait_title("small")
+        app.start_anew()
+        return
     main = app.process
     small = subprocess.Popen([app.binary, url("a", "small", size=1)], env=app.environment())
     try:

@@ -235,10 +235,8 @@ pub enum Command {
     /// After how many hours to archive tabs, or never.
     ArchiveAfter(Option<u32>),
     /// Whether to open links of other programs in small windows.
-    #[cfg(not(target_os = "macos"))]
     UseSmallWindows(bool),
     /// After how many hours without use small windows close, or never.
-    #[cfg(not(target_os = "macos"))]
     CloseSmallWindowsAfter(Option<u32>),
     /// Opens links of other programs to this site in a space.
     AddRoute {

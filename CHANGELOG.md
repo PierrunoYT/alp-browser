@@ -19,7 +19,7 @@ The first version, for Windows, macOS and Linux.
 - Several windows, and moving tabs between them. The tabs of the main one come back at the next start, and those of the
   others go to the archive when you close them.
 - Private windows that forget their pages, cookies and logins when you close them.
-- Small windows for links of other programs, on Windows and Linux. You can choose in which space such links open.
+- Small windows for links of other programs. You can choose in which space such links open.
 - Undo for closing and moving tabs.
 
 ### Pages

@@ -7,6 +7,7 @@
 use std::{
     env,
     io::{self, BufRead, BufReader, Read, Write},
+    path::Path,
     process::{Child, Command, Stdio},
     thread,
 };
@@ -112,6 +113,15 @@ fn read_place(text: &str) -> Option<Place> {
     Some(Place { position: Some((x, y)), size })
 }
 
+/// Whether links of other programs open in a small window while the main one is open.
+pub fn opens_small(profile: &Path, links: &[String]) -> bool {
+    let settings = SettingsFile::open(profile).get();
+    // Links with a space of their own go there.
+    let routes = Routes::open(profile);
+    let has_space = |link: &String| settings.sidebar && routes.space_for(link).is_some();
+    settings.small_windows && !links.iter().any(has_space)
+}
+
 /// What Alp is started with. An Alp that runs already may take the addresses, and then there is nothing left to do.
 pub fn start() -> Option<Start> {
     // Unlike `args`, this accepts file names that are not valid Unicode.
@@ -129,11 +139,7 @@ pub fn start() -> Option<Start> {
     if start.kind != Kind::Main || start.addresses.is_empty() || !SessionFile::is_in_use(&folder) {
         return Some(start);
     }
-    let settings = SettingsFile::open(&folder).get();
-    // Links with a space of their own go there.
-    let routes = Routes::open(&folder);
-    let has_space = |address: &String| settings.sidebar && routes.space_for(address).is_some();
-    if settings.small_windows && !start.addresses.iter().any(has_space) {
+    if opens_small(&folder, &start.addresses) {
         start.kind = Kind::Small;
         return Some(start);
     }

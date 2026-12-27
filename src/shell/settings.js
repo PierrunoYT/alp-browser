@@ -112,8 +112,7 @@
     $("route-space").replaceChildren(...state.spaces.map(({ id, name }) => new Option(name, id, false, String(id) === chosen)));
     $("sidebar").checked = sidebar;
     $("archiveAfter").value = archive_after ?? "";
-    $("small-windows").hidden = small_windows === null;
-    $("smallWindows").checked = !!small_windows;
+    $("smallWindows").checked = small_windows;
     $("version").textContent = version;
     $("checkVersion").checked = check_version;
     $("restoreTabs").checked = restore_tabs;

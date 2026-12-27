@@ -288,6 +288,9 @@ struct App {
     private: bool,
     /// Whether this is a small window for a link of another program.
     small: bool,
+    /// When this window has opened.
+    #[cfg(target_os = "macos")]
+    opened_at: Instant,
     /// When the user came to this window or left it last.
     used_at: Instant,
     /// `None` if another running Alp keeps its tabs there, if the profile cannot be written, or if the
@@ -496,6 +499,8 @@ impl App {
             dragged_gap: None,
             private,
             small,
+            #[cfg(target_os = "macos")]
+            opened_at: Instant::now(),
             used_at: Instant::now(),
             session,
             open_tabs: None,

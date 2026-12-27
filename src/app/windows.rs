@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 use crate::platform;
 use crate::{
     App, UserEvent,
@@ -21,6 +21,10 @@ use crate::{
 
 /// How often to look whether the other window has opened a page.
 const WORKER_CHECK: Duration = Duration::from_millis(100);
+
+/// How long after the window has opened a link can be the one that has started Alp.
+#[cfg(target_os = "macos")]
+const FIRST_LINK: Duration = Duration::from_secs(2);
 
 /// A tab that stays here until another window has opened its page.
 pub struct Moving {
@@ -131,11 +135,15 @@ impl App {
     /// Opens links of other programs. macOS gives them to any window of Alp.
     #[cfg(target_os = "macos")]
     pub fn open_links(&mut self, links: Vec<String>) -> wry::Result<()> {
-        if self.session.is_none() {
-            // The new Alp finds the main window, or becomes it.
+        // A link that starts Alp arrives right after the window has opened, and belongs there.
+        let is_first = self.opened_at.elapsed() < FIRST_LINK;
+        let opens_small =
+            || platform::profile_dir().is_some_and(|profile| launch::opens_small(&profile, &links));
+        if self.session.is_none() || !is_first && opens_small() {
+            // The new Alp becomes the small window. Otherwise, it finds the main window, or becomes that.
             match launch::open_links(&links) {
                 Ok(()) => return Ok(()),
-                Err(error) => eprintln!("alp: cannot open links in the main window: {error}"),
+                Err(error) => eprintln!("alp: cannot open links in another window: {error}"),
             }
         }
         self.open_from_others(links)

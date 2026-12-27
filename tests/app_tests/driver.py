@@ -85,7 +85,7 @@ class App:
         if WINDOWS:
             return window_of(self.process.pid)
         # Menus have the name of the program.
-        search = ("xdotool", "search", "--all", "--onlyvisible", "--pid", str(self.process.pid), "--name", "- Alp$")
+        search = ("xdotool", "search", "--all", "--onlyvisible", "--pid", str(self.process.pid), "--name", " - Alp$")
         return output(*search).split("\n")[-1]
 
     def opened(self, option):
