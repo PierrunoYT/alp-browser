@@ -171,6 +171,12 @@ impl App {
         add(split.is_some_and(|split| split.stacked), "Put split view side by side", Command::TurnSplit(base));
         add(split.is_some_and(|split| !split.stacked), "Stack split view", Command::TurnSplit(base));
         add(true, if tab.muted { "Unmute tab" } else { "Mute tab" }, Command::ToggleMute(None));
+        #[cfg(not(windows))]
+        if let Some(sign) = tab.look.recording.sign() {
+            let pause = "Pause the camera and microphone of this tab";
+            let go_on = "Let this tab use the camera and microphone again";
+            add(true, if sign.paused { go_on } else { pause }, Command::ToggleRecording(None));
+        }
         add(true, "Mute all tabs", Command::MuteAll(true));
         add(self.tabs.iter().any(|tab| tab.muted), "Unmute all tabs", Command::MuteAll(false));
         let has_address = tab.lasting_url().is_some();

@@ -33,7 +33,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
 use objc2_web_kit::{
-    WKContentWorld, WKFindConfiguration, WKFindResult, WKUserContentController, WKWebView, WKWebViewConfiguration,
+    WKContentWorld, WKFindConfiguration, WKFindResult, WKMediaCaptureState, WKUserContentController, WKWebView,
+    WKWebViewConfiguration,
     WKWebsiteDataRecord, WKWebsiteDataStore,
 };
 use tao::{
@@ -54,6 +55,7 @@ use crate::{
     Command, FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},
     icons,
+    recording::{Recording, Use},
     session::SpaceId,
     shortcuts,
 };
@@ -456,6 +458,33 @@ pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     let state = if muted { state | SOUND } else { state & !SOUND };
     let _: () = unsafe { msg_send![&*webview, _setPageMuted: state] };
     Ok(())
+}
+
+/// Whether the page uses the camera and microphone.
+pub fn recording(tab: &WebView) -> Recording {
+    let webview = tab.webview();
+    let read = |state| match state {
+        WKMediaCaptureState::Active => Use::On,
+        WKMediaCaptureState::Muted => Use::Paused,
+        _ => Use::Off,
+    };
+    unsafe {
+        Recording { camera: read(webview.cameraCaptureState()), microphone: read(webview.microphoneCaptureState()) }
+    }
+}
+
+/// Pauses what the page uses of these, or lets it go on.
+pub fn pause_recording(tab: &WebView, used: Recording, pause: bool) {
+    let webview = tab.webview();
+    let state = if pause { WKMediaCaptureState::Muted } else { WKMediaCaptureState::Active };
+    unsafe {
+        if used.camera != Use::Off {
+            webview.setCameraCaptureState_completionHandler(state, None);
+        }
+        if used.microphone != Use::Off {
+            webview.setMicrophoneCaptureState_completionHandler(state, None);
+        }
+    }
 }
 
 pub fn stop(tab: &WebView) -> wry::Result<()> {

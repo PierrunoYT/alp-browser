@@ -68,6 +68,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **One box for everything.** Type an address or a search. `@bing ferrets` uses another search engine once, and
   `@wikipedia ferrets` searches on Wikipedia right away. You can add your own searches.
 - **Zoom.** Alp keeps the size that you choose for a site.
+- **Camera sign.** On macOS and Linux, a tab shows when its page uses your camera or microphone. Click the sign to pause
+  them. On Windows, there is no such sign, as WebView2 does not tell which page uses them.
 - **Captures.** Save an area of a page, what you see of it, or the whole page.
 
 ### More than pages

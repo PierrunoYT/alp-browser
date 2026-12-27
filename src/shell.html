@@ -161,7 +161,7 @@
       if (!open.has(id)) { tab.remove(); tabs.delete(id); }
     }
     if (renamed !== null && !open.has(renamed)) closeTabForm(false);
-    for (const { id, title, icon, site_icon, loading, playing, muted, pinned, letter, folder, away, beside, unread, calendar } of next.tabs) {
+    for (const { id, title, icon, site_icon, loading, playing, muted, recording, pinned, letter, folder, away, beside, unread, calendar } of next.tabs) {
       const tab = tabs.get(id) ?? createTab(id);
       const text = title || "New tab";
       const [image, name] = tab.children;
@@ -181,6 +181,7 @@
       tab.ariaSelected = String(id === next.active);
       tab.tabIndex = id === next.active ? 0 : -1;
       tab.classList.toggle("loading", loading);
+      showRecording(tab.querySelector(".recording"), recording);
       const sound = tab.querySelector(".sound");
       sound.hidden = !playing && !muted;
       sound.ariaLabel = muted ? "Unmute tab" : "Mute tab";

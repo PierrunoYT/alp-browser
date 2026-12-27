@@ -47,7 +47,8 @@ impl App {
         let Some(hours) = self.settings.get().archive_after else { return Ok(()) };
         let is_old = |(index, tab): &(usize, &Tab)| {
             let rest = now.saturating_sub(tab.used);
-            let is_needed = tab.pinned || tab.playing || tab.loading || on_screen.contains(index) || tab.save().is_none();
+            let is_busy = tab.playing || tab.loading || tab.is_recording();
+            let is_needed = tab.pinned || is_busy || on_screen.contains(index) || tab.save().is_none();
             !is_needed && rest >= u64::from(hours) * 60 * 60
         };
         let old: Vec<TabId> =
@@ -71,7 +72,8 @@ impl App {
         if Instant::now() < due {
             return Some(due);
         }
-        let is_needed = self.factory.window.is_focused() || self.tabs.iter().any(|tab| tab.playing || tab.loading);
+        let is_busy = |tab: &Tab| tab.playing || tab.loading || tab.is_recording();
+        let is_needed = self.factory.window.is_focused() || self.tabs.iter().any(is_busy);
         let tabs: Vec<TabId> = self.tabs.iter().map(|tab| tab.id).collect();
         if !is_needed && self.archive(&tabs) {
             // The main window takes the archive from the file.

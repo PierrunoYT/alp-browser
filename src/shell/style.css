@@ -12,6 +12,7 @@
     --text: #161c2e;
     --muted: #525c76;
     --accent: #1f4fe0;
+    --recording: #b3182f;
   }
   /* A space can be dark while the system is light, and the other way around. */
   :root.dark {
@@ -23,6 +24,7 @@
     --text: #edf0fb;
     --muted: #a4adc8;
     --accent: #8aa4ff;
+    --recording: #ff96a3;
   }
   :root:has(#favorites:not([hidden])) { --toolbar: 116px; }
   :root.private { --strip: #ded7f3; }
@@ -66,7 +68,12 @@
   .tab.small span { flex: none; }
   .tab.pinned .close, .tab.small.loading span { display: none; }
   .tab.small:has(.sound:not([hidden])) { width: 64px; min-width: 64px; }
-  .tab .sound svg { width: 14px; height: 14px; }
+  .tab:has(.recording:not([hidden])) { min-width: 96px; }
+  .tab:has(.recording:not([hidden])):has(.sound:not([hidden])) { min-width: 118px; }
+  .tab.small:has(.recording:not([hidden])) { width: 64px; min-width: 64px; }
+  .tab.small:has(.recording:not([hidden])):has(.sound:not([hidden])) { width: 86px; min-width: 86px; }
+  .tab .recording { margin-right: -4px; color: var(--recording); }
+  .tab .sound svg, .tab .recording svg { width: 14px; height: 14px; }
   .tab.loading::before {
     content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%;
     border: 2px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite;
@@ -182,6 +189,10 @@
   .player div { display: flex; align-items: center; }
   .player .name { display: block; place-items: normal; flex: 1; width: auto; min-width: 0; padding: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   #spaces button[aria-pressed=true] { opacity: 1; background: var(--hover); }
+  #spaces .records { position: relative; opacity: 1; }
+  #spaces .records::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--recording); }
+  /* Without any icon, a list needs no room for them. */
+  :root.sidebar #suggestions:not(:has(img[src])) li { padding-left: 10px; }
   :root.sidebar :is(#space, #tab-form) { display: flex; order: -2; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; padding: 10px; border-radius: 10px; background: var(--bar); }
   :is(#space, #tab-form) input[type=text] { flex: 1; min-width: 0; outline: 0; }
   :is(#space, #tab-form) input[type=text]:focus { outline: 2px solid var(--accent); }

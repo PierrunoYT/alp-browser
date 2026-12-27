@@ -36,6 +36,7 @@ use tao::{
 };
 use webkit2gtk::{
     BackForwardListExt, Download, DownloadExt, FindControllerExt, FindOptions, GeolocationPermissionRequest, LoadEvent,
+    MediaCaptureState,
     NavigationPolicyDecision, NetworkError, PluginError, PolicyError,
     NavigationPolicyDecisionExt, NavigationType, NotificationPermissionRequest, PermissionRequest,
     PermissionRequestExt, PolicyDecision, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
@@ -62,6 +63,7 @@ use crate::{
     blocker::{Blocker, belongs_to, domain},
     engine,
     profile::free_name,
+    recording::{Recording, Use},
     session::SpaceId,
 };
 
@@ -618,6 +620,10 @@ pub fn attach_tab(
     webview.connect_is_playing_audio_notify(move |webview| {
         let _ = events.send_event(UserEvent::Playing(id, webview.is_playing_audio()));
     });
+    let recording = sender(UserEvent::RecordingChanged);
+    webview.connect_camera_capture_state_notify(move |_| recording());
+    let recording = sender(UserEvent::RecordingChanged);
+    webview.connect_microphone_capture_state_notify(move |_| recording());
     let events = proxy.clone();
     webview.connect_favicon_notify(move |webview| {
         if let (Some(url), Some(icon)) = (webview.uri(), webview.favicon())
@@ -1025,6 +1031,29 @@ pub fn reload_without_cache(tab: &WebView, _hooks: &Hooks, _page: &str) -> wry::
 pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     tab.webview().set_is_muted(muted);
     Ok(())
+}
+
+/// Whether the page uses the camera and microphone.
+pub fn recording(tab: &WebView) -> Recording {
+    let webview = tab.webview();
+    let read = |state| match state {
+        MediaCaptureState::Active => Use::On,
+        MediaCaptureState::Muted => Use::Paused,
+        _ => Use::Off,
+    };
+    Recording { camera: read(webview.camera_capture_state()), microphone: read(webview.microphone_capture_state()) }
+}
+
+/// Pauses what the page uses of these, or lets it go on.
+pub fn pause_recording(tab: &WebView, used: Recording, pause: bool) {
+    let webview = tab.webview();
+    let state = if pause { MediaCaptureState::Muted } else { MediaCaptureState::Active };
+    if used.camera != Use::Off {
+        webview.set_camera_capture_state(state);
+    }
+    if used.microphone != Use::Off {
+        webview.set_microphone_capture_state(state);
+    }
 }
 
 pub fn stop(tab: &WebView) -> wry::Result<()> {

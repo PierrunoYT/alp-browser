@@ -30,6 +30,8 @@ class App:
     def __init__(self, binary):
         self.binary = str(Path(binary).resolve())
         self.process = None
+        # More environment variables for the next start.
+        self.variables = {}
         self.home = Path(tempfile.mkdtemp(prefix="alp-app-test-"))
         name = "alp"
         info = Path(self.binary).parent.parent / "Info.plist"
@@ -63,7 +65,7 @@ class App:
         # On macOS, this only moves the profile. WebKit keeps its data apart from the installed app itself.
         folders = ({"HOME": self.home} if MAC else {"LOCALAPPDATA": self.home} if WINDOWS
                    else {"XDG_DATA_HOME": self.home / "data", "XDG_CONFIG_HOME": self.home / "config"})
-        return {**os.environ, **{name: str(folder) for name, folder in folders.items()}}
+        return {**os.environ, **{name: str(folder) for name, folder in folders.items()}, **self.variables}
 
     def start(self, *addresses):
         # Windows gives a program without a console nothing to write to.

@@ -33,6 +33,7 @@
   li img { flex: none; width: 16px; height: 16px; object-fit: contain; }
   /* Its room stays, so that all titles start at the same place. */
   li img:not([src]) { visibility: hidden; }
+  ul:not(:has(img[src])) img { display: none; }
   li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li span + span { flex: 1; color: var(--muted); font-size: 12px; }
   li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }

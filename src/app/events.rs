@@ -90,6 +90,8 @@ impl App {
                     self.render()?;
                 }
             }
+            #[cfg(not(windows))]
+            UserEvent::RecordingChanged(id) => self.recording_changed(id)?,
             UserEvent::Captured(id, picture) => self.captured(id, picture)?,
             UserEvent::MediaControlled { id, action, answer } => self.media_controlled(id, action, answer)?,
             #[cfg(windows)]

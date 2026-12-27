@@ -27,6 +27,26 @@
     return image;
   }
 
+  const recordingIcons = {
+    camera: '<path d="M2 4.500h8v7H2zM10 7.500l4-2.500v6l-4-2.500"/>',
+    microphone: '<path d="M8 2a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0V4a2 2 0 0 1 2-2zM4 7.500a4 4 0 0 0 8 0M8 11.500V14"/>',
+    paused: '<path d="M2.500 2.500l11 11"/>',
+  };
+  // Shows the sign of a tab that uses the camera or microphone. Not every web engine tells.
+  function showRecording(sign, recording) {
+    sign.hidden = !recording;
+    const shown = JSON.stringify(recording);
+    if (!recording || sign.dataset.shown === shown) return;
+    sign.dataset.shown = shown;
+    const { camera, microphone, paused } = recording;
+    const both = camera && microphone;
+    const used = both ? "camera and microphone" : camera ? "camera" : "microphone";
+    sign.title = paused ? `Your ${used} ${both ? "are" : "is"} paused in this tab. Click to go on.`
+      : `This tab uses your ${used}. Click to pause.`;
+    sign.ariaLabel = sign.title;
+    sign.innerHTML = `<svg viewBox="0 0 16 16">${recordingIcons[camera ? "camera" : "microphone"]}${paused ? recordingIcons.paused : ""}</svg>`;
+  }
+
   function createTab(id) {
     const tab = document.createElement("div");
     tab.className = "tab";
@@ -42,6 +62,10 @@
     sound.className = "sound";
     sound.innerHTML = '<svg viewBox="0 0 16 16"><path d="M2 6v4h2.500L8.500 13V3l-4 3z"/><path/></svg>';
     sound.onclick = () => send("toggleMute", id);
+    const recording = document.createElement("button");
+    recording.className = "recording";
+    recording.hidden = true;
+    recording.onclick = () => send("toggleRecording", id);
     const isButton = event => event.target.closest("button") !== null;
     tab.onmousedown = event => {
       if (event.button === 0 && !isButton(event)) send("selectTab", id);
@@ -62,7 +86,7 @@
     tab.onclick = event => {
       if (!isButton(event) && id !== state.active) send("selectTab", id);
     };
-    tab.append(createSiteIcon(), title, sound, close);
+    tab.append(createSiteIcon(), title, recording, sound, close);
     tabs.set(id, tab);
     return tab;
   }
@@ -210,7 +234,7 @@
         folder.style.setProperty("--depth", depth);
         wanted.push(folder);
         for (const tab of inside(id)) {
-          element(tab).hidden = !shown && tab.id !== next.active;
+          element(tab).hidden = !shown && tab.id !== next.active && !tab.recording;
           element(tab).style.setProperty("--depth", depth + 1);
           wanted.push(element(tab));
         }

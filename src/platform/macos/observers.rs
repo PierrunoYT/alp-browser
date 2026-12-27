@@ -26,7 +26,9 @@ use wry::{WebView, WebViewExtMacOS};
 
 use crate::{TabId, UserEvent};
 
-const OBSERVED: [&str; 4] = ["URL", "loading", "canGoBack", "canGoForward"];
+const CAMERA: &str = "cameraCaptureState";
+const MICROPHONE: &str = "microphoneCaptureState";
+const OBSERVED: [&str; 6] = ["URL", "loading", "canGoBack", "canGoForward", CAMERA, MICROPHONE];
 /// WebKit has no public way to tell this. If a new version drops it, tabs do not show that they play sound.
 const PLAYING: &str = "_isPlayingAudio";
 
@@ -61,13 +63,15 @@ define_class!(
             _context: *mut c_void,
         ) {
             let ObserverIvars { webview, id, proxy } = self.ivars();
-            let is = |name| key.is_some_and(|key| key.isEqualToString(name));
+            let is = |name: &NSString| key.is_some_and(|key| key.isEqualToString(name));
             let event = if is(ns_string!("loading")) {
                 UserEvent::Loading(*id, unsafe { webview.isLoading() })
             } else if is(ns_string!("URL")) {
                 UserEvent::AddressReported(*id)
             } else if is(&NSString::from_str(PLAYING)) {
                 UserEvent::Playing(*id, unsafe { msg_send![&**webview, _isPlayingAudio] })
+            } else if is(&NSString::from_str(CAMERA)) || is(&NSString::from_str(MICROPHONE)) {
+                UserEvent::RecordingChanged(*id)
             } else {
                 UserEvent::Changed(*id)
             };

@@ -84,6 +84,10 @@ impl App {
         tab.pending = url;
         tab.loading = false;
         tab.playing = false;
+        #[cfg(not(windows))]
+        {
+            tab.look.recording = Default::default();
+        }
         tab.failed = None;
         // It stays until the new one is on screen.
         #[cfg_attr(not(windows), expect(unused_variables))]

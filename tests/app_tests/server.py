@@ -70,6 +70,20 @@ AUDIO = """
   audio.play().catch(error => fetch("audio?is=" + error.name));
 """
 
+# Asks for the camera and microphone, and tells what the page gets from them, or stops using them.
+RECORD = """
+  if (window.stream) {
+    for (const track of stream.getTracks()) track.stop();
+    document.title = "over";
+  } else navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(stream => {
+    window.stream = stream;
+    const [track] = stream.getVideoTracks();
+    const tell = () => { document.title = track.muted ? "paused" : "recording"; };
+    track.onmute = track.onunmute = tell;
+    tell();
+  }, error => { document.title = error.name; });
+"""
+
 # Alp asks for calendars and models itself. It only does so without encryption on this computer, and knows by this
 # address that it is there.
 LOCAL = f"http://127.0.0.1:{PORT}"
@@ -182,6 +196,8 @@ class Server(BaseHTTPRequestHandler):
                         'addEventListener("resize", tell); addEventListener("load", tell); tell();</script>')
         if "tone" in query:
             content += f"<button onclick='{TONE}'>play</button>"
+        if "record" in query:
+            content += f"<button onclick='{RECORD}'>record</button>"
         if "audio" in query:
             content += f"<button onclick='{AUDIO}'>play</button>"
         if "more" in query:

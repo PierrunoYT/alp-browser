@@ -239,6 +239,8 @@ impl App {
                     loading: tab.loading,
                     playing: tab.playing,
                     muted: tab.muted,
+                    #[cfg(not(windows))]
+                    recording: tab.look.recording.sign(),
                     pinned: tab.pinned,
                     letter: (tab.favorite || tab.pinned && !self.has_spaces()).then(|| tab.letter()),
                     folder: tab.folder.filter(|_| self.has_spaces()),
@@ -256,6 +258,8 @@ impl App {
             has_own_logins: self.has_own_logins,
             spaces: &self.spaces,
             space: self.space,
+            #[cfg(not(windows))]
+            recording_spaces: self.recording_spaces(),
             folders: self.folders.iter().filter(|folder| folder.space == self.space).collect(),
             live: self.live_folders(),
             // The start page leaves the address bar empty.

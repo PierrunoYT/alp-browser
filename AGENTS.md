@@ -62,6 +62,7 @@ it, never end the process yourself.
 |`src/split.rs`|How pages share the window|
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
+|`src/recording.rs`|The sign for the camera and microphone, on macOS and Linux|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|
 |`src/calendar.rs`, `src/calendar.html`, `src/calendar.js`|The next event in the sidebar. `node tests/calendar.js` tests the last one|

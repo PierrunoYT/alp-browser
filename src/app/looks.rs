@@ -11,6 +11,8 @@ use std::{
 
 use serde::Serialize;
 
+#[cfg(not(windows))]
+use crate::recording::Recording;
 use crate::{
     App, address,
     command::Command,
@@ -30,6 +32,8 @@ pub struct Look {
     icon: Option<(String, Rc<Icon>)>,
     /// The next one, which the page may replace right away.
     new_icon: Option<(String, Vec<u8>)>,
+    #[cfg(not(windows))]
+    pub recording: Recording,
 }
 
 /// What the command bar shows next to its offers.

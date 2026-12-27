@@ -8,6 +8,8 @@ use std::{borrow::Cow, collections::HashMap};
 
 use serde::Serialize;
 
+#[cfg(not(windows))]
+use crate::recording;
 use crate::{
     app::OfferIcons,
     bookmarks::Bookmark,
@@ -139,6 +141,9 @@ pub struct ShellState<'a> {
     pub active: TabId,
     pub spaces: &'a [Space],
     pub space: SpaceId,
+    /// The other spaces with a tab that uses the camera or microphone.
+    #[cfg(not(windows))]
+    pub recording_spaces: Vec<SpaceId>,
     /// Those of the space on screen.
     pub folders: Vec<&'a Folder>,
     /// What those contain that fill themselves.
@@ -195,6 +200,9 @@ pub struct ShellTab<'a> {
     pub loading: bool,
     pub playing: bool,
     pub muted: bool,
+    /// Whether the page uses the camera or microphone.
+    #[cfg(not(windows))]
+    pub recording: Option<recording::Sign>,
     pub pinned: bool,
     /// The letter or icon that a small tab shows in place of its title.
     pub letter: Option<Cow<'a, str>>,

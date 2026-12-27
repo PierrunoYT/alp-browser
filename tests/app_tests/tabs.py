@@ -112,6 +112,7 @@ def test_shows_the_icons_of_websites():
         left, top, *_ = app.bounds()
         # Tabs are 220 wide as long as there is room, and begin with the icon.
         return lambda: app.has_color(left + 6 + 220 * place + 20, top + TITLE_BAR + 22, color)
+
     app.go(url("a", "red", icon="e00000"))
     wait_title("red")
     wait_for("the tab does not show the icon", shows(0, "e00000"))
@@ -193,6 +194,89 @@ def test_mutes_a_tab():
     app.click_page()
     wait_title("silent")
     wait_for("the button stayed after the sound", lambda: not app.sound())
+
+
+def test_shows_which_tab_uses_the_camera():
+    if WINDOWS:
+        # WebView2 does not tell.
+        return
+    # WebKit only pretends to have a camera if the program asks for that, which this library does.
+    source, library = app.home / ("camera.m" if MAC else "camera.c"), app.home / "camera.so"
+    if MAC:
+        source.write_text("""
+            #import <WebKit/WebKit.h>
+            #import <objc/runtime.h>
+            @interface WKPreferences (Camera)
+            - (void)_setMockCaptureDevicesEnabled:(BOOL)enabled;
+            @end
+            @implementation WKWebView (Camera)
+            + (void)load {
+              method_exchangeImplementations(class_getInstanceMethod(self, @selector(initWithFrame:configuration:)),
+                class_getInstanceMethod(self, @selector(cameraWithFrame:configuration:)));
+            }
+            - (instancetype)cameraWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
+              [configuration.preferences _setMockCaptureDevicesEnabled:YES];
+              return [self cameraWithFrame:frame configuration:configuration];
+            }
+            @end
+        """)
+        options = ["-dynamiclib", "-framework", "WebKit", "-framework", "Foundation"]
+        app.variables["DYLD_INSERT_LIBRARIES"] = str(library)
+    else:
+        source.write_text("""
+            #define _GNU_SOURCE
+            #include <dlfcn.h>
+            void webkit_settings_set_enable_mock_capture_devices(void *settings, int enabled);
+            void webkit_settings_set_enable_webaudio(void *settings, int enabled) {
+              ((void (*)(void *, int)) dlsym(RTLD_NEXT, "webkit_settings_set_enable_webaudio"))(settings, enabled);
+              webkit_settings_set_enable_mock_capture_devices(settings, 1);
+            }
+        """)
+        options = ["-shared", "-fPIC", "-ldl"]
+        app.variables["LD_PRELOAD"] = str(library)
+    subprocess.run(["cc", source, "-o", library, *options], check=True)
+    try:
+        app.start_anew()
+        # Only sites with encryption and this computer may ask.
+        app.go(f"{LOCAL}/call?record=1")
+        wait_title("call")
+        window = app.window() if not MAC else None
+        app.click_page()
+        if MAC:
+            time.sleep(2)
+            app.screenshot("asks_for_the_camera")
+            # In the middle of the window, on the right of the button that does not allow it.
+            left, top, width, height = app.bounds()
+            app.click(left + width // 2 + 59, top + height // 2 + 26)
+        else:
+            windows = lambda: set(output("xdotool", "search", "--onlyvisible", "--class", "alp").split()) - {window}
+            dialog = wait_for("Alp did not ask", windows).pop()
+            app.screenshot("asks_for_the_camera")
+            output("xdotool", "windowfocus", "--sync", dialog)
+            # The first button blocks.
+            for key in ("Tab", "space"):
+                time.sleep(0.5)
+                app.key(key)
+            app.focus()
+        wait_title("recording")
+        wait_for("the tab does not show that it uses the camera", app.sound)
+        app.screenshot("camera_sign")
+        app.press("new tab")
+        wait_title("New tab")
+        check(app.sound(), "the sign is gone in another tab")
+        app.click(*app.speaker())
+        time.sleep(1)
+        check(app.title().startswith("New tab"), "the sign switched to its tab")
+        app.press("first tab")
+        wait_title("paused")
+        app.click(*app.speaker())
+        wait_title("recording")
+        app.click_page()
+        wait_title("over")
+        wait_for("the sign stayed after the call", lambda: not app.sound())
+    finally:
+        app.variables.clear()
+    app.start_anew()
 
 
 def test_captures_pages():

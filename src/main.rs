@@ -38,6 +38,8 @@ mod notes;
 mod placement;
 mod platform;
 mod profile;
+#[cfg(not(windows))]
+mod recording;
 #[cfg(windows)]
 mod reopen;
 mod routes;
@@ -132,6 +134,9 @@ enum UserEvent {
     Loading(TabId, bool),
     /// A page started or stopped to play sound.
     Playing(TabId, bool),
+    /// A page started, paused or stopped to use the camera or microphone.
+    #[cfg(not(windows))]
+    RecordingChanged(TabId),
     /// The size of a page changed. WebView2 lets the user do that with the mouse wheel, too.
     #[cfg(windows)]
     Zoomed(TabId),

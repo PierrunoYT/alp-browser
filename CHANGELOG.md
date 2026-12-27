@@ -57,6 +57,7 @@ The first version, for Windows, macOS and Linux.
 
 - Pages loaded over plain HTTP are marked "Not secure".
 - Websites have to ask before they use the camera, microphone or location. On macOS, they cannot get the location yet.
+- On macOS and Linux, a sign on the tab tells that its page uses the camera or microphone. Click it to pause them.
 - On Windows, Microsoft Defender SmartScreen stays on, and Alp asks before it keeps a downloaded program.
 - On Linux, websites run in a sandbox that keeps them away from your files.
 

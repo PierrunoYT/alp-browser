@@ -169,6 +169,14 @@ impl Tab {
         if self.name.is_empty() { &self.title } else { &self.name }
     }
 
+    /// Whether the page uses the camera or microphone, as far as the web engine tells.
+    pub fn is_recording(&self) -> bool {
+        #[cfg(not(windows))]
+        return self.look.recording.sign().is_some();
+        #[cfg(windows)]
+        false
+    }
+
     /// The icon of a pinned tab, or else a letter from the name of the site.
     pub fn letter(&self) -> Cow<'_, str> {
         if !self.icon.is_empty() {

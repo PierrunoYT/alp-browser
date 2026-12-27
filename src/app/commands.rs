@@ -572,6 +572,8 @@ impl App {
                     }
                 }
             }
+            #[cfg(not(windows))]
+            Command::ToggleRecording(id) => self.toggle_recording(id),
             Command::CloseTab(id) => {
                 if let Some(index) = self.position(id) {
                     return self.close_for_user(index);
