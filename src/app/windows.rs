@@ -28,7 +28,7 @@ const FIRST_LINK: Duration = Duration::from_secs(2);
 
 /// A tab that stays here until another window has opened its page.
 pub struct Moving {
-    tab: TabId,
+    pub tab: TabId,
     url: String,
     worker: JoinHandle<io::Result<()>>,
 }
