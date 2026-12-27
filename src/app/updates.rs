@@ -6,9 +6,9 @@
 
 use std::time::{Duration, Instant};
 
-#[cfg(windows)]
-use crate::tab::Page;
-use crate::{App, command::Panel, factory::TabFactory, platform};
+#[cfg(not(windows))]
+use crate::factory::Held;
+use crate::{App, command::Panel, factory::TabFactory, platform, tab::Page};
 
 /// How long a page stays only to delete the data of its websites, which the web engine does on its own.
 const CLEARING_TIME: Duration = Duration::from_secs(30);
@@ -39,6 +39,16 @@ impl App {
         }
         #[cfg(not(windows))]
         {
+            let due = self.factory.held.borrow().as_ref().map(|held| held.due);
+            match due {
+                Some(due) if due <= Instant::now() => {
+                    if let Err(error) = self.load_held_pages() {
+                        eprintln!("alp: {error}");
+                    }
+                }
+                Some(due) => next = next.min(due),
+                None => {}
+            }
             if let Err(error) = self.finish_deletions() {
                 eprintln!("alp: cannot delete the logins of a space: {error}");
             }
@@ -151,6 +161,22 @@ impl App {
             self.notify("This page did not open. Press Enter in the address bar to try again.")?;
         }
         Ok(next)
+    }
+
+    /// Loads the pages that have waited for the ad blocker since the start.
+    #[cfg(not(windows))]
+    pub fn load_held_pages(&mut self) -> wry::Result<()> {
+        let Some(Held { pages, .. }) = self.factory.held.take() else { return Ok(()) };
+        for (id, url) in pages {
+            let Some(index) = self.position(id) else { continue };
+            let tab = &mut self.tabs[index];
+            let Some(Page { webview, hooks }) = &tab.page else { continue };
+            platform::apply_filter(webview, hooks, &self.factory.blocker, &url);
+            webview.load_url(&url)?;
+            // The start page that was there before may have replaced this.
+            tab.pending = Some(url);
+        }
+        self.render()
     }
 
     /// Takes over the settings, bookmarks and history that another window has changed.

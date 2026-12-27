@@ -150,6 +150,7 @@ impl App {
             #[cfg(not(windows))]
             UserEvent::FilterChanged { failed } => {
                 self.apply_filter();
+                self.load_held_pages()?;
                 if failed {
                     self.notify("WebKit cannot use the new filter rules")?;
                 }

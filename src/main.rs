@@ -75,6 +75,8 @@ use command::FindQuery;
 use command::{Command, Panel};
 #[cfg(target_os = "linux")]
 use factory::with_downloads;
+#[cfg(not(windows))]
+use factory::Held;
 use factory::{TabFactory, own_page};
 use history::History;
 use launch::arguments;
@@ -431,9 +433,13 @@ impl App {
         let shell = host.build_shell(&window, own_page(&mut context, &SHELL_PAGE, &proxy, &shell_load))?;
         let has_own_logins = session.is_some() && platform::has_own_logins(&shell);
         let bookmarks = Bookmarks::open(&folder);
+        #[cfg(windows)]
         if let Some(list) = blocker.first_list() {
             platform::install_list(&blocker, list, &proxy);
         }
+        // WebKit loads the rules on its own, so the first pages wait for them instead.
+        #[cfg(not(windows))]
+        let held = RefCell::new(blocker.is_reading().then(Held::new));
 
         let mut app = Self {
             #[cfg(windows)]
@@ -520,6 +526,8 @@ impl App {
                 next_id: Cell::new(0),
                 proxy,
                 blocker,
+                #[cfg(not(windows))]
+                held,
                 #[cfg(target_os = "linux")]
                 _private_data: private_data,
             }),

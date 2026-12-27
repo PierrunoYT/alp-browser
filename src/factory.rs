@@ -10,10 +10,14 @@ use std::{
     cell::{Cell, OnceCell, RefCell},
     rc::Rc,
 };
+#[cfg(not(windows))]
+use std::time::{Duration, Instant};
 
 use tao::{event_loop::EventLoopProxy, window::Window};
 use wry::{WebContext, WebView, WebViewBuilder};
 
+#[cfg(not(windows))]
+use crate::blocker::site;
 use crate::{
     UserEvent, address,
     blocker::Blocker,
@@ -26,6 +30,25 @@ use crate::{
 };
 
 pub const COMMAND_BAR_PAGE: &str = include_str!("command_bar.html");
+/// How long the first pages wait for the ad blocker at most. WebKit takes longer only if it has to compile the rules
+/// again.
+#[cfg(not(windows))]
+const MAX_HOLD: Duration = Duration::from_secs(2);
+
+/// Addresses that load once the ad blocker is ready after the start.
+#[cfg(not(windows))]
+pub struct Held {
+    pub pages: Vec<(TabId, String)>,
+    /// When they load at the latest.
+    pub due: Instant,
+}
+
+#[cfg(not(windows))]
+impl Held {
+    pub fn new() -> Self {
+        Self { pages: Vec::new(), due: Instant::now() + MAX_HOLD }
+    }
+}
 
 /// Creates tabs. Shared with the pages, because on macOS and Linux a popup needs its tab right away.
 pub struct TabFactory {
@@ -46,6 +69,9 @@ pub struct TabFactory {
     pub next_id: Cell<TabId>,
     pub proxy: EventLoopProxy<UserEvent>,
     pub blocker: Rc<Blocker>,
+    /// Missing if no page has to wait anymore.
+    #[cfg(not(windows))]
+    pub held: RefCell<Option<Held>>,
     /// The folder of the context if the window is private. Goes last, as the context still writes to it.
     #[cfg(target_os = "linux")]
     pub _private_data: Option<platform::PrivateData>,
@@ -87,6 +113,20 @@ impl TabFactory {
         let builder = own_page(&mut context, COMMAND_BAR_PAGE, &self.proxy, &self.command_bar_load);
         let bar = self.host.build_front(&self.window, &self.shell, builder)?;
         Ok((self.command_bar.get_or_init(|| bar), true))
+    }
+
+    /// Loads an address in the page of this tab. Right after the start, that may have to wait.
+    #[cfg_attr(windows, expect(unused_variables))]
+    pub fn load(&self, id: TabId, webview: &WebView, url: &str) -> wry::Result<()> {
+        #[cfg(not(windows))]
+        if let Some(held) = &mut *self.held.borrow_mut() {
+            held.pages.retain(|(other, _)| *other != id);
+            if site(url).is_some() {
+                held.pages.push((id, url.to_owned()));
+                return Ok(());
+            }
+        }
+        webview.load_url(url)
     }
 
     /// Loads an address or `START`. Without one nothing is loaded, as a popup requires.
@@ -253,7 +293,7 @@ impl TabFactory {
             #[cfg(not(windows))]
             {
                 platform::apply_filter(&webview, &hooks, &self.blocker, url);
-                webview.load_url(url)?;
+                self.load(id, &webview, url)?;
             }
         }
         Ok(Page {

@@ -102,6 +102,7 @@ const CHECK_AGAIN: Duration = Duration::from_secs(60 * 60);
 /// How often to look whether the worker has finished.
 const WORKER_CHECK: Duration = Duration::from_millis(50);
 /// How long the first tab waits for the lists at most. Reading them takes a third of that.
+#[cfg(windows)]
 const MAX_WAIT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -211,7 +212,14 @@ impl Blocker {
         !rules.trim().is_empty() || all_lists(&added).any(|list| self.lists_folder.join(list.file).exists())
     }
 
+    /// Whether the lists are being read.
+    #[cfg(not(windows))]
+    pub fn is_reading(&self) -> bool {
+        self.worker.borrow().is_some()
+    }
+
     /// Waits for the lists that `open` reads, so that they also cover the first page.
+    #[cfg(windows)]
     pub fn first_list(&self) -> Option<platform::PreparedList> {
         let update = self.worker.borrow().as_ref()?.recv_timeout(MAX_WAIT).ok()?;
         *self.worker.borrow_mut() = None;
@@ -660,7 +668,7 @@ mod tests {
     fn uses_rules_without_lists_and_never_an_outdated_filter() {
         let folder = std::env::temp_dir().join(format!("alp-offline-{}", std::process::id()));
         let blocker = Blocker::open(&folder);
-        assert!(blocker.first_list().is_none(), "there is nothing to read yet");
+        assert!(blocker.worker.borrow().is_none(), "there is nothing to read yet");
         blocker.set_rules("||ads.test^".into()).unwrap();
         blocker.update();
         blocker.set_rules("||other.test^".into()).unwrap();

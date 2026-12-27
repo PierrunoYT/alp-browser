@@ -440,7 +440,7 @@ impl App {
                     self.tabs[index].pending = Some(home.clone());
                     self.tabs[index].failed = None;
                     if let Some(Page { webview, .. }) = &self.tabs[index].page {
-                        webview.load_url(&home)?;
+                        self.factory.load(id, webview, &home)?;
                     }
                     self.select(index)?;
                 }
@@ -609,7 +609,7 @@ impl App {
             }
             Command::Navigate(input) => {
                 if let Some(url) = self.resolve(&input) {
-                    page.load_url(&url)?;
+                    self.factory.load(self.tabs[self.active].id, page, &url)?;
                     self.tabs[self.active].pending = Some(url);
                     self.focus_page()?;
                     self.render()?;
@@ -619,7 +619,7 @@ impl App {
                 // In the same tab, going back shows the original.
                 let translation = self.tabs[self.active].lasting_url().and_then(|url| address::translation(&url));
                 if let Some(url) = translation {
-                    page.load_url(&url)?;
+                    self.factory.load(self.tabs[self.active].id, page, &url)?;
                     self.tabs[self.active].pending = Some(url);
                     self.focus_page()?;
                     self.render()?;
