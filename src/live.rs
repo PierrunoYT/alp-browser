@@ -23,12 +23,15 @@ use crate::{
 
 /// GitHub answers few searches of those who are not logged in.
 const LIFETIME: Duration = Duration::from_secs(10 * 60);
-/// How long to leave GitHub alone after it did not answer. It allows 60 questions an hour, and a card needs two or
+/// How long to leave GitHub alone after it did not answer. It allows 60 questions an hour, and most cards need two or
 /// three.
 const REST: Duration = Duration::from_secs(10 * 60);
 /// How many people a card names.
 const MAX_NAMES: usize = 3;
 const MAX_NAME: usize = 40;
+/// How many checks or reviews GitHub tells at once, and how often to ask for more of them.
+const PAGE: usize = 100;
+const MAX_PAGES: usize = 3;
 /// How often to look whether the answer is there.
 const WORKER_CHECK: Duration = Duration::from_millis(500);
 const MAX_PULLS: usize = 30;
@@ -143,16 +146,38 @@ fn place_of(url: &str) -> Option<(&str, &str)> {
     (is_part(owner) && is_part(name) && is_number).then_some((repository, number))
 }
 
+/// Reads the list at this place in the answers of GitHub, page by page. Also tells whether that is all of it.
+fn read_pages(place: &str, ask: impl Fn(usize) -> io::Result<Value>) -> io::Result<(Vec<Value>, bool)> {
+    let mut all = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let mut answer = ask(page)?;
+        let Some(Value::Array(list)) = answer.pointer_mut(place).map(Value::take) else {
+            return Err(io::Error::other("there is no list in the answer"));
+        };
+        let is_last = list.len() < PAGE;
+        all.extend(list);
+        if is_last {
+            return Ok((all, true));
+        }
+    }
+    Ok((all, false))
+}
+
 /// Asks GitHub for the checks and reviews of a pull request.
 fn ask_for_details(url: &str) -> io::Result<Vec<String>> {
     let (repository, number) = place_of(url).ok_or_else(|| io::Error::other("this is no pull request"))?;
     let commit = format!("repos/{repository}/commits/refs/pull/{number}/head");
-    let mut checks = read_checks(&get(&format!("{commit}/check-runs?per_page=100"))?);
+    let get_pages = |place, list: String| read_pages(place, |page| get(&format!("{list}?per_page={PAGE}&page={page}")));
+    let (runs, is_all) = get_pages("/check_runs", format!("{commit}/check-runs"))?;
+    let mut checks = read_checks(&runs, is_all);
     if checks.is_none() {
         // Older services only set a status.
         checks = read_status(&get(&format!("{commit}/status?per_page=1"))?);
     }
-    let reviews = read_reviews(&get(&format!("repos/{repository}/pulls/{number}/reviews?per_page=100"))?);
+    let (reviews, is_all) = get_pages("", format!("repos/{repository}/pulls/{number}/reviews"))?;
+    // The last ones count, and those are missing.
+    let reviews =
+        if is_all { read_reviews(&reviews) } else { vec![format!("At least {} reviews", reviews.len())] };
     Ok([vec![checks.unwrap_or_else(|| "No checks".into())], reviews].concat())
 }
 
@@ -160,20 +185,23 @@ fn count(number: usize, end: &str) -> String {
     format!("{number} check{} {end}", if number == 1 { "" } else { "s" })
 }
 
-/// What has become of the checks, if there are any.
-fn read_checks(answer: &Value) -> Option<String> {
-    let runs = answer["check_runs"].as_array().filter(|runs| !runs.is_empty())?;
+/// What has become of the checks, if there are any. Without all of them, there may be more.
+fn read_checks(runs: &[Value], is_all: bool) -> Option<String> {
+    if runs.is_empty() {
+        return None;
+    }
     let is_passed = |run: &&Value| matches!(run["conclusion"].as_str(), Some("success" | "neutral" | "skipped"));
     let (done, running): (Vec<&Value>, Vec<&Value>) = runs.iter().partition(|run| run["status"] == "completed");
     let passed = done.iter().copied().filter(is_passed).count();
     let failed = done.len() - passed;
-    Some(if failed > 0 {
+    let text = if failed > 0 {
         count(failed, "failed")
     } else if !running.is_empty() {
         count(running.len(), "running")
     } else {
         count(passed, "passed")
-    })
+    };
+    Some(if is_all { text } else { format!("At least {text}") })
 }
 
 fn read_status(answer: &Value) -> Option<String> {
@@ -187,9 +215,9 @@ fn read_status(answer: &Value) -> Option<String> {
 }
 
 /// Who has approved the pull request or wants changes. Only the last word of each counts.
-fn read_reviews(answer: &Value) -> Vec<String> {
+fn read_reviews(reviews: &[Value]) -> Vec<String> {
     let mut last: Vec<(&str, &str)> = Vec::new();
-    for review in answer.as_array().into_iter().flatten() {
+    for review in reviews {
         let (Some(name), Some(state)) = (review["user"]["login"].as_str(), review["state"].as_str()) else { continue };
         // A comment leaves the decision as it was.
         if matches!(state, "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED") {
@@ -366,7 +394,7 @@ mod tests {
                 .iter()
                 .map(|(status, conclusion)| serde_json::json!({ "status": status, "conclusion": conclusion }))
                 .collect();
-            read_checks(&serde_json::json!({ "total_count": runs.len(), "check_runs": runs }))
+            read_checks(&runs, true)
         };
         let (passed, failed, running) =
             (("completed", Some("success")), ("completed", Some("timed_out")), ("in_progress", None));
@@ -380,7 +408,7 @@ mod tests {
 
         let reviews = |reviews: &[(&str, &str)]| {
             let review = |(name, state): &(&str, &str)| serde_json::json!({ "user": { "login": name }, "state": state });
-            read_reviews(&reviews.iter().map(review).collect::<Vec<_>>().into())
+            read_reviews(&reviews.iter().map(review).collect::<Vec<_>>())
         };
         assert_eq!(reviews(&[("ann", "COMMENTED")]), ["Not reviewed yet"]);
         assert_eq!(
@@ -389,6 +417,25 @@ mod tests {
         );
         let many = ["a", "b", "c", "d", "e"].map(|name| (name, "APPROVED"));
         assert_eq!(reviews(&many), ["Approved by a, b, c and 2 more"]);
+    }
+
+    #[test]
+    fn reads_long_lists_to_their_end() {
+        let runs = |total: usize| {
+            let run = serde_json::json!({ "status": "completed", "conclusion": "success" });
+            read_pages("/check_runs", |page| {
+                let left = total.saturating_sub((page - 1) * PAGE).min(PAGE);
+                Ok(serde_json::json!({ "check_runs": vec![run.clone(); left] }))
+            })
+            .unwrap()
+        };
+        for (total, text) in [(3, "3 checks passed"), (100, "100 checks passed"), (250, "250 checks passed"),
+            (1000, "At least 300 checks passed")] {
+            let (runs, is_all) = runs(total);
+            assert_eq!(read_checks(&runs, is_all).as_deref(), Some(text));
+        }
+        let (reviews, is_all) = read_pages("", |_| Ok(serde_json::json!([{ "state": "APPROVED" }]))).unwrap();
+        assert_eq!((reviews.len(), is_all), (1, true));
     }
 
     #[test]
