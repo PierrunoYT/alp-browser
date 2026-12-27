@@ -19,6 +19,7 @@ use super::{
     super::rules::{Installation, NamedRules, PreparedList, TabScripts, new_scripts},
     Hooks,
     delegates::NavigationDelegateIvars,
+    is_loading,
 };
 use crate::{TabId, UserEvent, blocker::Blocker};
 
@@ -66,9 +67,12 @@ pub fn remove_rules(names: &[String]) {
     }
 }
 
-/// Blocks ads from now on, if that is wanted on this page.
+/// Blocks ads from now on, if that is wanted on this page. If the tab is about to show another one, that has got its
+/// rules and scripts already, and keeps them.
 pub fn apply_filter(tab: &WebView, hooks: &Hooks, blocker: &Blocker, page: &str) {
-    set_filter(&tab.webview(), hooks.id, &hooks.scripts, blocker, page);
+    let webview = tab.webview();
+    let next_page = is_loading(tab).then(|| address(&webview)).flatten();
+    set_filter(&webview, hooks.id, &hooks.scripts, blocker, next_page.as_deref().unwrap_or(page));
 }
 
 /// The next page may have failed or become a download, so that this one stays.
