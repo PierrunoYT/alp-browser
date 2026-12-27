@@ -164,6 +164,8 @@ enum UserEvent {
     /// How often a page contains the text to find, or `None` if it does but nobody knows how often.
     #[cfg(not(windows))]
     Found(TabId, Option<u32>, Option<String>),
+    /// The cookies and other data of a site are gone, or an error has kept them.
+    SiteDataDeleted(Result<(), String>),
     /// WebKit has loaded the filter lists, or failed to.
     #[cfg(not(windows))]
     FilterChanged {

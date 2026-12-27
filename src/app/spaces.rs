@@ -9,7 +9,7 @@ use std::time::Instant;
 use wry::WebView;
 
 use crate::{
-    App, platform,
+    App, UserEvent, platform,
     session::{Space, SpaceId},
     start::START,
     tab::TabId,
@@ -219,11 +219,14 @@ impl App {
 
     pub fn clear_this_site(&self) -> wry::Result<()> {
         let Some((url, page)) = self.active_site() else { return Ok(()) };
-        if let Err(error) = platform::clear_data_of_site(page, &url) {
-            eprintln!("alp: cannot delete the data of a site: {error}");
-            return self.notify("Could not delete the data of this site");
+        let proxy = self.factory.proxy.clone();
+        let tell = move |result| {
+            let _ = proxy.send_event(UserEvent::SiteDataDeleted(result));
+        };
+        if let Err(error) = platform::clear_data_of_site(page, &url, tell) {
+            let _ = self.factory.proxy.send_event(UserEvent::SiteDataDeleted(Err(error.to_string())));
         }
-        self.notify("Deleted the cookies and data of this site. Reload to see it without them.")
+        Ok(())
     }
 
     /// Deletes the cookies and other data of all websites, in every space.

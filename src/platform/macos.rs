@@ -297,20 +297,27 @@ pub fn copy_text(_window: &Window, text: &str) -> Result<(), Box<dyn Error>> {
     if copied { Ok(()) } else { Err("macOS did not take the text".into()) }
 }
 
-/// Deletes the cookies and other data of the site of this page. WebKit sorts them by domain.
-pub fn clear_data_of_site(tab: &WebView, url: &url::Url) -> wry::Result<()> {
-    let Some(domain) = domain(url.as_str()) else { return Ok(()) };
+/// Deletes the cookies and other data of the site of this page. WebKit sorts them by domain, and tells no errors.
+/// `done` gets to know when they are gone.
+pub fn clear_data_of_site(
+    tab: &WebView,
+    url: &url::Url,
+    done: impl Fn(Result<(), String>) + 'static,
+) -> wry::Result<()> {
+    let Some(domain) = domain(url.as_str()) else {
+        return Err(std::io::Error::other("this is no website").into());
+    };
     let mtm = MainThreadMarker::new().ok_or(wry::Error::NotMainThread)?;
     let store = unsafe { tab.webview().configuration().websiteDataStore() };
     let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
     let (target, kinds) = (store.clone(), types.clone());
+    let done = RcBlock::new(move || done(Ok(())));
     let found = RcBlock::new(move |records: NonNull<NSArray<WKWebsiteDataRecord>>| {
         let records = unsafe { records.as_ref() };
         let is_wanted = |record: &Retained<WKWebsiteDataRecord>| {
             belongs_to(&unsafe { record.displayName() }.to_string(), &domain)
         };
         let wanted: Vec<Retained<WKWebsiteDataRecord>> = records.iter().filter(is_wanted).collect();
-        let done = RcBlock::new(|| {});
         unsafe {
             target.removeDataOfTypes_forDataRecords_completionHandler(
                 &kinds,

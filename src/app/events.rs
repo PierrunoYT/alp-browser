@@ -155,6 +155,13 @@ impl App {
                     self.notify("WebKit cannot use the new filter rules")?;
                 }
             }
+            UserEvent::SiteDataDeleted(Ok(())) => {
+                self.notify("Deleted the cookies and data of this site. Reload to see it without them.")?;
+            }
+            UserEvent::SiteDataDeleted(Err(error)) => {
+                eprintln!("alp: cannot delete the data of a site: {error}");
+                self.notify("Could not delete the data of this site")?;
+            }
             #[cfg(not(target_os = "linux"))]
             UserEvent::Blocked(id) => {
                 if self.tabs[self.active].id == id {

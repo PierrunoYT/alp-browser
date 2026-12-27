@@ -61,7 +61,7 @@ pub fn capture(
 }
 
 /// Calls a method of the DevTools protocol. Unlike `call_devtools`, this also tells about errors.
-fn ask(
+pub fn ask(
     webview: &ICoreWebView2,
     method: PCWSTR,
     parameters: Value,

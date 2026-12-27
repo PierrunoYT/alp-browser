@@ -24,7 +24,7 @@ use std::{
 
 use gtk::{
     gdk, gio,
-    glib::{self, Propagation, UserDirectory},
+    glib::{self, Propagation, UserDirectory, thread_guard::ThreadGuard},
     prelude::*,
 };
 use tao::{
@@ -376,19 +376,31 @@ pub fn copy_text(_window: &Window, text: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Deletes the cookies and other data of the site of this page. WebKitGTK sorts them by domain.
-pub fn clear_data_of_site(tab: &WebView, url: &url::Url) -> wry::Result<()> {
-    let Some(domain) = domain(url.as_str()) else { return Ok(()) };
-    let Some(manager) = tab.webview().website_data_manager() else { return Ok(()) };
+/// Deletes the cookies and other data of the site of this page. WebKitGTK sorts them by domain. `done` gets to
+/// know whether that has worked.
+pub fn clear_data_of_site(
+    tab: &WebView,
+    url: &url::Url,
+    done: impl FnOnce(Result<(), String>) + 'static,
+) -> wry::Result<()> {
+    let Some(domain) = domain(url.as_str()) else { return Err(io::Error::other("this is no website").into()) };
+    let manager = tab.webview().website_data_manager().ok_or_else(|| io::Error::other("there is no data"))?;
     let types = WebsiteDataTypes::all();
     manager.clone().fetch(types, gio::Cancellable::NONE, move |found| {
-        let found = found.unwrap_or_default();
+        let found = match found {
+            Ok(found) => found,
+            Err(error) => return done(Err(error.to_string())),
+        };
         let is_wanted = |data: &&WebsiteData| data.name().is_some_and(|name| belongs_to(&name, &domain));
         let wanted: Vec<&WebsiteData> = found.iter().filter(is_wanted).collect();
+        // WebKitGTK does not accept an empty list.
+        if wanted.is_empty() {
+            return done(Ok(()));
+        }
+        // The bindings want this to be able to change its thread, but it runs on this one.
+        let done = ThreadGuard::new(done);
         manager.remove(types, &wanted, gio::Cancellable::NONE, |result| {
-            if let Err(error) = result {
-                eprintln!("alp: cannot delete the data of a site: {error}");
-            }
+            done.into_inner()(result.map_err(|error| error.to_string()));
         });
     });
     Ok(())
