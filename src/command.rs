@@ -32,7 +32,13 @@ pub enum Command {
     ClickNewTab,
     /// Opens a window that forgets everything when it is closed.
     NewPrivateWindow,
+    /// Goes to a tab. This ends the selection of several ones.
     SelectTab(TabId),
+    /// Adds a tab to the selected ones, or takes it out.
+    ToggleSelected(TabId),
+    /// Selects all tabs from the last one that was clicked up to this one.
+    SelectUpTo(TabId),
+    EndSelection,
     /// Selects a tab instead of opening its page here, and closes this tab if it is a new one.
     SwitchToTab(TabId),
     SelectTabAt(usize),
@@ -61,9 +67,10 @@ pub enum Command {
     FloatVideos(bool),
     /// Saves a picture of the page.
     Capture(capture::Kind),
-    /// Moves a tab to another place, counted from zero, while the user drags it.
-    MoveTab {
+    /// Moves a tab to another place, counted from zero, while the user drags it. The others with these IDs come along.
+    MoveTabs {
         id: TabId,
+        ids: Vec<TabId>,
         index: usize,
     },
     /// The user drags tabs over this place of the window, which is not in the toolbar, or is back there.
@@ -84,6 +91,20 @@ pub enum Command {
     /// Mutes a tab, or the active one without an ID. Does the opposite if it is muted.
     ToggleMute(Option<TabId>),
     CloseTab(TabId),
+    CloseTabs(Vec<TabId>),
+    /// Puts tabs into the archive and closes them.
+    ArchiveTabs(Vec<TabId>),
+    PinTabs {
+        ids: Vec<TabId>,
+        pinned: bool,
+    },
+    MuteTabs {
+        ids: Vec<TabId>,
+        muted: bool,
+    },
+    CopyTabLinks(Vec<TabId>),
+    /// Shows these tabs next to each other.
+    SplitTabs(Vec<TabId>),
     CloseActiveTab,
     ReopenTab,
     /// Undoes the last closing or moving of tabs.
@@ -128,14 +149,14 @@ pub enum Command {
     /// Closes the tabs of a space, too.
     RemoveSpace(SpaceId),
     MoveToSpace {
-        id: TabId,
+        ids: Vec<TabId>,
         space: SpaceId,
     },
-    /// Pins a tab in a new folder.
-    AddFolder(TabId),
-    /// Moves a pinned tab to a folder, or out of it.
+    /// Pins tabs in a new folder.
+    AddFolder(Vec<TabId>),
+    /// Pins tabs in a folder, or outside of all.
     MoveToFolder {
-        id: TabId,
+        ids: Vec<TabId>,
         folder: Option<FolderId>,
     },
     /// Lets the user change the name and icon of a tab, or of the active one without an ID.

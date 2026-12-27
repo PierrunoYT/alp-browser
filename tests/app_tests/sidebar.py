@@ -154,6 +154,75 @@ def test_undoes_closing_and_moving():
     app.start_anew()
 
 
+def test_selects_several_tabs():
+    app.start_anew()
+    app.press("sidebar")
+    for name in ("one", "two", "three"):
+        app.open_with_command_bar(url("a", name))
+        wait_title(name)
+    session = lambda: json.loads(saved("session.json"))
+    name_of = lambda tab: tab["url"].split("/")[-1].split("?")[0]
+    names = lambda: [name_of(tab) for tab in session()["tabs"]]
+    everything = ["home", "one", "two", "three"]
+    wait_for("the tabs are not there", lambda: names() == everything)
+
+    def undo(what):
+        app.press("new tab")
+        time.sleep(1)
+        app.enter(f"undo {what}", suggestion=True)
+
+    # This selects the active tab, too.
+    app.click_with_command(*app.in_sidebar(1))
+    time.sleep(0.5)
+    app.screenshot("selection")
+    check(app.title().startswith("three"), "selecting a tab went to it")
+    app.choose_in_menu_at(*app.in_sidebar(1), "Close 2 tabs", menu=SELECTION_MENU)
+    wait_for("the tabs are still open", lambda: names() == ["home", "two"])
+    undo("closing")
+    wait_for("not all tabs are back", lambda: names() == everything)
+    app.click(*app.in_sidebar(0))
+    wait_title("home")
+    app.click_to_peek(*app.in_sidebar(2))
+    time.sleep(0.5)
+    app.drag(app.in_sidebar(0), app.in_sidebar(3))
+    wait_for("the tabs did not move together", lambda: names() == ["three", "home", "one", "two"])
+    undo("moving")
+    wait_for("the tabs are not back in one step", lambda: names() == everything)
+    # The keyboard goes on from the tab that was clicked last.
+    app.click(*app.in_sidebar(3))
+    wait_title("three")
+    app.click_with_command(*app.in_sidebar(0))
+    time.sleep(0.5)
+    app.arrow_down()
+    time.sleep(0.3)
+    app.script("key code 36 using command down") if MAC else app.key("ctrl+space")
+    app.click_with_command(*app.in_sidebar(3))
+    time.sleep(0.5)
+    app.choose_in_menu_at(*app.in_sidebar(1), "New folder with 2 tabs", menu=SELECTION_MENU)
+    app.enter("Reading")
+    inside = lambda: [name_of(tab) for tab in session()["tabs"] if "folder" in tab]
+    wait_for("the tabs are not in the folder", lambda: inside() == ["home", "one"])
+    undo("moving")
+    wait_for("the tabs are still in the folder", lambda: not inside() and names() == everything)
+    app.click(*app.in_sidebar(1))
+    wait_title("one")
+    app.click_with_command(*app.in_sidebar(2))
+    time.sleep(0.5)
+    app.choose_in_menu_at(*app.in_sidebar(2), "Open 2 tabs as split view", menu=SELECTION_MENU)
+    wait_for("the tabs are not next to each other", lambda: [split["tabs"] for split in session()["splits"]] == [[1, 2]])
+    app.click(*app.in_sidebar(0))
+    wait_title("home")
+    app.click_with_command(*app.in_sidebar(3))
+    time.sleep(0.5)
+    app.script("key code 53") if MAC else app.key("Escape")
+    time.sleep(0.5)
+    app.choose_in_menu_at(*app.in_sidebar(0), "Pin tab")
+    wait_for("the tab is not pinned", lambda: "pinned" in saved("session.json"))
+    pinned = [name_of(tab) for tab in session()["tabs"] if tab.get("pinned")]
+    check(pinned == ["home"], f"Escape did not end the selection: {pinned}")
+    app.start_anew()
+
+
 def test_finds_tabs_and_commands_with_the_command_bar():
     app.start_anew()
     app.press("sidebar")

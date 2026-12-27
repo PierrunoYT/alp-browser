@@ -79,6 +79,19 @@ impl App {
         self.factory.host.show_menu(&self.factory.window, entries);
     }
 
+    /// Shows what the user can do with all selected tabs.
+    pub fn show_selection_menu(&self) {
+        let mut entries = Vec::new();
+        for group in self.selection_actions() {
+            if !entries.is_empty() {
+                entries.push(None);
+            }
+            let entry = |(text, command): (String, _)| Some(MenuEntry { text: text.into(), enabled: true, command });
+            entries.extend(group.into_iter().map(entry));
+        }
+        self.factory.host.show_menu(&self.factory.window, entries);
+    }
+
     pub fn show_tab_menu(&self, index: usize) {
         let tab = &self.tabs[index];
         let entry = |text: &'static str, enabled, command| Some(MenuEntry { text: text.into(), enabled, command });
@@ -123,23 +136,23 @@ impl App {
         if has_spaces && can_pin {
             let favorite = if tab.favorite { "Remove from favorites" } else { "Add to favorites" };
             entries.extend([None, entry(favorite, true, Command::ToggleFavorite(id))]);
-            entries.push(entry("New folder with this tab", true, Command::AddFolder(id)));
+            entries.push(entry("New folder with this tab", true, Command::AddFolder(vec![id])));
             entries.push(entry("Change name and icon", true, Command::AskForTabName(Some(id))));
             if tab.folder.is_some() {
-                entries.push(entry("Take out of folder", true, Command::MoveToFolder { id, folder: None }));
+                entries.push(entry("Take out of folder", true, Command::MoveToFolder { ids: vec![id], folder: None }));
             }
             let folders = self.folders.iter().filter(|folder| folder.space == self.space);
             entries.extend(folders.filter(|folder| tab.folder != Some(folder.id)).map(|folder| {
                 named(
                     format!("Move to folder \"{}\"", self.folder_path(folder)),
-                    Command::MoveToFolder { id, folder: Some(folder.id) },
+                    Command::MoveToFolder { ids: vec![id], folder: Some(folder.id) },
                 )
             }));
         }
         if has_spaces && !tab.favorite && self.spaces.len() > 1 {
             entries.push(None);
             entries.extend(self.spaces.iter().filter(|space| space.id != tab.space).map(|space| {
-                named(format!("Move to \"{}\"", space.name), Command::MoveToSpace { id, space: space.id })
+                named(format!("Move to \"{}\"", space.name), Command::MoveToSpace { ids: vec![id], space: space.id })
             }));
         }
         self.factory.host.show_menu(&self.factory.window, entries);

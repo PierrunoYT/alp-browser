@@ -41,6 +41,7 @@ mod profile;
 mod reopen;
 mod routes;
 mod searches;
+mod selection;
 mod session;
 mod settings;
 mod share;
@@ -87,6 +88,7 @@ use launch::{Handover, hand_over};
 use placement::{Moves, Placement, PlacementFile};
 use routes::Routes;
 use searches::Searches;
+use selection::Selection;
 use session::{Folder, FolderId, SavedSplit, Session, SessionFile, Space, SpaceId};
 use settings::SettingsFile;
 use shell::{Offer, SHELL_PAGE};
@@ -266,6 +268,7 @@ struct App {
     last_tabs: HashMap<SpaceId, TabId>,
     /// All tabs that were active, the last one first.
     recent: Vec<TabId>,
+    selection: Selection,
     /// Tabs whose sound the user has controlled from the sidebar.
     controlled: Vec<media::Controlled>,
     live: live::Live,
@@ -471,6 +474,7 @@ impl App {
             clearing: Vec::new(),
             last_tabs: HashMap::new(),
             recent: Vec::new(),
+            selection: Selection::default(),
             controlled: Vec::new(),
             live: live::Live::default(),
             calendar: calendar::Calendar::open(&folder),

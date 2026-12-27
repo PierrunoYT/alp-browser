@@ -220,6 +220,7 @@ impl App {
         self.factory.window.set_title(&format!("{title} - {name}"));
 
         let beside = self.shown_split(self.split_base());
+        let selected = self.selected_tabs();
         let zoom = self.zoom_levels.get(&tab.url);
         let blocker = &self.factory.blocker;
         let web_page = tab.lasting_url().filter(|url| url.starts_with("http") && blocker.is_enabled());
@@ -240,6 +241,7 @@ impl App {
                     folder: tab.folder.filter(|_| self.has_spaces()),
                     away: tab.is_away(),
                     beside: beside.is_some_and(|split| split.tabs.contains(&tab.id)),
+                    selected: selected.contains(&tab.id),
                     unread: if tab.favorite { unread(&tab.title) } else { None },
                     calendar: tab.favorite && calendar::is_calendar(tab.address()),
                 })

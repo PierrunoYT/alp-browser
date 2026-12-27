@@ -153,7 +153,7 @@ impl App {
         let favorite = if tab.favorite { "Remove tab from favorites" } else { "Add tab to favorites" };
         add(can_pin, favorite, Command::ToggleFavorite(id));
         add(tab.is_away(), "Back to pinned page", Command::BackToPinned(id));
-        add(can_pin, "New folder with this tab", Command::AddFolder(id));
+        add(can_pin, "New folder with this tab", Command::AddFolder(vec![id]));
         add(can_pin, "Change name and icon of this tab", Command::AskForTabName(None));
         add(tab.save().is_some(), "Duplicate tab", Command::DuplicateTab(None));
         let base = self.split_base();
@@ -238,10 +238,11 @@ impl App {
                 actions.push((format!("Open extension \"{name}\""), Command::OpenExtension { id, options: false }));
             }
         }
+        actions.extend(self.selection_actions().into_iter().flatten());
         for space in self.spaces.iter().filter(|space| space.id != self.space) {
             actions.push((format!("Go to space \"{}\"", space.name), Command::SelectSpace(space.id)));
             if !tab.favorite {
-                let command = Command::MoveToSpace { id, space: space.id };
+                let command = Command::MoveToSpace { ids: vec![id], space: space.id };
                 actions.push((format!("Move tab to space \"{}\"", space.name), command));
             }
         }

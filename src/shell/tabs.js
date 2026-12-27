@@ -36,7 +36,9 @@
     // Not when the mouse goes down, as the page on screen has to stay if the user drags the tab next to it.
     tab.onclick = event => {
       // Some web engines also click a tab at the end of a drag. The keyboard and screen readers have no detail.
-      if (!isButton(event) && !(dragged && event.detail)) send("selectTab", id);
+      if (isButton(event) || (dragged && event.detail)) return;
+      const adds = mac ? event.metaKey : event.ctrlKey;
+      send(event.shiftKey ? "selectUpTo" : adds ? "toggleSelected" : "selectTab", id);
     };
     tab.append(title, sound, close);
     tabs.set(id, tab);
@@ -46,7 +48,8 @@
   // Those in closed folders count, too, as Alp knows them by their place.
   const shownTabs = () => [...$("tabs").querySelectorAll(".tab")];
 
-  // The tab under the pressed mouse button, the place it was sent to last, and where the mouse is outside of here.
+  // The tab under the pressed mouse button and those that come along, the place it was sent to last, and where the
+  // mouse is outside of here.
   let drag = null;
   // Whether the user has dragged a tab since the mouse button went down last.
   let dragged = false;
@@ -65,13 +68,15 @@
       // A hand that shakes while clicking moves nothing.
       if (Math.hypot(x - drag.x, y - drag.y) < 8) return;
       drag.moving = dragged = true;
+      const selected = state.tabs.filter(tab => tab.selected).map(tab => tab.id);
+      drag.ids = selected.includes(drag.id) ? selected : [drag.id];
       // Follows the mouse outside of the tabs, too. Before this, it would keep clicks from the close button.
       $("tabs").setPointerCapture(event.pointerId);
-      tabs.get(drag.id)?.classList.add("dragged");
+      for (const id of drag.ids) tabs.get(id)?.classList.add("dragged");
     }
     if (at || drag.at) {
       drag.at = at;
-      send("dragOver", { ids: [drag.id], at });
+      send("dragOver", { ids: drag.ids, at });
       // Alp puts the tab back for that.
       drag.index = drag.start;
     }
@@ -86,20 +91,24 @@
     const index = under < 0 ? all.length - 1 : under;
     if (index !== drag.index) {
       drag.index = index;
-      send("moveTab", { id: drag.id, index });
+      send("moveTabs", { id: drag.id, ids: drag.ids, index });
     }
   });
   function endDrag(cancelled = false) {
     if (!drag) return;
-    const { id, moving, at } = drag;
+    const { ids, moving, at } = drag;
     drag = null;
-    tabs.get(id)?.classList.remove("dragged");
     if (!moving) return;
-    if (cancelled) send("cancelDrag"); else send("dropTabs", { ids: [id], at });
+    for (const id of ids) tabs.get(id)?.classList.remove("dragged");
+    if (cancelled) send("cancelDrag"); else send("dropTabs", { ids, at });
   }
   addEventListener("pointerup", () => endDrag());
   addEventListener("pointercancel", () => endDrag(true));
-  addEventListener("keydown", event => { if (event.key === "Escape" && drag?.moving) endDrag(true); });
+  addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (drag?.moving) endDrag(true);
+    else if (state?.tabs.some(tab => tab.selected) && !event.target.closest("input, select, textarea, #panel")) send("endSelection");
+  });
 
   const folders = new Map();
   function createFolder(id) {

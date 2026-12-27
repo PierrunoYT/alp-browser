@@ -59,6 +59,7 @@ it, never end the process yourself.
 |`src/profile.rs`|What the files in the browser profile share|
 |`src/reopen.rs`|What to open again after WebView2 crashed|
 |`src/split.rs`|How pages share the window|
+|`src/selection.rs`|Which tabs the user has selected together|
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|

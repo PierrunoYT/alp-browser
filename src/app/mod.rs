@@ -17,6 +17,7 @@ mod pages;
 mod panels;
 mod picker;
 mod saving;
+mod selection;
 mod spaces;
 mod splits;
 mod tabs;

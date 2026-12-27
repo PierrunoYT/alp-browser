@@ -56,6 +56,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Command bar.** With the sidebar, Ctrl+T finds tabs, bookmarks, visited pages and commands.
 - **Split view.** Up to four pages share the window. Drag a tab to a side of the page to put it there, and drag the gap
   between them to give one more room.
+- **Several tabs at once.** Ctrl+click or Shift+click tabs to select them. Then drag them, or right-click one to close,
+  archive, pin, mute or move all, or to put them into a folder or a split view.
 - **Previews.** Shift+click a link to look at its page in front of the one you are on.
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
@@ -125,6 +127,9 @@ You can change most of these in the settings.
 | Ctrl+Shift+Page Up, Ctrl+Shift+Page Down | ⌃⇧Page Up, ⌃⇧Page Down | Move the tab to the left, to the right |
 | Ctrl+1 to Ctrl+8 | ⌘1 to ⌘8 | Go to that tab |
 | Ctrl+9 | ⌘9 | Go to the last tab |
+| Ctrl+click, or Ctrl+Space on a tab with the keyboard | ⌘+click, or ⌘↩ | Add a tab to the selected ones, or take it out |
+| Shift+click, or Shift+Space on a tab | ⇧+click, or ⇧↩ | Select all tabs up to this one |
+| Esc | Esc | End the selection, or stop dragging a tab |
 | Ctrl+M | ⌃M | Mute the tab, or stop muting it |
 | Ctrl+L, Alt+D, F6 | ⌘L | Go to the address bar |
 | Alt+Left, Alt+Right | ⌘[, ⌘] | Back, forward |

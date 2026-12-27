@@ -42,13 +42,14 @@ impl App {
                 | Command::MoveToSpace { .. }
                 | Command::MoveToFolder { .. }
                 | Command::TogglePin(_)
+                | Command::PinTabs { .. }
                 | Command::ToggleFavorite(_)
                 | Command::AddFolder(_)
                 | Command::AddFolderInside(_)
                 | Command::MoveFolder { .. }
                 | Command::RemoveFolder(_)
         );
-        let drags = matches!(command, Command::MoveTab { .. });
+        let drags = matches!(command, Command::MoveTabs { .. });
         // Already now, as a tab gets another ID when it moves to other logins.
         if drags {
             self.steps.start_drag(self.arrangement());
@@ -342,9 +343,16 @@ impl App {
                 }
             }
             Command::SelectTab(id) => {
+                self.selection.end();
                 if let Some(index) = self.position(id) {
                     self.select(index)?;
                 }
+            }
+            Command::ToggleSelected(id) => self.toggle_selected(id)?,
+            Command::SelectUpTo(id) => self.select_up_to(id)?,
+            Command::EndSelection => {
+                self.selection.end();
+                self.render()?;
             }
             Command::SwitchToTab(id) => {
                 if let Some(index) = self.position(id) {
@@ -408,16 +416,13 @@ impl App {
                     self.select(index)?;
                 }
             }
-            Command::MoveTab { id, index } => {
-                if let Some(from) = self.shown_place(id) {
-                    self.move_tab(from, index)?;
-                }
-            }
+            Command::MoveTabs { id, ids, index } => self.move_tabs(id, &ids, index)?,
             Command::DragOver { ids, at } => self.drag_over(&ids, at)?,
             Command::DropTabs { ids, at } => self.drop_tabs(&ids, at)?,
             Command::CancelDrag => self.cancel_drag()?,
             Command::MoveActiveTab { backwards } => {
-                self.move_tab(place, if backwards { place.saturating_sub(1) } else { place + 1 })?;
+                let id = self.tabs[main].id;
+                self.move_tabs(id, &[], if backwards { place.saturating_sub(1) } else { place + 1 })?;
             }
             Command::SelectSpace(id) => self.select_space(id)?,
             Command::SelectSpaceAt(place) => {
@@ -429,11 +434,7 @@ impl App {
             Command::AskForSpace(id) => self.ask_for_space(id)?,
             Command::EditSpace(space) => self.edit_space(space)?,
             Command::RemoveSpace(id) => self.remove_space(id)?,
-            Command::MoveToSpace { id, space } => {
-                if let Some(index) = self.position(id) {
-                    self.move_to_space(index, space)?;
-                }
-            }
+            Command::MoveToSpace { ids, space } => self.move_tabs_to_space(&ids, space)?,
             Command::ToggleFavorite(id) => {
                 if let Some(index) = self.position(id) {
                     let was_favorite = self.tabs[index].favorite;
@@ -463,19 +464,8 @@ impl App {
                     self.render()?;
                 }
             }
-            Command::AddFolder(id) => {
-                if let Some(index) = self.position(id) {
-                    self.add_folder(index)?;
-                }
-            }
-            Command::MoveToFolder { id, folder } => {
-                if let Some(index) = self.position(id)
-                    && folder.is_none_or(|id| self.folders.iter().any(|folder| folder.id == id))
-                {
-                    self.bring_into(index, self.space)?;
-                    self.pin(index, false, folder)?;
-                }
-            }
+            Command::AddFolder(ids) => self.add_folder(&ids)?,
+            Command::MoveToFolder { ids, folder } => self.move_tabs_to_folder(&ids, folder)?,
             Command::ToggleFolder(id) => self.change_folder(id, |folder| folder.open = !folder.open)?,
             Command::ShowFolderMenu(id) => self.show_folder_menu(id),
             Command::SelectNextSpace { backwards } => {
@@ -503,8 +493,10 @@ impl App {
                 };
                 self.copy(&self.links(is_wanted), "the links")?;
             }
+            Command::CopyTabLinks(ids) => self.copy(&self.links(|tab| ids.contains(&tab.id)), "the links")?,
             Command::CopySpaces => self.copy(&self.links_of_spaces(), "the links")?,
-            Command::MuteAll(muted) => self.mute_all(muted)?,
+            Command::MuteTabs { ids, muted } => self.mute_tabs(|id| ids.contains(&id), muted)?,
+            Command::MuteAll(muted) => self.mute_tabs(|_| true, muted)?,
             Command::AskForTabName(id) => {
                 // A page that the user only has a look at has no name.
                 if let Some(index) = id.map_or(Some(main), |id| self.position(id))
@@ -582,6 +574,10 @@ impl App {
                 }
             }
             Command::CloseActiveTab => return self.close_for_user(self.active),
+            Command::CloseTabs(ids) => self.close_tabs(&ids)?,
+            Command::ArchiveTabs(ids) => self.archive_tabs(&ids)?,
+            Command::PinTabs { ids, pinned } => self.pin_tabs(&ids, pinned)?,
+            Command::SplitTabs(ids) => self.split_tabs(&ids)?,
             Command::ReopenTab => {
                 let closed = self.steps.take_closed();
                 self.reopen(closed.into_iter().collect())?;
@@ -609,6 +605,9 @@ impl App {
             }
             Command::CloseOtherTabs(id) => self.close_others(id, false)?,
             Command::CloseTabsToRight(id) => self.close_others(id, true)?,
+            Command::ShowTabMenu(id) if self.selected_tabs().len() > 1 && self.selection.contains(id) => {
+                self.show_selection_menu();
+            }
             Command::ShowTabMenu(id) => {
                 if let Some(index) = self.position(id) {
                     self.show_tab_menu(index);

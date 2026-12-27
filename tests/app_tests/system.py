@@ -40,6 +40,10 @@ TAB_MENU = ["Pin tab", "Duplicate tab", "Mute tab", "Close tab", "Close other ta
             # The last ones are only there in the sidebar.
             "Show next to the active tab", "Add to favorites", "New folder with this tab", "Change name and icon"]
 
+# The same with two selected tabs in the sidebar.
+SELECTION_MENU = ["Pin 2 tabs", "Mute 2 tabs", "Copy links to 2 tabs", "Open 2 tabs as split view", "Close 2 tabs",
+                  "Archive 2 tabs", "New folder with 2 tabs"]
+
 FOLDER_MENU = ["Rename folder", "New folder inside"]
 
 

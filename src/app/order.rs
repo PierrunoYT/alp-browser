@@ -6,6 +6,7 @@
 
 use crate::{
     App,
+    selection::gather,
     session::{FolderId, SpaceId},
     tab::{Tab, TabId},
     undo::{Arrangement, Move, Step, TabPlace},
@@ -32,20 +33,27 @@ impl App {
         shown
     }
 
-    /// The place of a tab on screen.
-    pub fn shown_place(&self, id: TabId) -> Option<usize> {
-        self.shown_tabs().iter().position(|index| self.tabs[*index].id == id)
-    }
-
-    /// Moves a tab from one place on screen to another, or as close to it as its group allows.
-    pub fn move_tab(&mut self, from: usize, to: usize) -> wry::Result<()> {
+    /// Moves a tab to another place on screen, or as close to it as its group allows. The others with these IDs come
+    /// along if they are in the same group.
+    pub fn move_tabs(&mut self, id: TabId, ids: &[TabId], to: usize) -> wry::Result<()> {
+        let Some(grabbed) = self.position(id) else { return Ok(()) };
         let shown = self.shown_tabs();
-        let group = |place: usize| self.group(&self.tabs[shown[place]]);
-        let Some(first) = (0..shown.len()).find(|place| group(*place) == group(from)) else { return Ok(()) };
-        let count = (first..shown.len()).take_while(|place| group(*place) == group(from)).count();
-        let to = to.clamp(first, first + count - 1);
-        // Taking the index of the other tab puts this one behind it if it comes from the front.
-        self.reorder(shown[from], shown[to], |_| {})
+        let is_same = |index: &usize| self.group(&self.tabs[*index]) == self.group(&self.tabs[grabbed]);
+        let Some(first) = shown.iter().position(is_same) else { return Ok(()) };
+        let all: Vec<usize> = shown[first..].iter().copied().take_while(is_same).collect();
+        let moved: Vec<usize> = ids.iter().filter_map(|id| self.position(*id)).collect();
+        let order = gather(&all, &moved, grabbed, to.saturating_sub(first));
+
+        let active = self.tabs[self.active].id;
+        // The rest of `tabs` stays where it is.
+        let mut tabs: Vec<Option<Tab>> = std::mem::take(&mut self.tabs).into_iter().map(Some).collect();
+        let ordered: Vec<Option<Tab>> = order.into_iter().map(|index| tabs[index].take()).collect();
+        for (index, tab) in all.into_iter().zip(ordered) {
+            tabs[index] = tab;
+        }
+        self.tabs = tabs.into_iter().flatten().collect();
+        self.active = self.position(active).expect("the active tab is still there");
+        self.render()
     }
 
     /// Changes a tab and gives it another index in `tabs`.
