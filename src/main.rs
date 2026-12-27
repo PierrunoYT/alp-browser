@@ -64,6 +64,7 @@ mod tint;
 mod trackers;
 mod undo;
 mod version;
+mod welcome;
 mod zoom;
 
 use std::{
@@ -712,6 +713,7 @@ impl App {
                 eprintln!("alp: cannot archive the tabs of a window that did not close: {error}");
             }
         }
+        app.welcome(!urls.is_empty())?;
         Ok(app)
     }
 }

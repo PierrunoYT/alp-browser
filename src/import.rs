@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::{
     App,
     bookmarks::Bookmark,
+    command::Panel,
     history::OldVisit,
     platform,
     profile::{lock, with_suffix},
@@ -362,19 +363,24 @@ fn read_source(source: &Source, folder: &Path) -> io::Result<Found> {
 impl App {
     /// Shows in the settings what there is to take over from.
     pub fn show_browsers(&self) -> wry::Result<()> {
+        self.call_shell("showBrowsers", &self.old_browsers())
+    }
+
+    /// The names of what there is to take over from.
+    pub fn old_browsers(&self) -> Vec<String> {
         // A private window leaves nothing behind.
         let folders = if self.private { Vec::new() } else { browser_folders() };
-        let names: Vec<_> = find_sources(folders).into_iter().map(|source| source.name).collect();
-        self.call_shell("showBrowsers", &names)
+        find_sources(folders).into_iter().map(|source| source.name).collect()
     }
 
     pub fn import_from(&mut self, name: &str) -> wry::Result<()> {
         let source = find_sources(browser_folders()).into_iter().find(|source| source.name == name);
         let can_import = self.import.is_none() && !self.private;
         let (Some(source), Some(profile)) = (source.filter(|_| can_import), platform::profile_dir()) else {
-            return Ok(());
+            return self.call_shell("imported", &false);
         };
         if source.kind == Kind::Arc && (self.session.is_none() || self.small) {
+            self.call_shell("imported", &false)?;
             return self.notify("Only the window that keeps its tabs can take them over");
         }
         let folder = copies(&profile);
@@ -392,6 +398,7 @@ impl App {
             return Ok(self.import.is_some().then(|| Instant::now() + WORKER_CHECK));
         };
         let found = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")));
+        self.call_shell("imported", &found.is_ok())?;
         match found {
             Ok(found) if !found.spaces.is_empty() || !found.favorites.is_empty() => self.add_old_spaces(found)?,
             Ok(found) => self.add_old_pages(found)?,
@@ -431,11 +438,14 @@ impl App {
             self.spaces.push(Space { icon, ..Space::new(id, name) });
             count += self.add_items(items, id, None, false, 0);
         }
-        self.hide_panel()?;
+        if self.panel != Some(Panel::Welcome) {
+            self.hide_panel()?;
+        }
         if !self.settings.get().sidebar {
             self.show_sidebar()?;
         }
         self.render()?;
+        self.refresh_settings()?;
         // No event follows that would do this.
         self.save_session(false);
         self.notify(&format!("Added from Arc: spaces: {spaces}, tabs: {count}"))

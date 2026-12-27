@@ -18,7 +18,9 @@ pub const START: &str = "alp:start";
 /// can be reloaded and returned to. Everything special is escaped, so that the engines report the address
 /// unchanged.
 pub static ADDRESS: LazyLock<String> = LazyLock::new(|| {
-    let html = include_str!("start.html").replace("{logo}", include_str!("../assets/logo.svg"));
+    let html = include_str!("start.html")
+        .replace("{view}", include_str!("view.svg"))
+        .replace("{logo}", include_str!("../assets/logo.svg"));
     let html: String = url::form_urlencoded::byte_serialize(html.as_bytes()).collect();
     // Only forms write a space as a plus.
     format!("data:text/html;charset=utf-8,{}", html.replace('+', "%20"))

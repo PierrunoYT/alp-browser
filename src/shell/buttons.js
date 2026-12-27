@@ -98,6 +98,7 @@
       return button;
     }));
   };
+  $("show-welcome").onclick = () => send("togglePanel", "welcome");
   $("import").onclick = () => $("file").click();
   $("file").onchange = async event => {
     const [file] = event.target.files;

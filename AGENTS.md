@@ -84,6 +84,7 @@ it, never end the process yourself.
 |`src/naming.rs`|Better names for downloads from the language model|
 |`src/notes.rs`, `src/notes.html`|Notes. The page is a part of `shell.html`|
 |`src/start.rs`|Building the start page|
+|`src/welcome.rs`, `src/welcome.html`|Setting Alp up at its first start. The page is a part of `shell.html`|
 |`src/shell.html`, `src/shell/`|Tab strip or sidebar, toolbar and lists. `shell.rs` puts the parts together|
 |`src/command_bar.html`|Command bar, in a webview of its own|
 |`src/start.html`|Start page, loaded as a `data:` address|

@@ -361,6 +361,8 @@ pub enum Command {
     /// Shows a list in place of the page, or hides it again.
     TogglePanel(Panel),
     HidePanel,
+    /// Closes the welcome, at its end or before.
+    EndWelcome,
     SearchPanel(String),
     RemoveItem(String),
     RenameBookmark {
@@ -502,4 +504,6 @@ pub enum Panel {
     Ask,
     AdBlocking,
     Settings,
+    /// Sets Alp up at the first start.
+    Welcome,
 }

@@ -752,6 +752,12 @@ impl App {
             Command::TogglePanel(panel) if self.panel == Some(panel) => self.hide_panel()?,
             Command::TogglePanel(panel) => self.show_panel(panel)?,
             Command::HidePanel => self.hide_panel()?,
+            Command::EndWelcome => {
+                self.hide_panel()?;
+                if self.tabs[self.active].url == START {
+                    self.focus_address()?;
+                }
+            }
             Command::SearchPanel(query) => self.fill_panel(&query)?,
             Command::RemoveItem(url) => match self.panel {
                 Some(Panel::Bookmarks) => self.change_bookmarks(|bookmarks| bookmarks.remove(&url))?,
@@ -782,6 +788,7 @@ impl App {
                     platform::cancel_download(path, &self.factory.proxy);
                 }
                 Some(Panel::Boost | Panel::Ask | Panel::Settings | Panel::Captures | Panel::AllTabs | Panel::Notes)
+                | Some(Panel::Welcome)
                 | None => {}
             },
             Command::RenameBookmark { url, title } => {
@@ -882,7 +889,12 @@ impl App {
                 }
             }
             Command::PickElement => self.toggle_picker()?,
-            Command::SetSearchEngine(engine) => self.set_search_engine(engine)?,
+            Command::SetSearchEngine(engine) => {
+                self.set_search_engine(engine)?;
+                if self.panel == Some(Panel::Welcome) {
+                    self.show_welcome()?;
+                }
+            }
             Command::ImportBookmarks(bookmarks) => self.import_bookmarks(bookmarks)?,
             Command::ImportFrom(name) => self.import_from(&name)?,
             Command::ShareWithDevices { folder, password } => self.share_with_devices(&folder, password)?,

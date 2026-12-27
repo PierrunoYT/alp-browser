@@ -101,6 +101,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 
 ### Easy to move in
 
+- **Welcome.** At its first start, Alp asks where you want your tabs and what you search with, and takes over your things
+  from other browsers. You can skip it, and find it again at the end of the settings.
 - **Import** bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Opera GX, Chromium, Comet, Dia, Helium,
   Thorium, Yandex, Firefox, Zen, LibreWolf, Waterfox, Floorp and Arc, and the spaces and pinned tabs of Arc.
 - **Several computers** share bookmarks, spaces, pinned tabs and more through a folder, such as one in OneDrive, iCloud

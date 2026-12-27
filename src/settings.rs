@@ -131,6 +131,8 @@ pub struct Settings {
     pub name_downloads: bool,
     /// Whether all websites have a button for the developer tools, and not only those on this computer.
     pub developer_mode: bool,
+    /// Whether to show the welcome at the next start.
+    pub welcome: bool,
 }
 
 /// How narrow and wide the user can make the sidebar.
@@ -165,12 +167,14 @@ impl Default for Settings {
             float_videos: true,
             name_downloads: false,
             developer_mode: false,
+            welcome: false,
         }
     }
 }
 
 pub struct SettingsFile {
     path: PathBuf,
+    is_new: bool,
     settings: Settings,
 }
 
@@ -181,7 +185,12 @@ impl SettingsFile {
             eprintln!("alp: cannot read the settings: {error}");
             None
         });
-        Self { settings: settings.unwrap_or_default(), path }
+        Self { settings: settings.unwrap_or_default(), is_new: !path.exists(), path }
+    }
+
+    /// Whether there was no file at the start.
+    pub fn is_new(&self) -> bool {
+        self.is_new
     }
 
     pub fn get(&self) -> Settings {

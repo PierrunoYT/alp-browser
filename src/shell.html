@@ -272,7 +272,8 @@
   let shownPanel = null;
   function showPanel(panel) {
     shownPanel = panel;
-    $("panel").hidden = !panel;
+    $("panel").hidden = !panel || panel === "welcome";
+    if (panel !== "welcome") window.hideWelcome();
     if (panel) $("find").hidden = true;
     $("items").replaceChildren();
     $("empty").hidden = true;
@@ -289,7 +290,7 @@
     askToForget(false);
     // Filled by `showSettings`, which then gives the keyboard to the chosen one.
     $("engines").querySelector("div").replaceChildren();
-    if (panel) $("search").focus();
+    if (panel && panel !== "welcome") $("search").focus();
   }
 
   // Opens the page with the main button, and in a new tab with the middle one or Ctrl.
@@ -326,6 +327,7 @@
 {ai}
 {calendar}
 {extensions}
+{welcome}
 <script>
   // Only now, as Alp answers by calling what is above.
   send("ready");

@@ -85,6 +85,44 @@ def test_deletes_what_sites_keep():
     visit_site_that_keeps("third", None)
 
 
+def test_welcomes_new_users():
+    app.start_anew()
+    app.stop()
+    due = lambda: json.loads(saved("settings.json") or "{}").get("welcome")
+    for file in ("settings.json", "session.json"):
+        (app.profile / file).unlink()
+    # A link of another program goes first.
+    app.start(url("a", "home"))
+    wait_title("home")
+    check(due(), "Alp forgets the welcome")
+    # The user may close Alp before the end.
+    for _ in range(2):
+        app.stop()
+        app.start()
+        time.sleep(3)
+        app.screenshot("welcome")
+        check(due(), "Alp forgets the welcome")
+    enter = lambda: app.script("key code 36") if MAC else app.key("Return")
+    left, top, width, height = app.bounds()
+    middle, page = left + width // 2, top + TITLE_BAR
+    # There is no other browser in this folder, so the place of the tabs is next.
+    enter()
+    time.sleep(1)
+    app.screenshot("welcome_tabs")
+    app.click(middle + 150, page + (height - TITLE_BAR) * 4 // 10 + 20)
+    wait_for("the sidebar was not chosen", lambda: json.loads(saved("settings.json"))["sidebar"])
+    for _ in range(3):
+        check(due(), "the welcome has ended too early")
+        app.click(middle + 250, page + (height - TITLE_BAR) * 8 // 10 - 36)
+        time.sleep(1)
+        app.screenshot("welcome_later")
+    wait_for("the welcome did not end", lambda: not due())
+    # The address bar has the keyboard now.
+    app.enter(url("a", "home"))
+    wait_title("home")
+    app.start_anew()
+
+
 def test_starts_without_the_last_tabs():
     open_tabs("red", "green")
     app.press_control("restore tabs")

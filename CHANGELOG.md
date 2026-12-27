@@ -64,6 +64,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 
 ### Moving in and sharing
 
+- A short welcome at the first start. It takes over your things from other browsers, and asks where you want your tabs
+  and what you search with.
 - Import of bookmarks and history from Chrome, Edge, Firefox, Arc and 14 other browsers, and of the spaces and pinned
   tabs of Arc.
 - Sharing of bookmarks, boosts, searches, spaces and pinned tabs between your computers, encrypted, through a folder of

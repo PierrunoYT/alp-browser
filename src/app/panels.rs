@@ -51,6 +51,8 @@ impl App {
             self.show_boost()?;
         } else if panel == Panel::Ask {
             self.show_talk()?;
+        } else if panel == Panel::Welcome {
+            self.show_welcome()?;
         }
         self.fill_panel("")
     }
@@ -101,7 +103,11 @@ impl App {
 
     /// Shows the settings as they are now, if they are on screen.
     pub fn refresh_settings(&self) -> wry::Result<()> {
-        if self.panel == Some(Panel::Settings) { self.show_settings() } else { Ok(()) }
+        match self.panel {
+            Some(Panel::Settings) => self.show_settings(),
+            Some(Panel::Welcome) => self.show_welcome(),
+            _ => Ok(()),
+        }
     }
 
     /// Shows the look of the site in the active tab.
@@ -117,8 +123,9 @@ impl App {
     }
 
     pub fn hide_panel(&mut self) -> wry::Result<()> {
-        if self.panel.take().is_none() {
-            return Ok(());
+        let Some(panel) = self.panel.take() else { return Ok(()) };
+        if panel == Panel::Welcome {
+            self.note_welcome(false);
         }
         self.record_shortcut(false);
         self.show_pages()?;
@@ -211,6 +218,7 @@ impl App {
                     .collect()
             }
             Some(Panel::Boost | Panel::Ask | Panel::Settings | Panel::Captures | Panel::AllTabs | Panel::Notes)
+            | Some(Panel::Welcome)
             | None => return Ok(()),
         };
         self.call_shell("showItems", &items)

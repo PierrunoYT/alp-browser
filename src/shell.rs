@@ -38,6 +38,9 @@ pub static SHELL_PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
         .replace("{ai}", include_str!("ai.html"))
         .replace("{calendar}", include_str!("calendar.html"))
         .replace("{calendar.js}", include_str!("calendar.js"))
+        .replace("{welcome}", include_str!("welcome.html"))
+        .replace("{view}", include_str!("view.svg"))
+        .replace("{logo}", include_str!("../assets/logo.svg"))
 });
 
 #[derive(Serialize)]

@@ -252,6 +252,7 @@ impl App {
         add(is_site, "Let this site ask again for camera, location and others", Command::ForgetPermissions);
         add(true, "Ad blocking", Command::TogglePanel(Panel::AdBlocking));
         add(true, "Settings", Command::TogglePanel(Panel::Settings));
+        add(true, "Set up Alp again", Command::TogglePanel(Panel::Welcome));
         add(true, "Reload page", Command::Reload);
         add(true, "Reload page without cache", Command::ReloadWithoutCache);
         add(true, "Print page", Command::Print);

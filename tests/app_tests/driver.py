@@ -195,6 +195,8 @@ class App:
         for name in LISTS:
             text = RULES if name == LISTS[0] else "! Title: Empty\n"
             (self.profile / "lists" / f"{name}.txt").write_text(text)
+        # Without settings, Alp shows its welcome.
+        (self.profile / "settings.json").write_text("{}")
         # As if Alp had just asked for the latest version.
         (self.profile / "latest-version.txt").write_text("0.0.1")
         self.start(url("a", "home"))
