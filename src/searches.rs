@@ -56,6 +56,13 @@ impl Searches {
         self.lost
     }
 
+    /// Takes over what another running Alp has changed. Returns whether there was anything.
+    pub fn reload(&mut self) -> bool {
+        // What cannot be read has not changed. Without searches, there is no file.
+        let Ok(Some(new)) = read_json(&self.path) else { return false };
+        std::mem::replace(&mut self.own, new) != self.own
+    }
+
     pub fn list(&self) -> impl Iterator<Item = (&str, &str)> {
         self.own.iter().map(|(name, address)| (&**name, &**address))
     }
@@ -210,9 +217,12 @@ mod tests {
         assert_eq!(address("@docs a/b c"), "https://docs.test/find/a%2Fb%20c?all");
         // Takes the place of the known one.
         assert_eq!(address("@GitHub x"), "http://localhost:3000/x");
-        let mut searches = searches;
+        let (mut searches, mut other) = (searches, Searches::open(&folder.0));
         assert!(searches.add("DOCS", "https://other.test/?q=%s").unwrap());
         assert_eq!(searches.list().count(), 2);
+        // Another window learns of it.
+        assert!(other.reload() && !other.reload());
+        assert_eq!(other.find("@docs x").unwrap().2, "https://other.test/?q=x");
         searches.remove("docs").unwrap();
         assert!(Searches::open(&folder.0).find("@docs x").is_none());
     }

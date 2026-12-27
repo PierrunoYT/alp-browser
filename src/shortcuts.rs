@@ -238,6 +238,17 @@ impl Shortcuts {
         shortcuts
     }
 
+    /// Takes over what another running Alp has changed. Returns whether there was anything.
+    pub fn reload(&mut self) -> bool {
+        // What cannot be read has not changed. Without own shortcuts, there is no file.
+        let Ok(Some(new)) = read_json(&self.path) else { return false };
+        let has_changed = std::mem::replace(&mut self.own, new) != self.own;
+        if has_changed {
+            self.apply();
+        }
+        has_changed
+    }
+
     /// The combination that the user has chosen for an action. An empty text stands for none.
     pub fn of(&self, id: &str) -> Option<&str> {
         self.own.get(id).map(String::as_str)
@@ -339,6 +350,11 @@ mod tests {
         let mut shortcuts = Shortcuts::open(&folder);
         assert_eq!((shortcuts.of("history"), shortcuts.of("downloads")), (None, Some("Ctrl+T")));
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), Some(Command::TogglePanel(Panel::Downloads)));
+
+        // Another window has changed them.
+        std::fs::write(folder.join("shortcuts.json"), r#"{"newTab":"Ctrl+G"}"#).unwrap();
+        assert!(shortcuts.reload() && !shortcuts.reload());
+        assert_eq!((resolve(keys("Ctrl+G"), None), resolve(keys("Ctrl+E"), None)), (usual.clone(), None));
 
         // None at all, and the usual one again.
         assert!(shortcuts.set("newTab", "").unwrap());

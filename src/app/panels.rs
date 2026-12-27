@@ -47,6 +47,8 @@ impl App {
     }
 
     pub fn show_settings(&self) -> wry::Result<()> {
+        // The list of shortcuts starts anew, and does not wait for keys anymore.
+        self.record_shortcut(false);
         let engines = SearchEngine::ALL.map(|engine| (engine, engine.name()));
         let Settings { search, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, .. } =
             self.settings.get();

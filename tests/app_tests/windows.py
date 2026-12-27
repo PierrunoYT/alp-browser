@@ -359,10 +359,17 @@ def test_opens_a_private_window():
         else:
             title = lambda: output("xdotool", "search", "--name", "Private - Alp$", "getwindowname")
         wait_for("the private window has no title", lambda: title() == "New tab - Private - Alp", 60)
+        # As if the user had changed this there.
+        (app.profile / "shortcuts.json").write_text(json.dumps({"newTab": "Cmd+E" if MAC else "Ctrl+E"}))
     finally:
         close_window(window) if WINDOWS else os.kill(window, signal.SIGTERM)
         wait_for("the private window did not close", lambda: not child())
         app.focus()
+    time.sleep(1)
+    app.press("own")
+    wait_title("New tab")
+    (app.profile / "shortcuts.json").unlink()
+    app.start_anew()
 
 
 def test_keeps_the_notice_after_a_restart():

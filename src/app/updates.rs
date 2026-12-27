@@ -197,8 +197,13 @@ impl App {
         if bookmarks_changed || settings.bookmarks_bar != before.bookmarks_bar {
             self.fill_bookmarks_bar()?;
         }
-        if settings != before && self.panel == Some(Panel::Settings) {
-            self.show_settings()?;
+        let searches_changed = self.searches.reload();
+        let shortcuts_changed = self.shortcuts.reload();
+        if shortcuts_changed {
+            self.update_menu_bar();
+        }
+        if settings != before || searches_changed || shortcuts_changed {
+            self.refresh_settings()?;
         }
         if bookmarks_changed && self.panel == Some(Panel::Bookmarks) {
             self.call_shell("refreshPanel", &())?;
