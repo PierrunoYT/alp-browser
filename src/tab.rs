@@ -36,8 +36,7 @@ pub struct Tab {
     pub title_changed: bool,
     /// The address of the page, or `START`. After a crash, the webview no longer knows it.
     pub url: String,
-    /// The address the user asked for, shown until the page replaces the previous one. It goes as soon
-    /// as the tab does anything else, so that a page cannot stay on screen under this address.
+    /// The address the user asked for, until its page is there or the tab does anything else.
     pub pending: Option<String>,
     /// The page that the history has already, and the time of that visit there.
     pub visited: String,
@@ -106,15 +105,16 @@ impl Tab {
         self.url = start::recognize(url);
     }
 
-    /// The address to show and to open again.
+    /// The address to show and to open again. A website keeps its own until the next page replaces it, which may
+    /// never happen, as the user can choose to stay.
     pub fn address(&self) -> &str {
-        self.pending.as_ref().unwrap_or(&self.url)
+        let has_website = !self.url.is_empty() && self.url != START;
+        self.pending.as_ref().filter(|_| !has_website).unwrap_or(&self.url)
     }
 
     /// The address of the page on screen, unless it only makes sense in this tab.
     pub fn lasting_url(&self) -> Option<Cow<'_, str>> {
-        let url = Some(&*self.url).filter(|url| is_lasting(url) && self.pending.is_none());
-        url.map(address::without_password)
+        Some(&*self.url).filter(|url| is_lasting(url)).map(address::without_password)
     }
 
     /// Returns `None` for pages that cannot be opened again, such as an empty popup. A pinned tab then keeps the
