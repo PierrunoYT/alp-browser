@@ -64,8 +64,11 @@ impl App {
         let search = Search::new(input);
         let mut offers = Vec::new();
         if share::is_shared(input) {
-            let (title, detail) = ("Add what somebody has shared".into(), String::new());
-            offers.push(Offer { title, detail, kind: None, command: Command::OpenInNewTab(input.to_owned()) });
+            // Only a single tab can go into a split.
+            if self.splitting.is_none() {
+                let (title, detail) = ("Add what somebody has shared".into(), String::new());
+                offers.push(Offer { title, detail, kind: None, command: Command::OpenInNewTab(input.to_owned()) });
+            }
         } else if let Some(url) = self.resolve(input) {
             let trimmed = input.trim();
             let (title, detail) = if let Some((name, text, _)) = self.searches.find(input) {
