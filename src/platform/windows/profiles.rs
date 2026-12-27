@@ -17,7 +17,7 @@ use webview2_com::{
 use windows::core::{HSTRING, Interface, w};
 use wry::{WebView, WebViewExtWindows};
 
-use super::super::capture::ask;
+use super::super::requests::ask;
 
 /// Deletes the cookies, other data and cache of all websites. Unlike what wry does, this keeps the list of
 /// downloads and the permissions of websites.
@@ -40,8 +40,10 @@ pub fn clear_data_of_site(
     done: impl FnOnce(Result<(), String>) + 'static,
 ) -> wry::Result<()> {
     let parameters = serde_json::json!({ "origin": url.origin().ascii_serialization(), "storageTypes": "all" });
-    let done = |answer: Result<_, _>| done(answer.map(|_| ()));
-    Ok(ask(&tab.webview(), w!("Storage.clearDataForOrigin"), parameters, done)?)
+    ask(&tab.webview(), w!("Storage.clearDataForOrigin"), parameters, |answer| {
+        done(answer.map(|_| ()).map_err(|error| error.to_string()));
+    });
+    Ok(())
 }
 
 /// Makes the site of this page ask again for what the user has allowed or blocked.
