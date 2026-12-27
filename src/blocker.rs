@@ -165,6 +165,8 @@ pub struct Blocker {
     settings_file: PathBuf,
     lists_folder: PathBuf,
     settings: RefCell<Settings>,
+    /// The page that `is_active_on` was asked about last, and the answer. Each request of a page asks again.
+    last_page: RefCell<Option<(String, bool)>>,
     /// Missing until the lists have been loaded.
     pub filter: RefCell<Option<platform::Filter>>,
     /// Reads or downloads the lists, and prepares them.
@@ -190,6 +192,7 @@ impl Blocker {
             boosts: Boosts::open(folder),
             pinned: RefCell::default(),
             settings: RefCell::new(settings.unwrap_or_default()),
+            last_page: RefCell::default(),
             settings_file,
             lists_folder: folder.join("lists"),
             filter: RefCell::new(None),
@@ -256,6 +259,7 @@ impl Blocker {
             return false;
         }
         let old = self.settings.replace(new);
+        self.last_page.take();
         let new = self.settings.borrow();
         for url in old.lists.iter().filter(|url| !new.lists.contains(url)) {
             // This Alp may have downloaded it after the other one had deleted it.
@@ -357,10 +361,21 @@ impl Blocker {
 
     /// Whether to block ads on the page at this address.
     pub fn is_active_on(&self, page: &str) -> bool {
+        if let Some((_, active)) = self.last_page.borrow().as_ref().filter(|(last, _)| last == page) {
+            return *active;
+        }
         let settings = self.settings.borrow();
-        settings.enabled
+        let active = settings.enabled
             && site(page)
-                .is_some_and(|host| !settings.allowed_sites.iter().any(|site| belongs_to(&host, site)))
+                .is_some_and(|host| !settings.allowed_sites.iter().any(|site| belongs_to(&host, site)));
+        *self.last_page.borrow_mut() = Some((page.to_owned(), active));
+        active
+    }
+
+    /// Whether there is anything to block with on any page.
+    #[cfg(windows)]
+    pub fn is_ready(&self) -> bool {
+        self.settings.borrow().enabled && self.filter.borrow().is_some()
     }
 
     /// Whether to keep the page from opening a popup with this address.
@@ -412,6 +427,7 @@ impl Blocker {
         change(&mut settings);
         replace_file(&self.settings_file, &serde_json::to_vec_pretty(&settings)?)?;
         *self.settings.borrow_mut() = settings;
+        self.last_page.take();
         Ok(())
     }
 
@@ -503,8 +519,8 @@ pub fn site(page: &str) -> Option<String> {
     let url = Url::parse(page).ok().filter(|url| matches!(url.scheme(), "http" | "https"))?;
     let host = url.host_str()?;
     // The rest of `www.com` or `www.co.uk` would stand for every site that ends with it.
-    let is_part = parse_url(url.as_str()).is_some_and(|url| url.domain() != host);
-    let short = host.strip_prefix("www.").filter(|_| is_part);
+    let is_part = |_: &&str| parse_url(url.as_str()).is_some_and(|url| url.domain() != host);
+    let short = host.strip_prefix("www.").filter(is_part);
     Some(short.unwrap_or(host).to_owned())
 }
 

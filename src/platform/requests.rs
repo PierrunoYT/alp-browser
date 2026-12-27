@@ -371,18 +371,24 @@ impl Requests {
         unsafe {
             let environment = webview.cast::<ICoreWebView2_2>()?.Environment()?;
             let all = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-            match webview.cast::<ICoreWebView2_22>() {
-                // Includes frames from other sites and workers.
-                Ok(webview) => webview.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    w!("*"),
-                    all,
-                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                )?,
-                Err(_) => webview.AddWebResourceRequestedFilter(w!("*"), all)?,
+            // The lists are only about these.
+            for addresses in [w!("http://*"), w!("https://*"), w!("ws://*"), w!("wss://*")] {
+                match webview.cast::<ICoreWebView2_22>() {
+                    // Includes frames from other sites and workers.
+                    Ok(webview) => webview.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                        addresses,
+                        all,
+                        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                    )?,
+                    Err(_) => webview.AddWebResourceRequestedFilter(addresses, all)?,
+                }
             }
             webview.add_WebResourceRequested(
                 &WebResourceRequestedEventHandler::create(Box::new(move |webview, args| {
                     let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
+                    if !blocker.is_ready() {
+                        return Ok(());
+                    }
                     let request = args.Request()?;
                     let mut url = PWSTR::null();
                     request.Uri(&mut url)?;
