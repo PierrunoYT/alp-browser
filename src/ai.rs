@@ -285,7 +285,7 @@ impl App {
         let Some(page) = &tab.page else { return Ok(()) };
         let events = self.factory.proxy.clone();
         let script = format!("(document.body?.innerText ?? \"\").slice(0, {MAX_PAGE})");
-        platform::run_for_user(&page.webview, &script, move |text| {
+        platform::run_script(&page.webview, &script, false, move |text| {
             let text = serde_json::from_str(&text).unwrap_or_default();
             let _ = events.send_event(UserEvent::PageRead { id, url: url.clone(), text, question: question.clone() });
         })

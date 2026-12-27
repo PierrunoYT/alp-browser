@@ -91,6 +91,8 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
   Alp's own pages and never load another one. Anything a website
   can call could control the browser. The ad blocker asks pages instead, as `next_names` and `update_picker`
   do, and treats the answers as untrusted.
+- **Run what Alp asks a page with `platform::run_script`.** The page cannot see or change it there. Only pass
+  `as_click` for what needs a click, as the page could otherwise open popups without one.
 - **Never create or drop a webview inside a WebView2 callback.** It can deadlock. Send a `UserEvent`
   and do the work in the event loop.
 - **Never act on what a language model answers**, other than showing it as text, or naming and sorting tabs when the

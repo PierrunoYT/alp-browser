@@ -35,7 +35,7 @@ pub use macos::*;
 #[cfg(windows)]
 pub use requests::{
     Filter, PreparedList, apply_filter, blocked_requests, curl, engine, install_list, prepare_list,
-    reload_without_cache, run_for_user,
+    reload_without_cache, run_script,
 };
 #[cfg(not(windows))]
 pub use rules::{Filter, PreparedList, curl, engine, prepare_list};
@@ -44,22 +44,6 @@ pub use windows::*;
 
 #[cfg(not(target_os = "linux"))]
 pub use bounds::layout;
-
-/// Runs a script as if the user had clicked in the page, which WebKit does for all scripts. `done` gets the result
-/// as JSON.
-#[cfg(not(windows))]
-pub fn run_for_user(tab: &wry::WebView, script: &str, done: impl Fn(String) + 'static) -> wry::Result<()> {
-    struct OnMainThread<F>(F);
-    // SAFETY: WebKit has only one thread for its API. It calls and drops this there.
-    unsafe impl<F> Send for OnMainThread<F> {}
-    impl<F: Fn(String)> OnMainThread<F> {
-        fn call(&self, answer: String) {
-            self.0(answer);
-        }
-    }
-    let done = OnMainThread(done);
-    tab.evaluate_script_with_callback(script, move |answer| done.call(answer))
-}
 
 /// A part of the window, in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]

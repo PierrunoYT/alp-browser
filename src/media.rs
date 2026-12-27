@@ -20,8 +20,10 @@ pub enum Action {
     Forward,
     /// Shows a video in a small window in front of all others.
     Float,
-    /// The same, but only for a video with sound that plays, as the user goes to another tab.
+    /// Asks whether there is a video with sound that plays, as the user goes to another tab.
     Leave,
+    /// Shows that video in a small window.
+    Follow,
     /// Puts the video back into the page.
     Land,
 }
@@ -56,6 +58,7 @@ impl Action {
             Self::Forward => "forward",
             Self::Float => "float",
             Self::Leave => "leave",
+            Self::Follow => "follow",
             Self::Land => "land",
         };
         format!("{}({name:?})", SCRIPT.trim_end().trim_end_matches(';'))
@@ -107,7 +110,9 @@ impl App {
             return Ok(());
         };
         let proxy = self.factory.proxy.clone();
-        platform::run_for_user(webview, &action.script(), move |answer| {
+        // Browsers only let a video float after a click, which that uses up.
+        let as_click = matches!(action, Action::Float | Action::Follow);
+        platform::run_script(webview, &action.script(), as_click, move |answer| {
             let _ = proxy.send_event(UserEvent::MediaControlled { id, action, answer: Answer::read(&answer) });
         })
     }
@@ -129,11 +134,13 @@ impl App {
 
     /// Notes what a page does after the user has controlled it, unless it has nothing to control.
     pub fn media_controlled(&mut self, id: TabId, action: Action, answer: Answer) -> wry::Result<()> {
+        let Some(index) = self.position(id) else { return Ok(()) };
+        // The user may be back already.
+        let is_on_screen = self.on_screen().contains(&index);
         let playing = match (action, answer) {
-            (Action::Leave | Action::Float, Answer::Floating) => {
-                let index = self.position(id);
-                if index.is_some_and(|index| self.on_screen().contains(&index)) {
-                    // The user is back already.
+            (Action::Leave, Answer::Floating) if !is_on_screen => return self.control_media(id, Action::Follow),
+            (Action::Follow | Action::Float, Answer::Floating) => {
+                if is_on_screen {
                     return self.control_media(id, Action::Land);
                 }
                 if !self.floating.contains(&id) {
@@ -141,16 +148,14 @@ impl App {
                 }
                 return Ok(());
             }
-            (Action::Leave | Action::Land, _) => return Ok(()),
+            (Action::Leave | Action::Follow | Action::Land, _) => return Ok(()),
             (Action::Float, _) => return self.notify("This page has no video that can float"),
             (_, Answer::Playing) => true,
             (_, Answer::Paused) => false,
             _ => return self.notify("Alp cannot control what this page plays. Click its name to go there."),
         };
         self.controlled.retain(|controlled| controlled.tab != id);
-        if self.position(id).is_some() {
-            self.controlled.push(Controlled { tab: id, playing });
-        }
+        self.controlled.push(Controlled { tab: id, playing });
         self.render()
     }
 

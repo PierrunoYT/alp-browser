@@ -45,8 +45,11 @@ pub type Filter = Engine;
 pub type PreparedList = Engine;
 
 /// Makes an object whose `next` hides what matches the given selectors, and then waits for new classes and
-/// ids in the page. The website may give wrong ones, so only use them to look up what to hide.
+/// ids in the page. The website may have made them up, so only use them to look up what to hide.
 const WATCHER: &str = include_str!("../watcher.js");
+
+/// Where scripts run that the page must not see or change.
+const WORLD: &str = "alp";
 
 pub fn prepare_list(lists: Vec<ListText>, _allowed_sites: Vec<String>) -> PreparedList {
     engine::build(&lists)
@@ -663,7 +666,7 @@ fn watch_names(webview: ICoreWebView2, blocker: Rc<Blocker>) -> windows::core::R
         site.exceptions
     };
     let target = webview.clone();
-    call_devtools(&webview, w!("Runtime.evaluate"), json!({ "expression": WATCHER }), move |answer| {
+    evaluate(&webview, json!({ "expression": WATCHER }), move |answer| {
         let Some(watcher) = answer["result"]["objectId"].as_str() else { return Ok(()) };
         next_names(target, blocker, watcher.to_owned(), exceptions, Vec::new())
     })
@@ -699,13 +702,36 @@ fn next_names(
     })
 }
 
-/// Runs a script as if the user had clicked in the page. `done` gets the result as JSON.
-pub fn run_for_user(tab: &WebView, script: &str, done: impl Fn(String) + 'static) -> wry::Result<()> {
-    let parameters = serde_json::json!({ "expression": script, "userGesture": true, "returnByValue": true });
-    Ok(call_devtools(&tab.webview(), w!("Runtime.evaluate"), parameters, move |answer| {
+/// Runs a script of Alp in the page, which can neither see nor change what it does. `done` gets the result as JSON.
+/// With `as_click`, the page may do for a while what needs a click of the user, such as opening a popup.
+pub fn run_script(
+    tab: &WebView,
+    script: &str,
+    as_click: bool,
+    done: impl Fn(String) + 'static,
+) -> wry::Result<()> {
+    let parameters = json!({ "expression": script, "userGesture": as_click, "returnByValue": true });
+    Ok(evaluate(&tab.webview(), parameters, move |answer| {
         done(answer["result"]["value"].to_string());
         Ok(())
     })?)
+}
+
+/// Calls `Runtime.evaluate` for the page on screen in `WORLD`, which is the same until another page comes.
+fn evaluate(
+    webview: &ICoreWebView2,
+    mut parameters: Value,
+    done: impl FnOnce(Value) -> windows::core::Result<()> + 'static,
+) -> windows::core::Result<()> {
+    let target = webview.clone();
+    call_devtools(webview, w!("Page.getFrameTree"), json!({}), move |answer| {
+        let world = json!({ "frameId": answer["frameTree"]["frame"]["id"], "worldName": WORLD });
+        let page = target.clone();
+        call_devtools(&target, w!("Page.createIsolatedWorld"), world, move |answer| {
+            parameters["contextId"] = answer["executionContextId"].clone();
+            call_devtools(&page, w!("Runtime.evaluate"), parameters, done)
+        })
+    })
 }
 
 /// Calls a method of the DevTools protocol. `done` runs once, also if that fails.

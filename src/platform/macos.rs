@@ -24,15 +24,15 @@ use muda::{ContextMenu, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, msg_send, sel,
     rc::Retained,
-    runtime::{NSObjectProtocol, ProtocolObject},
+    runtime::{AnyObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
     NSWindowOrderingMode, NSWorkspace,
 };
-use objc2_foundation::{NSArray, NSBundle, NSProcessInfo, NSString, ns_string};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
 use objc2_web_kit::{
-    WKFindConfiguration, WKFindResult, WKUserContentController, WKWebView, WKWebViewConfiguration,
+    WKContentWorld, WKFindConfiguration, WKFindResult, WKUserContentController, WKWebView, WKWebViewConfiguration,
     WKWebsiteDataRecord, WKWebsiteDataStore,
 };
 use tao::{
@@ -457,6 +457,30 @@ pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
 
 pub fn stop(tab: &WebView) -> wry::Result<()> {
     unsafe { tab.webview().stopLoading() };
+    Ok(())
+}
+
+/// Runs a script of Alp in the page, which can neither see nor change what it does. `done` gets the result as JSON,
+/// or nothing useful if there is none. For WebKit, the user has always clicked before.
+pub fn run_script(
+    tab: &WebView,
+    script: &str,
+    _as_click: bool,
+    done: impl Fn(String) + 'static,
+) -> wry::Result<()> {
+    let mtm = MainThreadMarker::new().ok_or(wry::Error::NotMainThread)?;
+    let finished = RcBlock::new(move |result: *mut AnyObject, _: *mut NSError| {
+        let json = unsafe { result.as_ref() }.and_then(|result| result.downcast_ref::<NSString>());
+        done(json.map(NSString::to_string).unwrap_or_default());
+    });
+    unsafe {
+        tab.webview().evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&format!("JSON.stringify({script})")),
+            None,
+            &WKContentWorld::defaultClientWorld(mtm),
+            Some(&finished),
+        );
+    }
     Ok(())
 }
 

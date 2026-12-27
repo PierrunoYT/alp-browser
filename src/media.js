@@ -24,17 +24,18 @@
     }
     return "none";
   }
-  if (action === "float" || action === "leave") {
+  if (["float", "leave", "follow"].includes(action)) {
     // When the user leaves the page, only what they watch comes along.
-    const [video] = (action === "leave" ? loud : [...loud, ...playing, ...stopped])
+    const [video] = (action === "float" ? [...loud, ...playing, ...stopped] : loud)
       .filter(media => media instanceof HTMLVideoElement && media.videoWidth > 0 && !media.disablePictureInPicture)
       .sort((a, b) => size(b) - size(a));
     if (!video) return "none";
-    if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
-      video.requestPictureInPicture().catch(() => {});
-    } else if (video.webkitSupportsPresentationMode?.("picture-in-picture")) {
-      video.webkitSetPresentationMode("picture-in-picture");
-    } else return "none";
+    const isStandard = document.pictureInPictureEnabled && video.requestPictureInPicture;
+    if (!isStandard && !video.webkitSupportsPresentationMode?.("picture-in-picture")) return "none";
+    if (action !== "leave") {
+      if (isStandard) video.requestPictureInPicture().catch(() => {});
+      else video.webkitSetPresentationMode("picture-in-picture");
+    }
     return "floating";
   }
   if (!main) return "none";

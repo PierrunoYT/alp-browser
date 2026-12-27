@@ -170,6 +170,27 @@ def test_captures_pages():
     app.start_anew()
 
 
+def test_hides_what_the_user_chooses():
+    app.start_anew()
+    app.press("sidebar")
+    app.go(url("a", "chosen", link=url("a", "other"), forge=1))
+    wait_title("chosen")
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("hide an element", suggestion=True)
+    time.sleep(1.5)
+    left, top, *_ = app.bounds()
+    app.click(left + 500, top + TITLE_BAR + 100)
+    time.sleep(0.5)
+    app.screenshot("picker")
+    # The button that hides it has the keyboard.
+    app.script("key code 36") if MAC else app.key("Return")
+    rules = lambda: json.loads(saved("adblock.json") or "{}").get("rules")
+    wait_for("the rule was not saved", rules)
+    check(rules() == f"a.{DOMAIN}##body > a\n", f"the rules are {rules()!r}")
+    app.start_anew()
+
+
 def test_controls_what_another_tab_plays():
     app.start_anew()
     app.press("sidebar")

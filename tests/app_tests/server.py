@@ -142,6 +142,10 @@ class Server(BaseHTTPRequestHandler):
             content += '<script>setInterval(() => fetch("tick?" + performance.now()), 100);</script>'
         if "cached" in query:
             content += '<script src="cached.js"></script>'
+        if "forge" in query:
+            # Answers in place of what lets the user choose a part of the page.
+            content += ('<script>setInterval(() => { for (const name of Object.getOwnPropertyNames(window)) '
+                        'if (/^alp[0-9a-f]+$/.test(name)) window[name].result = { selector: "body" }; }, 5);</script>')
         if "wait" in query:
             # Keeps the page loading while it is there already.
             content += f'<img src="picture?late={query["wait"]}">'

@@ -37,7 +37,8 @@ use webkit2gtk::{
     NetworkError, PluginError, PolicyError,
     NavigationPolicyDecisionExt, NavigationType, NotificationPermissionRequest, PermissionRequest,
     PermissionRequestExt, PolicyDecision, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
-    URIRequestExt, URIResponseExt, UserContentManager, UserMediaPermissionRequest, UserMediaPermissionRequestExt,
+    URIRequestExt, URIResponseExt, UserContentInjectedFrames, UserContentManager, UserContentManagerExt,
+    UserMediaPermissionRequest, UserMediaPermissionRequestExt, UserScript, UserScriptInjectionTime,
     WebContextExt, WebViewExt, WebsiteData, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes,
 };
 use wry::{
@@ -840,6 +841,31 @@ fn follow_clean_link(webview: &webkit2gtk::WebView, decision: &PolicyDecision, u
     webview.evaluate_javascript(&script, Some(WORLD), None, gio::Cancellable::NONE, move |followed| {
         if followed.is_ok() { decision.ignore() } else { decision.use_() }
     });
+}
+
+/// Runs a script of Alp in the page, which can neither see nor change what it does. `done` gets the result as JSON,
+/// or nothing useful if there is none. For WebKit, the user has always clicked before.
+pub fn run_script(
+    tab: &WebView,
+    script: &str,
+    _as_click: bool,
+    done: impl Fn(String) + 'static,
+) -> wry::Result<()> {
+    thread_local! {
+        /// WebKit forgets a world, and what scripts have left there, once nothing needs it.
+        static KEEPER: UserContentManager = {
+            let (frames, time) = (UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start);
+            let keeper = UserContentManager::new();
+            keeper.add_script(&UserScript::for_world("", frames, time, WORLD, &[], &[]));
+            keeper
+        };
+    }
+    KEEPER.with(|_| {});
+    let script = format!("JSON.stringify({script})");
+    tab.webview().evaluate_javascript(&script, Some(WORLD), None, gio::Cancellable::NONE, move |result| {
+        done(result.map(|json| json.to_string()).unwrap_or_default());
+    });
+    Ok(())
 }
 
 /// WebKitGTK does not tell how much it blocks.
