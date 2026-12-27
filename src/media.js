@@ -16,7 +16,10 @@
   const loud = playing.filter(media => !media.muted && media.volume > 0);
   const size = media => media.clientWidth * media.clientHeight;
   const stopped = found.filter(media => media.paused && media.currentTime > 0 && !media.ended);
-  const [main] = [...(loud.length ? loud : playing.length ? playing : stopped)].sort((a, b) => size(b) - size(a));
+  // What the user has controlled last, wherever they have left it.
+  const last = found.filter(media => media === window.alpMedia);
+  const [main] = [...(loud.length ? loud : playing.length ? playing : last.length ? last : stopped)]
+    .sort((a, b) => size(b) - size(a));
   if (action === "land") {
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     for (const media of found) {
@@ -39,6 +42,7 @@
     return "floating";
   }
   if (!main) return "none";
+  window.alpMedia = main;
   if (action === "toggle") {
     if (!plays(main)) {
       main.play().catch(() => {});

@@ -176,6 +176,8 @@ impl App {
             #[cfg(windows)]
             UserEvent::Navigating(id, url) => {
                 if let Some(index) = self.position(id) {
+                    // What it played goes with the page.
+                    self.close_player(id);
                     let tab = &mut self.tabs[index];
                     tab.loading = true;
                     tab.failed = None;

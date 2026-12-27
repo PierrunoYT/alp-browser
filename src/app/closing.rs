@@ -153,6 +153,7 @@ impl App {
         let was_beside = index != self.active && self.on_screen().contains(&index);
         self.leave_split(self.tabs[index].id);
         let page = self.tabs.remove(index).page;
+        self.forget_media(id);
         #[cfg(not(windows))]
         drop(page);
         #[cfg(windows)]
