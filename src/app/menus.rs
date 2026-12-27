@@ -120,7 +120,7 @@ impl App {
         let mut entries = vec![
             entry(pin, can_pin, Command::TogglePin(id)),
             entry("Duplicate tab", tab.save().is_some(), Command::DuplicateTab(Some(id))),
-            entry(mute, tab.page.is_some(), Command::ToggleMute(Some(id))),
+            entry(mute, true, Command::ToggleMute(Some(id))),
             None,
             entry("Close tab", true, Command::CloseTab(id)),
             entry(other, !self.others(index, false).is_empty(), Command::CloseOtherTabs(id)),

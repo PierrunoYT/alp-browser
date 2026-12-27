@@ -613,14 +613,11 @@ impl App {
             }
             Command::CloseUnpinned => self.close_unpinned()?,
             Command::ToggleMute(id) => {
-                if let Some(index) = id.map_or(Some(self.active), |id| self.position(id))
-                    && let Tab { page: Some(page), muted, .. } = &mut self.tabs[index]
-                {
-                    if platform::set_muted(&page.webview, !*muted).is_err() {
+                if let Some(index) = id.map_or(Some(self.active), |id| self.position(id)) {
+                    let Tab { id, muted, .. } = self.tabs[index];
+                    self.mute_tabs(|tab| tab == id, !muted)?;
+                    if self.tabs[index].muted == muted {
                         self.notify("Tabs cannot be muted with this version of the web engine")?;
-                    } else {
-                        *muted = !*muted;
-                        self.render()?;
                     }
                 }
             }
