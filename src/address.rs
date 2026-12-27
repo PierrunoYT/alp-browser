@@ -155,7 +155,8 @@ fn guessed_url(input: &str) -> Option<Url> {
     Some(url)
 }
 
-fn search(input: &str, engine: SearchEngine) -> Url {
+/// Where this engine, or the one that the text names, searches for the text.
+pub fn search(input: &str, engine: SearchEngine) -> Url {
     let (engine, query) = SearchEngine::named_in(input).unwrap_or((engine, input));
     let (address, parameter) = engine.address();
     Url::parse_with_params(address, [(parameter, query)]).expect("search URL is valid")

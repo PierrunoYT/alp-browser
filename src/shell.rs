@@ -57,8 +57,8 @@ pub struct ShellShortcut {
 pub struct Suggestions<'a> {
     /// What the user had typed, which may have changed by now.
     pub input: String,
-    /// If the text is a sum.
-    pub result: Option<String>,
+    /// If the text is a sum, its result, and the address that searches for the text instead.
+    pub result: Option<(String, String)>,
     pub pages: Vec<SuggestedPage>,
     /// The search that Tab chooses.
     pub search: Option<&'a str>,
