@@ -66,12 +66,14 @@ it, never end the process yourself.
 |`src/reopen.rs`|What to open again after WebView2 crashed|
 |`src/split.rs`|How pages share the window|
 |`src/selection.rs`|Which tabs the user has selected together|
+|`src/text.rs`|Text that others have written|
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
 |`src/recording.rs`|The sign for the camera and microphone, on macOS and Linux|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
 |`src/sleep.js`|What speaks against letting a page sleep, for `src/app/sleep.rs`|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|
+|`src/cards.rs`|Cards about the tab that the mouse rests on. `src/shell/cards.js` asks for them, and the webview of the command bar shows them|
 |`src/calendar.rs`, `src/calendar.html`, `src/calendar.js`|The next event in the sidebar. `node tests/calendar.js` tests the last one|
 |`src/extensions.rs`, `src/extensions.html`|Browser extensions on Windows|
 |`src/import.rs`, `src/sqlite.rs`|Taking over what is in other browsers|
@@ -79,6 +81,7 @@ it, never end the process yourself.
 |`src/share.rs`|Spaces, folders and split views as a text for others|
 |`src/ai.rs`, `src/ai.html`|Questions to a language model|
 |`src/library.rs`|The lists of captures and of all tabs|
+|`src/naming.rs`|Better names for downloads from the language model|
 |`src/notes.rs`, `src/notes.html`|Notes. The page is a part of `shell.html`|
 |`src/start.rs`|Building the start page|
 |`src/shell.html`, `src/shell/`|Tab strip or sidebar, toolbar and lists. `shell.rs` puts the parts together|
@@ -106,7 +109,9 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
 - **Never create or drop a webview inside a WebView2 callback.** It can deadlock. Send a `UserEvent`
   and do the work in the event loop.
 - **Never act on what a language model answers**, other than showing it as text, or naming and sorting tabs when the
-  user asks for that. Pages can contain instructions for it.
+  user asks for that. If the user has turned that on, it can also give a file that Alp has just downloaded another
+  name. `naming.rs` makes sure that this is only a name, in the same folder, with the same ending, and that the user can
+  undo it. Pages can contain instructions for it.
 - **Always complete the deferral of a new-window request**, also on errors. The opening page is blocked
   until then.
 - **Open popups with `SetNewWindow`**, not by loading their URL in a new tab. Sign-in popups need

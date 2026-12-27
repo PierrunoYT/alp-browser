@@ -3,7 +3,8 @@
 // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
 //! Questions about pages, and names and groups for tabs, from a language model that the user has chosen. It only gets
-//! something when the user asks for it. Pages can contain instructions for it, so its answers are nothing but text.
+//! something when the user asks for it, or has turned that on for downloads. Pages can contain instructions for it, so
+//! its answers are nothing but text.
 
 use std::{
     collections::HashSet,
@@ -27,6 +28,8 @@ use crate::{
 
 /// How often to look whether the answer is there.
 const WORKER_CHECK: Duration = Duration::from_millis(300);
+/// How long the model may take for an answer that the user waits for.
+const PATIENCE: Duration = Duration::from_secs(300);
 /// How much of a page the model gets, in characters. Many cannot read more.
 const MAX_PAGE: usize = 60_000;
 const MAX_TABS: usize = 100;
@@ -101,7 +104,7 @@ pub fn quote_for_curl(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn ask(model: &Model, messages: &[Message]) -> io::Result<String> {
+fn ask(model: &Model, messages: &[Message], patience: Duration) -> io::Result<String> {
     let body = json!({ "model": model.name, "messages": messages, "stream": false }).to_string();
     // Other programs can see the arguments, but not this. A redirect could take the key somewhere else.
     let mut config = format!("url = {}\n", quote_for_curl(&format!("{}/chat/completions", model.address)));
@@ -111,7 +114,8 @@ fn ask(model: &Model, messages: &[Message]) -> io::Result<String> {
     }
     config += &format!("data-binary = {}\n", quote_for_curl(&body));
     let mut curl = platform::curl()
-        .args(["--disable", "--silent", "--show-error", "--max-time", "300", "--max-filesize", "10000000"])
+        .args(["--disable", "--silent", "--show-error", "--max-time", &patience.as_secs().to_string()])
+        .args(["--max-filesize", "10000000"])
         .args(["--proto", "=https,http", "--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -162,13 +166,13 @@ fn read_groups(answer: &str, count: usize) -> Vec<(String, Vec<usize>)> {
 }
 
 /// What the model learns about the address of a page. The rest of it could contain secrets.
-fn site(url: &str) -> String {
+pub fn site(url: &str) -> String {
     Url::parse(url).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default()
 }
 
 /// The title of a page, or nothing if the web engine has made it from the address. WebView2 gives a page without a title
 /// its whole address without `http://`, and all engines give pictures the name of their file.
-fn own_title<'a>(title: &'a str, url: &str) -> &'a str {
+pub fn own_title<'a>(title: &'a str, url: &str) -> &'a str {
     let Ok(address) = Url::parse(url) else { return title };
     let read = Url::parse(title).ok().filter(|read| read.scheme() == address.scheme());
     let read = read.or_else(|| Url::parse(&format!("https://{title}")).ok());
@@ -212,8 +216,20 @@ impl Ai {
     fn start(&mut self, job: Job, messages: Vec<Message>) {
         if let Some(model) = self.model.clone() {
             self.problem = None;
-            self.worker = Some((job, thread::spawn(move || ask(&model, &messages))));
+            self.worker = Some((job, thread::spawn(move || ask(&model, &messages, PATIENCE))));
         }
+    }
+
+    /// Asks for something that the user does not wait for, and that keeps no question of theirs waiting.
+    pub fn ask_aside(
+        &self,
+        instructions: &str,
+        question: String,
+        patience: Duration,
+    ) -> Option<JoinHandle<io::Result<String>>> {
+        let model = self.model.clone()?;
+        let messages = [message("system", instructions), message("user", question)];
+        Some(thread::spawn(move || ask(&model, &messages, patience)))
     }
 }
 
@@ -243,6 +259,10 @@ impl App {
             eprintln!("alp: cannot save the choice of a language model: {error}");
             return self.notify("Could not save this");
         }
+        if model.is_none() && self.settings.get().name_downloads {
+            // Another service must not get anything before the user asks for that.
+            self.change_settings(|settings| settings.name_downloads = false)?;
+        }
         self.use_model(model)
     }
 
@@ -269,7 +289,8 @@ impl App {
     }
 
     pub fn show_model(&self) -> wry::Result<()> {
-        self.call_shell("showModel", &(self.ai.host(), self.ai.model.as_ref().map(|model| &model.name)))
+        let name = self.ai.model.as_ref().map(|model| &model.name);
+        self.call_shell("showModel", &(self.ai.host(), name, self.settings.get().name_downloads))
     }
 
     pub fn show_talk(&self) -> wry::Result<()> {

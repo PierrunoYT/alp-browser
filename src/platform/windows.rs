@@ -25,7 +25,8 @@ use tao::{
     window::{Icon, Window, WindowBuilder},
 };
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler,
+    AcceleratorKeyPressedEventHandler, BasicAuthenticationRequestedEventHandler,
+    ContainsFullScreenElementChangedEventHandler,
     DownloadStartingEventHandler, FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
     HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
@@ -70,15 +71,15 @@ use super::{
     shortcuts::{Key, Modifiers, shortcut},
 };
 pub use super::shortcuts::usual_keys;
-use downloads::is_dangerous;
 pub use downloads::{
-    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, keep_for_downloads, show_in_folder,
+    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, is_dangerous, keep_for_downloads,
+    show_in_folder,
 };
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
 pub use system_shortcut::{SystemShortcut, has_system_shortcuts};
-use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, icons, session::SpaceId};
+use crate::{Command, MenuEntry, TabId, UserEvent, blocker::Blocker, cards, icons, session::SpaceId};
 
 pub const START_HINT: &str =
     "It needs the Microsoft Edge WebView2 Runtime, which is included in Windows 11.";
@@ -369,6 +370,9 @@ impl Host {
                     {
                         return Ok(());
                     }
+                    if cards::is_open() {
+                        let _ = proxy.send_event(UserEvent::Command(Command::HideCard));
+                    }
                     let mut code = 0;
                     args.VirtualKey(&mut code)?;
                     let held = |key: VIRTUAL_KEY| GetKeyState(key.0.into()) < 0;
@@ -604,6 +608,20 @@ pub fn attach_tab(
             &mut token,
         )?;
 
+        if let Ok(webview) = webview.cast::<ICoreWebView2_10>() {
+            let handler = BasicAuthenticationRequestedEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut url = PWSTR::null();
+                args.Uri(&mut url)?;
+                let url = url::Url::parse(&take_pwstr(url)).ok();
+                if url.is_some_and(|url| url.host_str() == Some(cards::MAIL_HOST)) {
+                    args.SetCancel(true)?;
+                }
+                Ok(())
+            }));
+            webview.add_BasicAuthenticationRequested(&handler, &mut token)?;
+        }
+
         let focused = sender(UserEvent::PageFocused);
         tab.controller()
             .add_GotFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| focused())), &mut token)?;
@@ -650,7 +668,8 @@ pub fn attach_tab(
                 let (url, path) = (take_pwstr(url), PathBuf::from(take_pwstr(path)));
                 // The window of WebView2 would cover the page, and stays empty in some versions.
                 args.SetHandled(asks)?;
-                let _ = events.send_event(UserEvent::DownloadStarted(url.clone(), path.clone()));
+                let started = UserEvent::DownloadStarted { url: url.clone(), path: path.clone(), tab: Some(id) };
+                let _ = events.send_event(started);
                 running.borrow_mut().push(RunningDownload {
                     url: url.clone(),
                     path: path.clone(),

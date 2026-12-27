@@ -112,6 +112,8 @@ impl TabFactory {
         }
         let mut context = self.context.borrow_mut();
         let builder = own_page(&mut context, COMMAND_BAR_PAGE, &self.proxy, &self.command_bar_load);
+        // A card must not take the keyboard from the page.
+        let builder = builder.with_focused(false);
         let bar = self.host.build_front(&self.window, &self.shell, builder)?;
         Ok((self.command_bar.get_or_init(|| bar), true))
     }
@@ -252,7 +254,8 @@ impl TabFactory {
     #[cfg(target_os = "linux")]
     fn own_context(&self, space: SpaceId) -> wry::Result<WebContext> {
         let mut context = WebContext::new(platform::logins_dir(space));
-        let builder = with_downloads(WebViewBuilder::new_with_web_context(&mut context), &self.proxy);
+        let builder = WebViewBuilder::new_with_web_context(&mut context);
+        let builder = with_downloads(builder, &self.proxy, platform::tab_of_download);
         let icons = self.private_data.as_ref().map(|data| data.icons(Some(space)));
         platform::prepare_context(builder, false, icons.as_deref())
             .map_err(|error| std::io::Error::other(error.to_string()))?;
@@ -310,7 +313,7 @@ impl TabFactory {
             })
         };
         #[cfg(target_os = "macos")]
-        let builder = with_downloads(builder, &self.proxy);
+        let builder = with_downloads(builder, &self.proxy, move |_| Some(id));
         let webview = self.host.build_tab(&self.window, &self.shell, builder, opener, logins)?;
         let hooks = platform::attach_tab(&webview, id, logins, &self.proxy, &self.blocker)?;
         // Only now, so that nothing of the first page gets past the ad blocker.
@@ -333,11 +336,13 @@ impl TabFactory {
     }
 }
 
-/// Saves downloads to the Downloads folder. On Windows, WebView2 does this.
+/// Saves downloads to the Downloads folder. On Windows, WebView2 does this. `tab_of` finds the tab for the address of
+/// a download that is about to start.
 #[cfg(not(windows))]
 pub fn with_downloads<'a>(
     builder: WebViewBuilder<'a>,
     proxy: &EventLoopProxy<UserEvent>,
+    tab_of: impl Fn(&str) -> Option<TabId> + 'static,
 ) -> WebViewBuilder<'a> {
     let (started, finished) = (proxy.clone(), proxy.clone());
     builder
@@ -347,7 +352,8 @@ pub fn with_downloads<'a>(
             if let Some(folder) = path.parent() {
                 let _ = std::fs::create_dir_all(folder);
             }
-            let _ = started.send_event(UserEvent::DownloadStarted(url, path.clone()));
+            let tab = tab_of(&url);
+            let _ = started.send_event(UserEvent::DownloadStarted { url, path: path.clone(), tab });
             true
         })
         // On macOS, a finished download only comes with its URL.

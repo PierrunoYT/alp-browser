@@ -12,6 +12,7 @@
 
 <div id="fullscreen" role="status" hidden></div>
 <div id="edge" aria-hidden="true"></div>
+<div id="card-text" role="status"></div>
 <div id="strip">
   <div id="tabs" role="tablist" aria-label="Tabs"></div>
   <span id="selected" role="status"></span>
@@ -138,6 +139,7 @@
   const showUrl = () => { address.value = shownUrl(); };
 
 {tabs.js}
+{cards.js}
 {spaces.js}
   window.render = next => {
     renderPlayers(next.players);
@@ -176,7 +178,8 @@
       showSiteIcon(image, site_icon);
       name.textContent = letter ?? (icon ? `${icon} ${text}` : text);
       name.hidden = letter !== null && !image.hidden;
-      tab.title = sleeping ? `${text}\nSleeps to save memory, and wakes up when you select it` : text;
+      // The card has more.
+      tab.title = next.previews ? "" : sleeping ? `${text}\nSleeps to save memory, and wakes up when you select it` : text;
       // `aria-selected` is for the active tab.
       const states = [pinned && "pinned", sleeping && "sleeping", selected && "in the selection"].filter(Boolean);
       tab.ariaLabel = states.length ? [text, ...states].join(", ") : null;
@@ -255,6 +258,7 @@
     $("update").title = `Alp ${next.new_version} is available. Click to go to its page.`;
     $("enable").textContent = next.blocking_enabled ? "Turn off" : "Turn on";
 
+    checkCard();
     if (next.panel !== shownPanel) showPanel(next.panel);
 
     if (!early && (switched || (!typing && address.value !== shownUrl()))) {

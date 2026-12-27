@@ -491,6 +491,50 @@ def test_stops_a_download_that_the_user_removes():
         file.unlink(missing_ok=True)
 
 
+def test_gives_a_download_a_better_name():
+    app.start_anew()
+    app.stop()
+    sent.clear()
+    model = {"address": f"{LOCAL}/v1", "name": "ferret-1", "key": MODEL_KEY}
+    (app.profile / "ai.json").write_text(json.dumps(model))
+    (app.profile / "settings.json").write_text('{"name_downloads": true, "check_version": false}')
+    app.start()
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    old, new = (app.downloads / f"{app.home.name}{end}.txt" for end in ("-scan", " ferret"))
+    # It can only choose the name, but no folder and no other ending.
+    answers[:] = [f"../{app.home.name} ferret.exe"]
+    app.go(url("a", "opener", link=url("a", "file", name=old.name), token="ferret-secret"))
+    wait_title("opener")
+    app.click_page()
+    try:
+        wait_for("the file has no better name", lambda: new.exists() and new.read_bytes() == b"data")
+        check(not old.exists(), "there are two files")
+        [question] = sent
+        check(old.name.encode() in question, f"the model does not know the name: {question}")
+        check(b"opener" in question and b"Site: a." in question, f"the model does not know the page: {question}")
+        check(b"ferret-secret" not in question and b"/opener" not in question, f"the model got the address: {question}")
+        app.press("downloads")
+        time.sleep(1)
+        app.screenshot("renamed_download")
+        # Left of the button that takes it off the list.
+        left, top, width, _ = app.bounds()
+        app.click(left + width - max(24, (width - 800) // 2) - 62, top + TITLE_BAR + 214)
+        # On the list, a tooltip would get in the way of the next tests.
+        app.rest_on(left + 100, top + 600)
+        wait_for("the file has no old name", lambda: old.exists() and not new.exists())
+        check(old.read_bytes() == b"data", "the file has changed")
+        time.sleep(2)
+        check(old.exists() and len(sent) == 1, "Alp asked for a name again")
+        app.press("downloads")
+    finally:
+        answers.clear()
+        old.unlink(missing_ok=True)
+        new.unlink(missing_ok=True)
+    app.start_anew()
+
+
 def test_asks_before_it_keeps_a_program():
     if not WINDOWS:
         # Windows is the only one that runs a file because of its name.

@@ -249,6 +249,74 @@ def test_finds_tabs_and_commands_with_the_command_bar():
     app.start_anew()
 
 
+def test_shows_a_card_about_a_tab():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "second", size=1, blur=1))
+    wait_title("second")
+    left, top, *_ = app.bounds()
+    # The corner of a card is here, right of the sidebar.
+    tab, card = app.in_sidebar(0), (left + 252, top + TITLE_BAR + 178)
+    away = (left + 700, top + 500)
+    look = lambda: app.pixels(*card, 24)[0]
+
+    def rest():
+        app.rest_on(*away)
+        time.sleep(1)
+        empty = look()
+        app.rest_on(*tab)
+        wait_for("there is no card", lambda: look() != empty, 5)
+        return lambda: look() == empty
+
+    time.sleep(1)
+    requests.clear()
+    is_gone = rest()
+    app.screenshot("card")
+    # The mouse can go to the card, which stays then.
+    app.rest_on(left + 300, tab[1])
+    time.sleep(1.5)
+    check(not is_gone(), "the card did not wait for the mouse")
+    app.rest_on(*away)
+    wait_for("the card is still there without the mouse", is_gone, 5)
+    is_gone = rest()
+    app.script("key code 53") if MAC else app.key("Escape")
+    wait_for("the card is still there after a key", is_gone, 5)
+    time.sleep(1.5)
+    check(is_gone(), "the card came back by itself")
+    check(not seen("a", "/width"), "the size of the page has changed")
+    check(not seen("a", "/blurred"), "the page has lost the keyboard")
+    is_gone = rest()
+    app.click(left + 300, tab[1])
+    wait_title("home")
+    wait_for("the card is still there after a click", is_gone, 5)
+    if not MAC:
+        # On macOS, Tab only goes to text fields.
+        app.rest_on(*away)
+        app.press("address")
+        time.sleep(1)
+        empty = look()
+        for _ in range(12):
+            app.key("shift+Tab")
+            time.sleep(1.5)
+            if look() != empty:
+                break
+        check(look() != empty, "the keyboard shows no card")
+        app.screenshot("card_of_keyboard")
+        app.key("Escape")
+        wait_for("Escape did not close the card", lambda: look() == empty, 5)
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("turn off previews", suggestion=True)
+    wait_for("the setting was not saved", lambda: not json.loads(saved("settings.json"))["tab_previews"])
+    app.rest_on(*away)
+    time.sleep(1)
+    empty = look()
+    app.rest_on(*tab)
+    time.sleep(1.5)
+    check(look() == empty, "there is a card although they are off")
+    app.start_anew()
+
+
 def test_copies_the_address():
     app.start_anew()
     app.go(url("a", "copied"))

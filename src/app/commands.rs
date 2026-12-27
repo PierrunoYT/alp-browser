@@ -36,6 +36,17 @@ impl App {
     /// Does what the user wants, and remembers how to undo it. Returns `false` once no tabs are left.
     pub fn run(&mut self, command: Command) -> wry::Result<bool> {
         self.settle_focus()?;
+        let is_about_card = matches!(
+            command,
+            Command::ShowCard(_)
+                | Command::MouseOnCard(_)
+                | Command::MouseOnTarget(_)
+                | Command::ResizeCard { .. }
+                | Command::BarReady
+        );
+        if !is_about_card {
+            self.hide_card()?;
+        }
         let moves = matches!(
             command,
             Command::MoveActiveTab { .. }
@@ -154,6 +165,19 @@ impl App {
                         bar.evaluate_script("window.showLanding()")?;
                     }
                 }
+                self.fill_card()?;
+            }
+            Command::ShowCard(rest) => self.show_card(rest)?,
+            Command::MouseOnCard(is_there) => self.follow_mouse(None, Some(is_there)),
+            Command::MouseOnTarget(is_there) => self.follow_mouse(Some(is_there), None),
+            // Every other command has done this already.
+            Command::HideCard => {}
+            Command::TakeCard(target) => return self.take_card(target),
+            Command::ResizeCard { number, height, text } => self.resize_card(number, height, &text)?,
+            Command::PreviewTabs(preview) => {
+                self.change_settings(|settings| settings.tab_previews = preview)?;
+                self.refresh_settings()?;
+                self.render()?;
             }
             Command::AskCommandBar(input) if self.command_bar.is_some() => self.fill_command_bar(&input)?,
             Command::ResizeCommandBar(height) if self.command_bar.is_some() => {
@@ -546,6 +570,10 @@ impl App {
             Command::AskAboutPage(question) => self.ask_about_page(question)?,
             Command::TidyTabs => self.tidy_tabs()?,
             Command::NameTab => self.name_tab()?,
+            Command::NameDownloads(name) => {
+                self.change_settings(|settings| settings.name_downloads = name)?;
+                self.show_model()?;
+            }
             Command::ShareSpace => self.share_space()?,
             Command::ShareFolder(id) => self.share_folder(id)?,
             Command::ShareSplit => self.share_split()?,
@@ -740,7 +768,8 @@ impl App {
                 }
                 Some(Panel::AdBlocking) => self.change_blocking(self.factory.blocker.remove_site(&url))?,
                 Some(Panel::Downloads) => {
-                    let path = std::path::Path::new(&url);
+                    // It may have got another name just now.
+                    let path = &*self.downloads.current(std::path::Path::new(&url));
                     self.downloads.remove(path);
                     #[cfg(windows)]
                     {
@@ -785,7 +814,9 @@ impl App {
             }
             Command::NoteFinished => return Ok(self.closing.is_none()),
             Command::DeleteNote(id) => self.delete_note(&id)?,
+            Command::UndoName(path) => self.undo_name(&path)?,
             Command::ShowDownload(path) => {
+                let path = self.downloads.current(&path);
                 if !path.exists() {
                     self.notify("This file is not there anymore")?;
                 } else if let Err(error) = platform::show_in_folder(&path) {

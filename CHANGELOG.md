@@ -20,6 +20,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 - Drag a tab over the page to show both next to each other. Alp shows where the tab will go.
 - Select several tabs with Ctrl+click or Shift+click to move, pin, close or split them together.
 - Turn a folder into a space of its own, and a space into a folder of another one.
+- A card for the tab that the mouse rests on, with its whole title, unread messages in Gmail, your next events, or the
+  checks and reviews of a pull request.
 - An archive for tabs that you have not looked at for a while.
 - Several windows, and moving tabs between them. The tabs of the main one come back at the next start, and those of the
   others go to the archive when you close them.
@@ -57,6 +59,7 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 - A player in the sidebar for tabs that play something. On Windows and macOS, a video goes on in a small window.
 - Questions to a language model of your choice about the page you are on. It can also sort and name your tabs. This is
   off until you set it up.
+- Better names for downloads from that language model, if you turn this on. The list of downloads can undo them.
 - Extensions from the Chrome Web Store and Edge Add-ons, on Windows.
 
 ### Moving in and sharing

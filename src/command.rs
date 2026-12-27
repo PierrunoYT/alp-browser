@@ -10,7 +10,9 @@ use crate::{
     TabId,
     bookmarks::Bookmark,
     boosts::Boost,
-    capture, media, notes,
+    capture,
+    cards::{Rest, Target},
+    media, notes,
     session::{FolderId, Space, SpaceId},
     settings::SearchEngine,
     split::Side,
@@ -221,6 +223,8 @@ pub enum Command {
     /// Lets the language model sort the open tabs into folders, or name the one on screen.
     TidyTabs,
     NameTab,
+    /// Whether it gives downloads better names.
+    NameDownloads(bool),
     /// Downloads the extension at this address in a store.
     #[cfg(windows)]
     AddExtension(String),
@@ -314,6 +318,23 @@ pub enum Command {
         keys: String,
     },
     ResetShortcut(String),
+    /// Shows a card about what the mouse or the keyboard rests on.
+    ShowCard(Rest),
+    /// Whether the mouse is on the card.
+    MouseOnCard(bool),
+    /// Whether it is on the tab or pull request of that.
+    MouseOnTarget(bool),
+    HideCard,
+    /// Goes to the tab or pull request of a card.
+    TakeCard(Target),
+    /// The card with this number needs that many logical pixels. The text is for screen readers.
+    ResizeCard {
+        number: u32,
+        height: f64,
+        text: String,
+    },
+    /// Whether to show cards about tabs.
+    PreviewTabs(bool),
     /// Whether links to other sites open as a preview in pinned tabs.
     PeekFromPinned(bool),
     /// Shows a tab alone again.
@@ -405,6 +426,8 @@ pub enum Command {
     /// Keeps a download that could harm the computer.
     #[cfg(windows)]
     KeepDownload(std::path::PathBuf),
+    /// Gives a download the name back that it had before the language model gave it another one.
+    UndoName(std::path::PathBuf),
     /// Shows a downloaded file in its folder.
     ShowDownload(std::path::PathBuf),
     /// Asks for a small picture of a capture.

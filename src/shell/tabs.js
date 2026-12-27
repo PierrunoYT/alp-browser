@@ -237,7 +237,9 @@
     }
     const pull = pulls.get(key);
     [pull.firstChild.textContent, pull.lastChild.textContent] = [title, note];
-    pull.title = note ? `${title}\n${note}` : title;
+    pull.dataset.url = url;
+    // The card has more.
+    pull.title = state.previews && url ? "" : note ? `${title}\n${note}` : title;
     return pull;
   }
 

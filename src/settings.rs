@@ -117,6 +117,8 @@ pub struct Settings {
     pub small_windows_after: Option<u32>,
     /// Whether a shortcut opens such a window from any program.
     pub small_window_anywhere: bool,
+    /// Whether tabs show a card when the mouse rests on them.
+    pub tab_previews: bool,
     /// Whether links to other sites open as a preview in pinned tabs of the sidebar.
     pub peek_from_pinned: bool,
     /// Whether to leave out the parts of an address that only track when the user copies it.
@@ -125,6 +127,8 @@ pub struct Settings {
     pub recent_tabs: bool,
     /// Whether a video goes on in a small window when the user leaves its tab, with the sidebar.
     pub float_videos: bool,
+    /// Whether the language model gives downloads better names.
+    pub name_downloads: bool,
     /// Whether all websites have a button for the developer tools, and not only those on this computer.
     pub developer_mode: bool,
 }
@@ -154,10 +158,12 @@ impl Default for Settings {
             small_windows: false,
             small_windows_after: Some(6),
             small_window_anywhere: false,
+            tab_previews: true,
             peek_from_pinned: true,
             copy_without_trackers: true,
             recent_tabs: true,
             float_videos: true,
+            name_downloads: false,
             developer_mode: false,
         }
     }

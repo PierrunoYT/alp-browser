@@ -243,6 +243,7 @@ impl App {
                 // It cannot tell anymore how dragging a tab ends.
                 self.steps.end_drag();
                 self.hide_landing()?;
+                self.hide_card()?;
                 self.factory.shell_load.set(true);
                 self.factory.shell.load_html(&SHELL_PAGE)?;
                 self.suggestions_height = 0.0;
@@ -252,6 +253,7 @@ impl App {
             UserEvent::FrontCrashed => {
                 self.close_command_bar()?;
                 self.hide_landing()?;
+                self.hide_card()?;
                 if let Some(bar) = self.factory.command_bar.get() {
                     self.factory.command_bar_load.set(true);
                     bar.load_html(COMMAND_BAR_PAGE)?;
@@ -263,9 +265,9 @@ impl App {
                 self.crashed = true;
                 return Ok(false);
             }
-            UserEvent::DownloadStarted(url, path) => {
+            UserEvent::DownloadStarted { url, path, tab } => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                self.downloads.start(url, path);
+                self.downloads.start(url, path, self.origin_of(tab));
                 self.refresh_downloads()?;
                 self.notify(&format!("Downloading {name}"))?;
             }
@@ -285,12 +287,17 @@ impl App {
                     }
                 }
                 self.refresh_downloads()?;
-                self.notify(&match ended {
+                let message = match ended {
                     Ended::Removed => return Ok(true),
                     _ if !success => "Download failed".to_owned(),
-                    Ended::Named(name) => format!("Downloaded {name}"),
+                    Ended::Named(path) => {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        self.name_download(path);
+                        format!("Downloaded {name}")
+                    }
                     Ended::Unknown => "Downloaded file".to_owned(),
-                })?;
+                };
+                self.notify(&message)?;
             }
             #[cfg(windows)]
             UserEvent::AskToKeep(request) => {
@@ -298,6 +305,7 @@ impl App {
                     // The user has removed it from the list, so the file goes.
                     return Ok(true);
                 }
+                self.downloads.ask_about(&request.path);
                 self.keep_requests.push(request);
                 if self.panel == Some(Panel::Downloads) {
                     self.refresh_downloads()?;
@@ -387,6 +395,9 @@ impl App {
                 self.placement.set_place(place);
             }
             self.placement_due = Some(now + PLACEMENT_REST);
+        }
+        if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(false)) {
+            self.hide_card()?;
         }
         match event {
             WindowEvent::CursorMoved { position, .. } => {

@@ -95,6 +95,8 @@ requests = []
 sent = []
 # How long the language model takes for the next answer, in seconds. Empty once it has answered.
 delays = []
+# What it says next in place of the usual answer.
+answers = []
 
 
 def png_file(width, height, rows):
@@ -206,6 +208,9 @@ class Server(BaseHTTPRequestHandler):
                         ' + "&at=" + (performance.timeOrigin + performance.now()));'
                         # The size may change at any time, also before the page is complete.
                         'addEventListener("resize", tell); addEventListener("load", tell); tell();</script>')
+        if "blur" in query:
+            # Tells when the page has lost the keyboard.
+            content += f'<script>addEventListener("blur", () => fetch("blurred?of={name}"));</script>'
         if "tone" in query:
             content += f"<button onclick='{TONE}'>play</button>"
         if "record" in query:
@@ -240,7 +245,8 @@ class Server(BaseHTTPRequestHandler):
                 time.sleep(delays[0])
                 delays.clear()
             if self.headers.get("Authorization") == f"Bearer {MODEL_KEY}":
-                answer = {"choices": [{"message": {"role": "assistant", "content": "\"Red ferret\"\nIt is short."}}]}
+                content = answers.pop(0) if answers else "\"Red ferret\"\nIt is short."
+                answer = {"choices": [{"message": {"role": "assistant", "content": content}}]}
             else:
                 answer = {"error": {"message": "wrong key"}}
             self.answer("application/json", json.dumps(answer))

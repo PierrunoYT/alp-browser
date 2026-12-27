@@ -27,6 +27,7 @@ pub static SHELL_PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
         .replace("{style.css}", include_str!("shell/style.css"))
         .replace("{settings.html}", include_str!("shell/settings.html"))
         .replace("{tabs.js}", include_str!("shell/tabs.js"))
+        .replace("{cards.js}", include_str!("shell/cards.js"))
         .replace("{spaces.js}", include_str!("shell/spaces.js"))
         .replace("{settings.js}", include_str!("shell/settings.js"))
         .replace("{lists.js}", include_str!("shell/lists.js"))
@@ -119,6 +120,7 @@ pub struct ShellSettings<'a> {
     pub small_windows: bool,
     pub small_windows_after: Option<u32>,
     pub anywhere: ShellAnywhere,
+    pub tab_previews: bool,
     pub peek_from_pinned: bool,
     pub copy_without_trackers: bool,
     pub recent_tabs: bool,
@@ -150,6 +152,8 @@ pub struct PanelItem<'a> {
     /// The last visit, in seconds since 1970.
     pub time: Option<u64>,
     pub note: Option<&'static str>,
+    /// The name of a download before the language model gave it another one.
+    pub first_name: Option<&'a str>,
     /// Whether the user has yet to decide about this download.
     pub waiting: bool,
 }
@@ -167,6 +171,8 @@ pub struct ShellState<'a> {
     pub folders: Vec<&'a Folder>,
     /// What those contain that fill themselves.
     pub live: HashMap<FolderId, &'a live::Found>,
+    /// Whether tabs show a card when the mouse rests on them.
+    pub previews: bool,
     pub loading: bool,
     /// Whether the user only has a look at the page.
     pub peek: bool,
@@ -240,7 +246,7 @@ pub struct ShellTab<'a> {
     pub selected: bool,
     /// How many messages a favorite tells in its title.
     pub unread: Option<&'a str>,
-    /// Whether this is a favorite with a calendar, which shows the coming events under the mouse.
+    /// Whether this is a calendar, whose card shows the coming events.
     pub calendar: bool,
 }
 

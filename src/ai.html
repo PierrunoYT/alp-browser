@@ -35,6 +35,10 @@
   </form>
   <button id="remove-model" class="text" hidden>Remove</button>
   <p id="model-state" role="status"></p>
+  <div id="name-downloads" hidden>
+    <label><input type="checkbox">Give downloads better names</label>
+    <p>After each download, the model gets the name of the file, and the title and the site of the page that it comes from, but nothing of what is in the file. Programs keep their names, and so do all downloads in private windows. The list of downloads can give a file its old name back.</p>
+  </div>
 </section>
 <script>
 {
@@ -76,7 +80,10 @@
     send("setModel", { address: $("model-address").value, name: $("model-name").value, key: $("model-key").value });
   };
   $("remove-model").onclick = () => send("setModel", { address: "", name: "", key: "" });
-  window.showModel = ([host, name]) => {
+  $("name-downloads").querySelector("input").onchange = event => send("nameDownloads", event.target.checked);
+  window.showModel = ([host, name, namesDownloads]) => {
+    $("name-downloads").hidden = !host;
+    $("name-downloads").querySelector("input").checked = namesDownloads;
     $("set-model").hidden = !!host;
     $("remove-model").hidden = !host;
     $("model-state").textContent = host ? `Alp asks ${name} at ${host}.` : "";

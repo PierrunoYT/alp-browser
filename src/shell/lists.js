@@ -47,12 +47,13 @@
     nextPreview();
   };
 
-  function createItem({ title, url, time, note, waiting, tab = null }) {
+  function createItem({ title, url, time, note, first_name = null, waiting, tab = null }) {
     const item = document.createElement("li");
     const open = document.createElement("button");
     open.className = "open";
     open.title = url;
-    const lines = [title || url, [note, time && dates.format(time * 1000), url].filter(Boolean).join(" · ")];
+    const was = first_name && `Was ${first_name}`;
+    const lines = [title || url, [note, was, time && dates.format(time * 1000), url].filter(Boolean).join(" · ")];
     for (const text of new Set(lines)) {
       const line = document.createElement("span");
       line.textContent = text;
@@ -133,6 +134,14 @@
       keep.textContent = "Keep";
       keep.onclick = () => send("keepDownload", url);
       item.append(keep);
+    }
+    if (first_name) {
+      const undo = document.createElement("button");
+      undo.className = "text";
+      undo.textContent = "Undo";
+      undo.title = undo.ariaLabel = `Undo the new name: call it ${first_name} again`;
+      undo.onclick = () => send("undoName", url);
+      item.append(undo);
     }
     item.append(remove);
     return item;

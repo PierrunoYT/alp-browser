@@ -26,6 +26,38 @@ def test_shows_the_next_event():
     app.start_anew()
 
 
+def test_shows_the_next_events_of_a_tab():
+    app.start_anew()
+    app.stop()
+    requests.clear()
+    (app.profile / "calendar.txt").write_text(f"{LOCAL}/calendar.ics")
+    # Its page does not load before the user goes there.
+    calendar = "https://calendar.google.com/calendar/u/0/r"
+    tabs = [{"url": calendar, "title": "Calendar", "pinned": True, "home": calendar, "used": int(time.time()) - 7200},
+            {"url": url("a", "home", blur=1), "title": "home"}]
+    (app.profile / "session.json").write_text(json.dumps({"tabs": tabs, "active": 1}))
+    app.start()
+    wait_title("home")
+    app.focus()
+    left, top, *_ = app.bounds()
+    app.rest_on(left + 700, top + 500)
+    time.sleep(3)
+    check(not seen("127", "/calendar.ics"), "Alp asked for the calendar before the mouse was on the tab")
+    # The lower edge of the card is on the page.
+    look = lambda: app.pixels(left + 10, top + TITLE_BAR + TOOLBAR + 2, 40)[0]
+    empty = look()
+    requests[:] = [request for request in requests if "/blurred" not in request[2]]
+    app.rest_on(left + 6 + 22, top + TITLE_BAR + 22)
+    wait_for("Alp did not ask for the calendar", lambda: seen("127", "/calendar.ics"))
+    wait_for("there is no card", lambda: look() != empty)
+    time.sleep(1)
+    app.screenshot("card_with_events")
+    check(not seen("a", "/blurred"), "the page has lost the keyboard")
+    app.rest_on(left + 700, top + 500)
+    wait_for("the card is still there", lambda: look() == empty)
+    app.start_anew()
+
+
 def notes():
     """The notes by their title."""
     files = (app.profile / "notes").glob("*.json")

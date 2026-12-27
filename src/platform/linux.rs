@@ -36,6 +36,7 @@ use tao::{
     window::{Icon, Window, WindowBuilder},
 };
 use webkit2gtk::{
+    AuthenticationRequestExt,
     BackForwardListExt, Download, DownloadExt, FindControllerExt, FindOptions, GeolocationPermissionRequest, LoadEvent,
     MediaCaptureState, NavigationPolicyDecision, NetworkError, PluginError, PolicyError,
     NavigationPolicyDecisionExt, NavigationType, NotificationPermissionRequest, PermissionRequest,
@@ -62,7 +63,7 @@ pub use system_shortcut::{SystemShortcut, has_system_shortcuts};
 use crate::{
     FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},
-    engine,
+    cards, engine,
     profile::free_name,
     recording::{Recording, Use},
     session::SpaceId,
@@ -81,6 +82,9 @@ pub type Opener = NewWindowOpener;
 
 /// The key of the `Content` that a webview uses.
 const CONTENT: &str = "alp-content";
+
+/// The key of the ID of the tab that a webview belongs to.
+const TAB: &str = "alp-tab";
 
 /// Where scripts run that the page must not change.
 const WORLD: &str = "alp";
@@ -231,6 +235,17 @@ pub fn prepare_context(
     Ok(())
 }
 
+/// The tab with the page that a download from this address comes from. The download is about to get its file.
+pub fn tab_of_download(url: &str) -> Option<TabId> {
+    let is_it = |download: &&Download| {
+        download.destination().is_none()
+            && download.request().and_then(|request| request.uri()).is_some_and(|address| address == url)
+    };
+    let webview = DOWNLOADS.with_borrow(|downloads| downloads.iter().rev().find(is_it)?.web_view())?;
+    // Nothing else uses this key.
+    unsafe { webview.data::<TabId>(TAB).map(|id| *id.as_ref()) }
+}
+
 /// Ends the download to this file, if there is one. WebKitGTK deletes what is there already, and tells of the end.
 pub fn cancel_download(file: &Path, _proxy: &EventLoopProxy<UserEvent>) {
     let is_for_it = |download: &&Download| download.destination().is_some_and(|path| Path::new(&*path) == file);
@@ -278,6 +293,9 @@ impl Host {
         // The window sees keys before the webview that has the keyboard.
         let proxy = proxy.clone();
         window.gtk_window().connect_key_press_event(move |_, event| {
+            if cards::is_open() {
+                let _ = proxy.send_event(UserEvent::Command(crate::Command::HideCard));
+            }
             let state = event.state();
             let modifiers = Modifiers {
                 ctrl: state.contains(gdk::ModifierType::CONTROL_MASK),
@@ -611,6 +629,7 @@ pub fn attach_tab(
     blocker: &Rc<Blocker>,
 ) -> wry::Result<Hooks> {
     let webview = tab.webview();
+    unsafe { webview.set_data(TAB, id) };
     let sender = |event: fn(TabId) -> UserEvent| {
         let proxy = proxy.clone();
         move || {
@@ -716,6 +735,13 @@ pub fn attach_tab(
         let failed = sender(|id| UserEvent::Found(id, Some(0), None));
         finder.connect_failed_to_find_text(move |_| failed());
     }
+    webview.connect_authenticate(|_, request| {
+        let is_unwanted = !request.is_for_proxy() && request.host().is_some_and(|host| host == cards::MAIL_HOST);
+        if is_unwanted {
+            request.cancel();
+        }
+        is_unwanted
+    });
     let focused = sender(UserEvent::PageFocused);
     webview.connect_focus_in_event(move |_, _| {
         focused();

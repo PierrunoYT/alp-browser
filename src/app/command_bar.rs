@@ -215,6 +215,9 @@ impl App {
         add(to_main, "Move tab to the main window", Command::MoveToMain(None));
         add(tab.lasting_url().is_some(), "Bookmark this page, or remove its bookmark", Command::ToggleBookmark);
         add(true, "Show or hide bookmarks bar", Command::ToggleBookmarksBar);
+        let previews = self.settings.get().tab_previews;
+        let name = if previews { "Turn off previews of tabs" } else { "Turn on previews of tabs" };
+        add(true, name, Command::PreviewTabs(!previews));
         add(true, "Bookmarks", Command::TogglePanel(Panel::Bookmarks));
         add(true, "History", Command::TogglePanel(Panel::History));
         add(true, "Downloads", Command::TogglePanel(Panel::Downloads));
@@ -229,6 +232,12 @@ impl App {
         add(is_site, "Ask about this page", Command::TogglePanel(Panel::Ask));
         add(has_ai && self.has_spaces(), "Sort open tabs into folders", Command::TidyTabs);
         add(has_ai && is_site, "Find a short name for this tab", Command::NameTab);
+        let names = self.settings.get().name_downloads;
+        let name = if names { "Stop giving downloads better names" } else { "Give downloads better names" };
+        add(has_ai, name, Command::NameDownloads(!names));
+        if let Some(download) = self.downloads.last_renamed() {
+            add(true, "Give the last download its old name back", Command::UndoName(download.path.clone()));
+        }
         let can_translate = tab.lasting_url().is_some_and(|url| address::translation(&url).is_some());
         add(can_translate, "Translate this page with Google", Command::Translate);
         add(is_site, "Hide an element of this page", Command::PickElement);

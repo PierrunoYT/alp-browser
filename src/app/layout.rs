@@ -184,8 +184,10 @@ impl App {
             let height = height.min(all.height - y - 16.0).max(COMMAND_BAR.1);
             let x = page_area.x + ((page_area.width - width) / 2.0).round();
             pages.push((bar, Area { x, y, width, height }));
-        } else if let (Some(area), Some(bar)) = (self.landing, self.factory.command_bar.get()) {
-            pages.push((bar, area));
+        } else if let (Some(area), Some(front)) = (self.landing, self.factory.command_bar.get()) {
+            pages.push((front, area));
+        } else if let (Some(area), Some(front)) = (self.card_area(all, page_area), self.factory.command_bar.get()) {
+            pages.push((front, area));
         }
         platform::layout(window, shell, shell_area, &pages)
     }
@@ -252,11 +254,12 @@ impl App {
                     beside: beside.is_some_and(|split| split.tabs.contains(&tab.id)),
                     selected: selected.contains(&tab.id),
                     unread: if tab.favorite { unread(&tab.title) } else { None },
-                    calendar: tab.favorite && calendar::is_calendar(tab.address()),
+                    calendar: calendar::is_calendar(tab.address()),
                 })
                 .collect(),
             // The one behind stays marked while the user has a look at another page.
             active: tab.peek_of.unwrap_or(tab.id),
+            previews: self.settings.get().tab_previews,
             loading: tab.loading,
             peek: tab.peek_of.is_some(),
             small: self.small,

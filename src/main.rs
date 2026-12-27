@@ -18,6 +18,7 @@ mod boosts;
 mod calculator;
 mod calendar;
 mod capture;
+mod cards;
 mod command;
 mod devices;
 mod directives;
@@ -35,6 +36,7 @@ mod library;
 mod links;
 mod live;
 mod media;
+mod naming;
 mod notes;
 mod placement;
 mod platform;
@@ -57,6 +59,7 @@ mod sqlite;
 mod sync;
 mod start;
 mod tab;
+mod text;
 mod tint;
 mod trackers;
 mod undo;
@@ -219,8 +222,8 @@ enum UserEvent {
     EngineCrashed,
     /// The download from this address has ended.
     Downloaded { url: String, path: Option<std::path::PathBuf>, success: bool },
-    /// A download goes to this file.
-    DownloadStarted(String, std::path::PathBuf),
+    /// A download goes to this file. The tab has the page that it comes from.
+    DownloadStarted { url: String, path: std::path::PathBuf, tab: Option<TabId> },
     /// A download could harm the computer, so the user has to decide.
     #[cfg(windows)]
     AskToKeep(platform::KeepRequest),
@@ -307,6 +310,7 @@ struct App {
     /// Tabs whose sound the user has controlled from the sidebar.
     controlled: Vec<media::Controlled>,
     live: live::Live,
+    cards: cards::Cards,
     calendar: calendar::Calendar,
     ai: ai::Ai,
     devices: devices::Devices,
@@ -371,6 +375,7 @@ struct App {
     next_settings_check: Instant,
     latest: LatestVersion,
     downloads: downloads::Downloads,
+    naming: naming::Naming,
     /// The pages of closed tabs with running downloads.
     #[cfg(windows)]
     closed_pages: Vec<Page>,
@@ -500,7 +505,7 @@ impl App {
         // WebKitGTK reports the downloads of all webviews of a context together.
         #[cfg(target_os = "linux")]
         platform::prepare_context(
-            with_downloads(WebViewBuilder::new_with_web_context(&mut context), &proxy),
+            with_downloads(WebViewBuilder::new_with_web_context(&mut context), &proxy, platform::tab_of_download),
             !private,
             private_data.as_ref().map(|data| data.icons(None)).as_deref(),
         )?;
@@ -543,6 +548,7 @@ impl App {
             selection: Selection::default(),
             controlled: Vec::new(),
             live: live::Live::default(),
+            cards: cards::Cards::default(),
             calendar: calendar::Calendar::open(&folder),
             ai: ai::Ai::open(&folder),
             devices: devices::Devices::open(&folder),
@@ -585,6 +591,7 @@ impl App {
             next_settings_check: Instant::now() + SETTINGS_CHECK,
             latest: LatestVersion::open(&folder),
             downloads: Default::default(),
+            naming: Default::default(),
             #[cfg(windows)]
             closed_pages: Vec::new(),
             _handover: None,

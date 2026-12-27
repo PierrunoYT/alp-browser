@@ -127,6 +127,10 @@ impl App {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
         }
+        match self.update_naming() {
+            Ok(check) => next = check.map_or(next, |check| check.min(next)),
+            Err(error) => eprintln!("alp: {error}"),
+        }
         match self.update_devices() {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
@@ -140,6 +144,14 @@ impl App {
             Err(error) => eprintln!("alp: {error}"),
         }
         match self.let_tabs_sleep() {
+            Ok(check) => next = check.map_or(next, |check| check.min(next)),
+            Err(error) => eprintln!("alp: {error}"),
+        }
+        match self.update_cards() {
+            Ok(check) => next = check.map_or(next, |check| check.min(next)),
+            Err(error) => eprintln!("alp: {error}"),
+        }
+        match self.update_details() {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
         }
