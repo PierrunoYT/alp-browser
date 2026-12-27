@@ -241,6 +241,19 @@ def test_gives_a_tab_a_name():
     wait_title("home")
     # Alp writes the file again while it starts.
     wait_for("the name is gone", lambda: session()["tabs"][0].get("name") == "Start")
+    if not MAC:
+        # On macOS, the sidebar stays in fullscreen.
+        app.stop()
+        (app.profile / "shortcuts.json").write_text(json.dumps({"renameTab": "Ctrl+E"}))
+        app.start()
+        wait_title("home")
+        time.sleep(1)
+        app.key("F11")
+        time.sleep(1)
+        app.press("own")
+        time.sleep(1)
+        app.enter("Full")
+        wait_for("there was no form in fullscreen", lambda: session()["tabs"][0].get("name") == "Full")
     app.start_anew()
 
 

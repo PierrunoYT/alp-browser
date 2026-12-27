@@ -71,8 +71,9 @@ impl App {
         self.factory.shell.evaluate_script("window.focusAddress?.()")
     }
 
-    /// Gives the toolbar the keyboard. If it is in the sidebar, that has to be there.
+    /// Gives the toolbar the keyboard, and shows it for that.
     pub fn focus_shell(&mut self) -> wry::Result<()> {
+        self.show_shell()?;
         self.reveal_sidebar()?;
         self.shell_focused.set(true);
         self.focus_webview(&self.factory.shell)

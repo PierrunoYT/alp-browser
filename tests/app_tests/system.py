@@ -64,7 +64,7 @@ if WINDOWS:
     # The names are those of `xdotool`. Letters and digits have the code of their character.
     KEYS = {"Tab": 0x09, "Return": 0x0D, "shift": 0x10, "ctrl": 0x11, "alt": 0x12, "Escape": 0x1B, "space": 0x20,
             "Prior": 0x21, "Next": 0x22, "Left": 0x25, "Up": 0x26, "Right": 0x27, "Down": 0x28, "super": 0x5B,
-            "F5": 0x74, "equal": 0xBB, "comma": 0xBC}
+            "F5": 0x74, "F11": 0x7A, "equal": 0xBB, "comma": 0xBC}
     EXTENDED, RELEASED, CHARACTER = 1, 2, 4
     MOUSE = {("left", True): 0x2, ("left", False): 0x4, ("right", True): 0x8, ("right", False): 0x10,
              ("middle", True): 0x20, ("middle", False): 0x40}

@@ -642,10 +642,7 @@ impl App {
             Command::ZoomIn => self.zoom(zoom::larger)?,
             Command::ZoomOut => self.zoom(zoom::smaller)?,
             Command::ZoomReset => self.zoom(|_| 1.0)?,
-            Command::FocusAddress => {
-                self.show_shell()?;
-                self.focus_address()?;
-            }
+            Command::FocusAddress => self.focus_address()?,
             Command::ToggleFullscreen => {
                 self.fullscreen = !self.is_fullscreen();
                 self.page_fullscreen = false;
@@ -891,7 +888,6 @@ impl App {
             Command::ShowFind => {
                 self.close_command_bar()?;
                 self.hide_panel()?;
-                self.show_shell()?;
                 self.focus_shell()?;
                 self.call_shell("showFind", &())?;
             }
