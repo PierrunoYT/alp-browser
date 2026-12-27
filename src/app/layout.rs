@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "macos"))]
 use tao::window::Fullscreen;
 use wry::WebView;
 
@@ -182,12 +183,15 @@ impl App {
     }
 
     pub fn apply_fullscreen(&self) -> wry::Result<()> {
-        let TabFactory { window, shell, .. } = &*self.factory;
-        let fullscreen = self.is_fullscreen();
-        if window.fullscreen().is_some() != fullscreen {
-            window.set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+        // On macOS, only the menu bar and the green button of the window change this, without telling Alp.
+        #[cfg(not(target_os = "macos"))]
+        {
+            let (window, fullscreen) = (&self.factory.window, self.is_fullscreen());
+            if window.fullscreen().is_some() != fullscreen {
+                window.set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+            }
         }
-        shell.set_visible(self.shell_visible() || self.fullscreen_note.is_some())?;
+        self.factory.shell.set_visible(self.shell_visible() || self.fullscreen_note.is_some())?;
         self.layout()
     }
 
