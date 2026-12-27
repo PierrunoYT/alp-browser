@@ -79,6 +79,8 @@ MODEL_KEY = "ferret-key"
 requests = []
 # What forms have sent, and questions to the language model.
 sent = []
+# How long the language model takes for the next answer, in seconds. Empty once it has answered.
+delays = []
 
 
 def url(host, path, **query):
@@ -117,6 +119,9 @@ class Server(BaseHTTPRequestHandler):
             self.wfile.write(content[:half])
             time.sleep(float(query.get("slow", 0)))
             self.wfile.write(content[half:])
+            return
+        if "untitled" in query:
+            self.answer("text/html", "<p>no title</p>")
             return
         content = ""
         if "link" in query:
@@ -189,6 +194,9 @@ class Server(BaseHTTPRequestHandler):
     def do_POST(self):
         sent.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         if self.path == "/v1/chat/completions":
+            if delays:
+                time.sleep(delays[0])
+                delays.clear()
             if self.headers.get("Authorization") == f"Bearer {MODEL_KEY}":
                 answer = {"choices": [{"message": {"role": "assistant", "content": "\"Red ferret\"\nIt is short."}}]}
             else:

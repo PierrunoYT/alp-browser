@@ -292,8 +292,11 @@ impl App {
             // The user has yet to see who would get the page.
             return self.notify("Another window has changed the language model");
         }
-        if question.trim().is_empty() || !self.ai.is_ready() || self.ai.worker.is_some() {
+        if question.trim().is_empty() || !self.ai.is_ready() {
             return Ok(());
+        }
+        if self.ai.worker.is_some() {
+            return self.refuse_question("The language model is still busy");
         }
         let tab = &self.tabs[self.active];
         let (id, url) = (tab.id, tab.address().to_owned());
@@ -306,11 +309,19 @@ impl App {
         })
     }
 
+    /// Tells why a question gets no answer. It stays in its field.
+    fn refuse_question(&self, reason: &str) -> wry::Result<()> {
+        self.show_talk()?;
+        self.notify(reason)
+    }
+
     pub fn page_read(&mut self, id: TabId, url: String, text: String, question: String) -> wry::Result<()> {
         let Some(tab) = self.position(id).map(|index| &self.tabs[index]) else { return Ok(()) };
-        // The user has gone somewhere else, or has asked twice.
-        if tab.address() != url || self.ai.worker.is_some() {
-            return Ok(());
+        if tab.address() != url {
+            return self.refuse_question("The page has changed. Ask again.");
+        }
+        if self.ai.worker.is_some() {
+            return self.refuse_question("The language model is still busy");
         }
         let title = own_title(&tab.title, &url).to_owned();
         if self.ai.page.as_ref().is_none_or(|page| page.tab != id || page.url != url) {
@@ -349,7 +360,10 @@ impl App {
         if tabs.len() < 3 {
             return self.notify("There are too few open tabs to sort");
         }
-        let Some(host) = self.ai.host().filter(|_| self.ai.worker.is_none()) else { return Ok(()) };
+        let Some(host) = self.ai.host() else { return Ok(()) };
+        if self.ai.worker.is_some() {
+            return self.notify("The language model is still busy");
+        }
         let mut list = String::new();
         for (number, id) in tabs.iter().enumerate() {
             let Some(index) = self.position(*id) else { continue };
@@ -372,7 +386,10 @@ impl App {
     /// Lets the model find a short name for the tab on screen.
     pub fn name_tab(&mut self) -> wry::Result<()> {
         self.reload_model()?;
-        let Some(host) = self.ai.host().filter(|_| self.ai.worker.is_none()) else { return Ok(()) };
+        let Some(host) = self.ai.host() else { return Ok(()) };
+        if self.ai.worker.is_some() {
+            return self.notify("The language model is still busy");
+        }
         let messages = vec![
             message(
                 "system",

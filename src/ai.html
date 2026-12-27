@@ -43,8 +43,12 @@
   const ask = question => {
     if (!question.trim()) return;
     $("ask-state").textContent = "Reading the page…";
-    $("question").value = "";
+    // `showTalk` turns them on again.
+    allowAsking(false);
     send("askAboutPage", question);
+  };
+  const allowAsking = allowed => {
+    for (const button of $("ask-page").querySelectorAll("form button")) button.disabled = !allowed;
   };
   $("ask-page").querySelector("form").onsubmit = event => { event.preventDefault(); ask($("question").value); };
   $("summarize").onclick = () => ask("Summarize this page in a few sentences.");
@@ -61,7 +65,9 @@
       return line;
     }));
     $("ask-state").textContent = waiting ? "Waiting for the answer…" : problem ?? "";
-    for (const button of $("ask-page").querySelectorAll("form button")) button.disabled = waiting;
+    allowAsking(!waiting);
+    // Alp may have refused the question, such as while the model still has another one.
+    if (talk.at(-1)?.content === $("question").value) $("question").value = "";
     $("ask-state").scrollIntoView({ block: "nearest" });
     if (host) $("question").focus();
   };
