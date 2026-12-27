@@ -37,41 +37,43 @@ pub struct VisitedPage {
     /// The last visit, in seconds since 1970.
     pub time: u64,
     visits: u32,
-    /// The times of earlier visits, and how many there had been by then. Clearing the last hours goes back to
-    /// one of them.
+    /// Earlier visits. Clearing the last hours goes back to one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    earlier: Vec<(u64, u32)>,
+    past: Vec<PastVisit>,
 }
+
+/// The time of a visit, how many there had been by then, and the title of the page.
+type PastVisit = (u64, u32, String);
 
 impl VisitedPage {
     /// A visit at this time, after those that `before` stands for.
     fn after(before: Option<Self>, url: &str, title: &str, time: u64) -> Self {
         let visits = before.as_ref().map_or(0, |page| page.visits).saturating_add(1);
-        let earlier = before.map(|page| page.remember(time)).unwrap_or_default();
-        Self { url: url.to_owned(), title: title.to_owned(), time, visits, earlier }
+        let past = before.map(|page| page.remember(time)).unwrap_or_default();
+        Self { url: url.to_owned(), title: title.to_owned(), time, visits, past }
     }
 
     /// The visits to remember after another one at this time.
-    fn remember(self, now: u64) -> Vec<(u64, u32)> {
-        let mut earlier = self.earlier;
+    fn remember(self, now: u64) -> Vec<PastVisit> {
+        let mut past = self.past;
         // The clock may have been wrong.
-        earlier.retain(|(time, _)| *time <= now);
-        let is_apart = earlier.last().is_none_or(|(time, _)| self.time.saturating_sub(*time) >= VISIT_GAP);
+        past.retain(|(time, ..)| *time <= now);
+        let is_apart = past.last().is_none_or(|(time, ..)| self.time.saturating_sub(*time) >= VISIT_GAP);
         if is_apart && self.time <= now {
-            earlier.push((self.time, self.visits));
+            past.push((self.time, self.visits, self.title));
         }
         // Only the last one of those that no period reaches matters.
         let start = now.saturating_sub(LONGEST_PERIOD);
-        let old = earlier.iter().take_while(|(time, _)| *time < start).count();
-        earlier.drain(..old.saturating_sub(1));
-        earlier
+        let old = past.iter().take_while(|(time, ..)| *time < start).count();
+        past.drain(..old.saturating_sub(1));
+        past
     }
 
     /// Goes back to the last visit before this time. Returns `None` if none is known.
     fn before(mut self, time: u64) -> Option<Self> {
-        let last = self.earlier.iter().rposition(|(earlier, _)| *earlier < time)?;
-        (self.time, self.visits) = self.earlier[last];
-        self.earlier.truncate(last);
+        let last = self.past.iter().rposition(|(past, ..)| *past < time)?;
+        self.past.truncate(last + 1);
+        (self.time, self.visits, self.title) = self.past.pop()?;
         Some(self)
     }
 }
@@ -85,7 +87,7 @@ impl OldVisit {
     pub fn new(url: String, title: String, time: i64, visits: i64) -> Self {
         let time = u64::try_from(time).unwrap_or_default();
         let visits = u32::try_from(visits.max(1)).unwrap_or(u32::MAX);
-        Self(VisitedPage { url, title, time, visits, earlier: Vec::new() })
+        Self(VisitedPage { url, title, time, visits, past: Vec::new() })
     }
 }
 
@@ -166,20 +168,24 @@ impl History {
         });
         let Some(index) = index else { return Ok(()) };
         let _lock = lock(&self.path)?;
-        let page = self.pages.remove(index);
+        let (saved, _) = read(&self.path)?;
+        let mut page = self.pages.remove(index);
         // Another running Alp may have removed the page, which must not come back, or visited it since. The
         // count tells visits in the same second apart.
-        let (saved, _) = read(&self.path)?;
-        let is_last = |saved: &VisitedPage| {
-            (&saved.url, saved.time, saved.visits) == (&page.url, page.time, page.visits)
+        let last = saved.into_iter().find(|saved| saved.url == page.url);
+        let result = match last {
+            None => return Ok(()),
+            Some(last) if (last.time, last.visits) != (page.time, page.visits) => {
+                page = last;
+                Ok(())
+            }
+            Some(_) => {
+                page.title = title.to_owned();
+                append(&self.path, &page)
+            }
         };
-        if !saved.iter().any(is_last) {
-            return Ok(());
-        }
-        let page = VisitedPage { title: title.to_owned(), ..page };
-        let saved = append(&self.path, &page);
         self.pages.push(page);
-        saved
+        result
     }
 
     pub fn remove(&mut self, url: &str) -> io::Result<()> {
@@ -218,25 +224,25 @@ impl History {
         Ok(())
     }
 
-    /// Adds the pages of another browser that are not in the history yet. Returns how many these are.
+    /// Adds the pages of another browser that are not in the history yet. Returns how many of these it keeps.
     pub fn import(&mut self, visits: Vec<OldVisit>) -> io::Result<usize> {
         let _lock = lock(&self.path)?;
         // Another running Alp may have added pages.
         let (mut pages, _) = read(&self.path)?;
-        let mut known: HashSet<String> = pages.iter().map(|page| page.url.clone()).collect();
-        let before = pages.len();
+        let known: HashSet<String> = pages.iter().map(|page| page.url.clone()).collect();
+        let mut new = HashSet::new();
         let now = now();
         for OldVisit(mut page) in visits {
             page.url = without_password(&page.url).into_owned();
             page.time = page.time.min(now);
             let is_page = page.url.starts_with("http://") || page.url.starts_with("https://");
-            if is_page && known.insert(page.url.clone()) {
+            if is_page && !known.contains(&page.url) && new.insert(page.url.clone()) {
                 pages.push(page);
             }
         }
-        let added = pages.len() - before;
         pages.sort_by_key(|page| page.time);
         pages.drain(..pages.len().saturating_sub(MAX_PAGES));
+        let added = pages.iter().filter(|page| new.contains(&page.url)).count();
         write(&self.path, &pages)?;
         self.pages = pages;
         Ok(added)
@@ -375,6 +381,30 @@ mod tests {
     }
 
     #[test]
+    fn counts_only_imported_pages_that_stay() {
+        let folder = Folder::new("history-full");
+        let mut history = History::open(&folder.0);
+        let old = |number: usize| OldVisit::new(format!("https://a.test/{number}"), "A".into(), number as i64, 1);
+        assert_eq!(history.import((10..MAX_PAGES + 8).map(old).collect()).unwrap(), MAX_PAGES - 2);
+        // There is only room for the last two.
+        assert_eq!(history.import((0..10).map(old).collect()).unwrap(), 2);
+    }
+
+    #[test]
+    fn a_cleared_visit_takes_its_title_along() {
+        const HOUR: u64 = 60 * 60;
+        let folder = Folder::new("history-title");
+        let mut history = History::open(&folder.0);
+        let start = now();
+        let visit = |page, title, age| VisitedPage::after(page, "https://mail.test/", title, start - age);
+        let page = visit(Some(visit(None, "Inbox", 3 * HOUR)), "Secret news", 60);
+        write(&history.path, &[page]).unwrap();
+        history.clear_last(1).unwrap();
+        assert_eq!(found(&history, ""), ["Inbox"]);
+        assert!(!fs::read_to_string(&history.path).unwrap().contains("Secret"));
+    }
+
+    #[test]
     fn new_titles_do_not_bring_removed_pages_back() {
         let folder = Folder::new("history-removed");
         let mut history = History::open(&folder.0);
@@ -413,7 +443,7 @@ mod tests {
             title: name.into(),
             time: now() - age,
             visits: 1,
-            earlier: Vec::new(),
+            past: Vec::new(),
         };
         let mut history = History::open(&folder.0);
         write(&history.path, &[page("old", 25 * 3600), page("today", 2 * 3600)]).unwrap();
@@ -436,7 +466,7 @@ mod tests {
         let ages = [50 * HOUR, 30 * HOUR, 30 * HOUR - 60, 3 * HOUR, 60];
         let page = ages.into_iter().fold(None, visit).unwrap();
         assert_eq!(page.visits, 5);
-        assert_eq!(page.earlier, [(start - 30 * HOUR, 2), (start - 3 * HOUR, 4)]);
+        assert_eq!(page.past, [(start - 30 * HOUR, 2, "A".into()), (start - 3 * HOUR, 4, "A".into())]);
         let new = VisitedPage::after(None, "https://b.test/", "B", start - 2 * HOUR);
         write(&history.path, &[new, page]).unwrap();
 
@@ -472,6 +502,8 @@ mod tests {
         one.set_title("https://a.test/", "Late").unwrap();
         let saved = &History::open(&folder.0).pages[0];
         assert_eq!((&*saved.title, saved.visits), ("Two", 2));
+        // The page is still there.
+        assert_eq!(found(&one, ""), ["Two"]);
         one.visit("https://a.test/", "One").unwrap();
         assert_eq!(History::open(&folder.0).pages[0].visits, 3);
     }
