@@ -29,7 +29,7 @@ use webview2_com::{
 };
 use windows::{
     Win32::{System::Threading::CREATE_NO_WINDOW, UI::Shell::SHCreateMemStream},
-    core::{HSTRING, Interface, PCWSTR, PWSTR, w},
+    core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, w},
 };
 use wry::{WebView, WebViewExtWindows};
 
@@ -250,6 +250,11 @@ pub fn attach(
             &NavigationStartingEventHandler::create(Box::new(move |webview, args| {
                 *first.borrow_mut() = None;
                 let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
+                let mut is_cancelled = BOOL::default();
+                args.Cancel(&mut is_cancelled)?;
+                if is_cancelled.as_bool() {
+                    return Ok(());
+                }
                 let mut url = PWSTR::null();
                 args.Uri(&mut url)?;
                 let url = without_fragment(take_pwstr(url));
@@ -287,7 +292,7 @@ pub fn attach(
             &mut token,
         )?;
         let (ended, counter) = (next_page, tab.requests.counter.clone());
-        let opening = tab.opening.clone();
+        let (opening, scripts, scripting) = (tab.opening.clone(), tab.scripts.clone(), blocker.clone());
         webview.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
                 let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
@@ -301,6 +306,9 @@ pub fn attach(
                         is_over.set(true);
                         stop_pausing(&webview);
                     }
+                    // The page before stays, but its scripts may be gone.
+                    let page = source(&webview)?;
+                    add_scripts(&webview, &scripting, &scripts, &page, &page, || Ok(()))?;
                 }
                 Ok(())
             })),

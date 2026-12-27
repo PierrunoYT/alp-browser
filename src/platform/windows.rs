@@ -495,28 +495,10 @@ pub fn attach_tab(
     blocker: &Rc<Blocker>,
 ) -> wry::Result<Hooks> {
     let webview = tab.webview();
-    let (events, notices) = (proxy.clone(), proxy.clone());
-    let blocked = move || {
-        let _ = events.send_event(UserEvent::Blocked(id));
-    };
-    let hooks = requests::attach(&webview, blocker, blocked, move |message| {
-        let _ = notices.send_event(UserEvent::Notice(id, message));
-    })?;
-    let sender = |event: fn(TabId) -> UserEvent| {
-        let proxy = proxy.clone();
-        move || {
-            let _ = proxy.send_event(event(id));
-            Ok(())
-        }
-    };
     let mut token = 0;
+    let (events, pinned) = (proxy.clone(), blocker.clone());
+    // Before the ad blocker, which must not prepare for a page that does not come.
     unsafe {
-        let settings = webview.Settings()?;
-        settings.SetIsStatusBarEnabled(true)?;
-        let private = is_private(&webview).unwrap_or(false);
-        settings.cast::<ICoreWebView2Settings4>()?.SetIsPasswordAutosaveEnabled(!private)?;
-
-        let (events, pinned) = (proxy.clone(), blocker.clone());
         webview.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -531,6 +513,26 @@ pub fn attach_tab(
             })),
             &mut token,
         )?;
+    }
+    let (events, notices) = (proxy.clone(), proxy.clone());
+    let blocked = move || {
+        let _ = events.send_event(UserEvent::Blocked(id));
+    };
+    let hooks = requests::attach(&webview, blocker, blocked, move |message| {
+        let _ = notices.send_event(UserEvent::Notice(id, message));
+    })?;
+    let sender = |event: fn(TabId) -> UserEvent| {
+        let proxy = proxy.clone();
+        move || {
+            let _ = proxy.send_event(event(id));
+            Ok(())
+        }
+    };
+    unsafe {
+        let settings = webview.Settings()?;
+        settings.SetIsStatusBarEnabled(true)?;
+        let private = is_private(&webview).unwrap_or(false);
+        settings.cast::<ICoreWebView2Settings4>()?.SetIsPasswordAutosaveEnabled(!private)?;
 
         // A navigation that replaces another one starts before the other one completes.
         let latest = Rc::new(Cell::new(None));
