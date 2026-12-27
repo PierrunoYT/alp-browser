@@ -40,9 +40,9 @@
     saving = 0;
     if (note) send("saveNote", note);
   };
+  const endOf = ({ items }) => Math.max(0, ...items.map(({ y, height }) => y + height));
   const changed = () => {
-    const end = Math.max(0, ...note.items.map(({ y, height }) => y + height));
-    surface.style.setProperty("--end", `${end}px`);
+    surface.style.setProperty("--end", `${endOf(note)}px`);
     clearTimeout(saving);
     saving = setTimeout(save, 400);
   };
@@ -126,7 +126,8 @@
     return shown;
   }
 
-  async function addPicture(file) {
+  async function addPicture(file, target) {
+    if (!target) return;
     const bitmap = await createImageBitmap(file).catch(() => null);
     if (!bitmap) return window.notify("This is not a picture that Alp can show");
     // Large ones would make the note slow.
@@ -139,7 +140,12 @@
     // Photos are much smaller as JPEG, which has no transparent parts.
     const picture = png.length < 1_000_000 ? png : canvas.toDataURL("image/jpeg", .85);
     const width = Math.min(360, Math.max(60, canvas.width));
-    if (note) add(width, Math.max(48, canvas.height * width / canvas.width + 20), { kind: "picture", picture });
+    const height = Math.max(48, canvas.height * width / canvas.width + 20);
+    const content = { kind: "picture", picture };
+    if (note?.id === target.id) return add(width, height, content);
+    // The user has gone to another note, or closed this one.
+    target.items.push({ x: 24, y: endOf(target) + 24, width, height, ...content });
+    send("saveNote", target);
   }
 
   window.showNote = shown => {
@@ -150,8 +156,7 @@
     surface.scrollTo(0, 0);
     $("note").hidden = false;
     $("items").hidden = $("search").hidden = $("empty").hidden = $("add-note").hidden = true;
-    const end = Math.max(0, ...note.items.map(({ y, height }) => y + height));
-    surface.style.setProperty("--end", `${end}px`);
+    surface.style.setProperty("--end", `${endOf(note)}px`);
     if (!note.title) $("note-title").focus();
   };
   // Also called when another list or the page takes the place of the note.
@@ -180,7 +185,8 @@
   $("note-text").onclick = () => add(240, 140, { kind: "text", text: "" }).focus();
   $("note-picture").onclick = () => $("note-file").click();
   $("note-file").onchange = async event => {
-    for (const file of [...event.target.files]) await addPicture(file);
+    const target = note;
+    for (const file of [...event.target.files]) await addPicture(file, target);
     event.target.value = "";
   };
   $("note-page").onclick = () => {
@@ -194,7 +200,7 @@
     const files = [...event.clipboardData.files].filter(({ type }) => type.startsWith("image/"));
     if (!files.length) return;
     event.preventDefault();
-    files.forEach(addPicture);
+    files.forEach(file => addPicture(file, note));
   });
 }
 </script>
