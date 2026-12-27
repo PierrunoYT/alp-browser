@@ -72,8 +72,8 @@ use super::{
 };
 pub use super::shortcuts::usual_keys;
 pub use downloads::{
-    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, is_dangerous, keep_for_downloads,
-    show_in_folder,
+    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, file_id, is_dangerous,
+    keep_for_downloads, show_in_folder,
 };
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;

@@ -8,6 +8,7 @@ use std::{
     error::Error,
     fs::File,
     io,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
     sync::Mutex,
     thread,
@@ -22,7 +23,10 @@ use webview2_com::{
     take_pwstr,
 };
 use windows::{
-    Win32::Foundation::ERROR_SHARING_VIOLATION,
+    Win32::Foundation::{ERROR_SHARING_VIOLATION, HANDLE},
+    Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
+    },
     Win32::UI::Shell::{
         AssocIsDangerous, FOLDERID_Downloads, ILCreateFromPathW, ILFree, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
         SHOpenFolderAndSelectItems,
@@ -115,6 +119,16 @@ pub fn is_dangerous(file: &Path) -> bool {
         | "msixbundle" | "py" | "pyw" | "rdp" | "search-ms" | "sys" | "xll" => true,
         _ => unsafe { AssocIsDangerous(&HSTRING::from(format!(".{extension}"))) }.as_bool(),
     }
+}
+
+/// The disk of a file and its number there, which stay the same when it gets another name.
+pub fn file_id(file: &Path) -> io::Result<(u64, u64)> {
+    // This also works while others use the file, and does not follow links.
+    let file = File::options().access_mode(0).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0).open(file)?;
+    let mut data = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut data) }?;
+    let number = u64::from(data.nFileIndexHigh) << 32 | u64::from(data.nFileIndexLow);
+    Ok((data.dwVolumeSerialNumber.into(), number))
 }
 
 fn waiting() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {

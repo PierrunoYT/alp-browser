@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::naming::Origin;
+use crate::naming::{Origin, Stamp};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
@@ -37,8 +37,8 @@ pub struct Download {
     origin: Origin,
     /// Whether the user had to decide if Alp keeps it.
     decided: bool,
-    /// The path that it had before Alp gave it a better name.
-    first_path: Option<PathBuf>,
+    /// The path that it had before Alp gave it a better name, and its file right after that.
+    first: Option<(PathBuf, Stamp)>,
     /// Whether the user has removed it from the list while it was running. Its end must not count as that of
     /// another one.
     removed: bool,
@@ -51,7 +51,12 @@ impl Download {
 
     /// The name that it had before Alp gave it a better one.
     pub fn first_name(&self) -> Option<String> {
-        Some(self.first_path.as_ref()?.file_name()?.to_string_lossy().into_owned())
+        Some(self.first.as_ref()?.0.file_name()?.to_string_lossy().into_owned())
+    }
+
+    /// Whether its file is still the one that Alp has given a better name, and nobody has changed it.
+    pub fn is_same_file(&self) -> bool {
+        self.first.as_ref().is_some_and(|(_, stamp)| Stamp::of(&self.path).is_ok_and(|now| now == *stamp))
     }
 }
 
@@ -74,7 +79,7 @@ impl Downloads {
         // The new one replaces the file, as after the user has deleted the first one.
         self.remove(&path);
         let state = State::Running;
-        self.list.push(Download { url, path, state, origin, decided: false, first_path: None, removed: false });
+        self.list.push(Download { url, path, state, origin, decided: false, first: None, removed: false });
     }
 
     /// Notes that the user has to decide whether to keep the file.
@@ -92,29 +97,30 @@ impl Downloads {
             download.path == path
                 && download.state == State::Done
                 && !download.decided
-                && download.first_path.is_none()
+                && download.first.is_none()
         };
         self.list().find(is_free).map(|download| &download.origin)
     }
 
-    /// Notes that a file has another name. `is_better` tells that Alp has chosen it, rather than going back.
-    pub fn rename(&mut self, path: &Path, new: PathBuf, is_better: bool) {
+    /// Notes that a file has another name. With `stamp`, Alp has chosen it, rather than going back.
+    pub fn rename(&mut self, path: &Path, new: PathBuf, stamp: Option<Stamp>) {
         if let Some(download) = self.list.iter_mut().find(|download| download.path == path && !download.removed) {
             let old = std::mem::replace(&mut download.path, new);
-            download.first_path = is_better.then_some(old);
+            download.first = stamp.map(|stamp| (old, stamp));
         }
     }
 
     /// Where the file is that the list has shown with this path, which may have another name since.
     pub fn current(&self, path: &Path) -> PathBuf {
         let is_here = self.list().any(|download| download.path == path);
-        let renamed = self.list().find(|download| !is_here && download.first_path.as_deref() == Some(path));
+        let was_here = |download: &&Download| download.first.as_ref().is_some_and(|(first, _)| first == path);
+        let renamed = self.list().find(|download| !is_here && was_here(download));
         renamed.map_or(path, |download| &download.path).to_owned()
     }
 
     /// The last download with a better name.
     pub fn last_renamed(&self) -> Option<&Download> {
-        self.list().find(|download| download.first_path.is_some())
+        self.list().find(|download| download.first.is_some())
     }
 
     /// Records the end of a download. WebKit often only names it by its address.
@@ -251,14 +257,16 @@ mod tests {
         assert!(downloads.origin_to_name(old).is_none(), "it is not complete");
         downloads.finish("a", None, true);
         assert!(downloads.origin_to_name(old).is_some());
-        downloads.rename(old, new.into(), true);
+        let stamp = Stamp::of(&std::env::current_exe().unwrap()).unwrap();
+        downloads.rename(old, new.into(), Some(stamp));
         assert!(downloads.origin_to_name(new).is_none(), "it has a new name already");
         assert_eq!((downloads.current(old), downloads.current(new)), (new.into(), new.into()));
         assert_eq!(downloads.last_renamed().and_then(Download::first_name).as_deref(), Some("1.pdf"));
         // Another file has the old name now.
         start(&mut downloads, "b", "/d/1.pdf");
         assert_eq!(downloads.current(old), old);
-        downloads.rename(new, other.into(), false);
+        assert!(!downloads.last_renamed().unwrap().is_same_file(), "it is gone");
+        downloads.rename(new, other.into(), None);
         assert!(downloads.last_renamed().is_none());
         assert_eq!(downloads.current(new), new);
     }

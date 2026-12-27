@@ -14,6 +14,9 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+
 #[cfg(windows)]
 use crate::platform;
 use crate::{
@@ -50,21 +53,33 @@ pub struct Origin {
     site: String,
 }
 
-/// Tells whether somebody has changed a file.
+/// Tells whether somebody has changed or replaced a file.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Stamp {
+pub struct Stamp {
+    /// Its disk, and its number there, which it keeps when it gets another name.
+    id: (u64, u64),
     size: u64,
     changed: SystemTime,
 }
 
 impl Stamp {
-    fn of(file: &Path) -> io::Result<Self> {
+    pub fn of(file: &Path) -> io::Result<Self> {
         // A link would lead to another file.
         let data = fs::symlink_metadata(file)?;
         if !data.is_file() {
             return Err(io::Error::other("this is no file"));
         }
-        Ok(Self { size: data.len(), changed: data.modified()? })
+        #[cfg(windows)]
+        let id = platform::file_id(file)?;
+        #[cfg(unix)]
+        let id = (data.dev(), data.ino());
+        Ok(Self { id, size: data.len(), changed: data.modified()? })
+    }
+
+    /// Whether this is still the file that a download has left. Marking it as one from the internet may change its time.
+    fn is_left_by(self, end: Self) -> bool {
+        let changed = if cfg!(windows) { self.changed } else { end.changed };
+        self == Self { changed, ..end }
     }
 }
 
@@ -76,8 +91,8 @@ struct Question {
 
 #[derive(Default)]
 pub struct Naming {
-    /// The finished downloads, and when to ask about each.
-    waiting: Vec<(Instant, PathBuf)>,
+    /// The finished downloads as they were at their end, and when to ask about each.
+    waiting: Vec<(Instant, PathBuf, Stamp)>,
     question: Option<Question>,
 }
 
@@ -175,7 +190,10 @@ impl App {
     /// Asks for a better name of a finished download soon, if the user wants that.
     pub fn name_download(&mut self, file: PathBuf) {
         if self.names_downloads() && can_name(&file) {
-            self.naming.waiting.push((Instant::now() + REST, file));
+            match Stamp::of(&file) {
+                Ok(stamp) => self.naming.waiting.push((Instant::now() + REST, file, stamp)),
+                Err(error) => eprintln!("alp: cannot find a finished download: {error}"),
+            }
         }
     }
 
@@ -191,22 +209,23 @@ impl App {
             }
         }
         let now = Instant::now();
-        while self.naming.question.is_none() && self.naming.waiting.first().is_some_and(|(due, _)| *due <= now) {
-            let (_, file) = self.naming.waiting.remove(0);
-            self.ask_for_name(file)?;
+        while self.naming.question.is_none() && self.naming.waiting.first().is_some_and(|(due, ..)| *due <= now) {
+            let (_, file, stamp) = self.naming.waiting.remove(0);
+            self.ask_for_name(file, stamp)?;
         }
         let answer = self.naming.question.is_some().then(|| now + WORKER_CHECK);
-        Ok(answer.or_else(|| self.naming.waiting.first().map(|(due, _)| *due)))
+        Ok(answer.or_else(|| self.naming.waiting.first().map(|(due, ..)| *due)))
     }
 
-    fn ask_for_name(&mut self, file: PathBuf) -> wry::Result<()> {
+    fn ask_for_name(&mut self, file: PathBuf, end: Stamp) -> wry::Result<()> {
         // Another window may have changed this.
         self.reload_settings()?;
         if !self.names_downloads() {
             return Ok(());
         }
         let Some(Origin { title, site }) = self.downloads.origin_to_name(&file) else { return Ok(()) };
-        let Ok(stamp) = Stamp::of(&file) else { return Ok(()) };
+        // Another file may have its place by now.
+        let Some(stamp) = Stamp::of(&file).ok().filter(|now| now.is_left_by(end)) else { return Ok(()) };
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let question = format!("File: {}\nTitle of the page: {title}\nSite: {site}", one_line(&name, MAX_TEXT));
         let instructions = "Give a downloaded file a clear name of at most eight words, in the language of its present \
@@ -220,6 +239,7 @@ impl App {
     }
 
     fn use_name(&mut self, file: &Path, stamp: Stamp, answer: &str) -> wry::Result<()> {
+        self.reload_settings()?;
         // Meanwhile, the user may have opened and changed the file, removed it from the list, or turned this off.
         let is_same = Stamp::of(file).is_ok_and(|now| now == stamp);
         if !is_same || !self.names_downloads() || self.downloads.origin_to_name(file).is_none() {
@@ -230,7 +250,8 @@ impl App {
         match rename(file, &name) {
             Ok(new) => {
                 let name = new.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                self.downloads.rename(file, new, true);
+                let stamp = Stamp::of(&new).ok();
+                self.downloads.rename(file, new, stamp);
                 self.refresh_downloads()?;
                 self.notify(&format!("The download is called {name} now"))
             }
@@ -246,13 +267,13 @@ impl App {
         let file = self.downloads.current(file);
         let download = self.downloads.list().find(|download| download.path == file);
         let Some(old) = download.and_then(Download::first_name) else { return Ok(()) };
-        if !file.exists() {
-            return self.notify("This file is not there anymore");
+        if !download.is_some_and(Download::is_same_file) {
+            return self.notify("This file has changed or is not there anymore");
         }
         match rename(&file, &old) {
             Ok(new) => {
                 let name = new.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                self.downloads.rename(&file, new, false);
+                self.downloads.rename(&file, new, None);
                 self.refresh_downloads()?;
                 self.notify(&format!("The download is called {name} again"))
             }
@@ -317,6 +338,25 @@ mod tests {
         // Without the file, nothing is left of the new name.
         assert!(rename(&file("gone.pdf"), "c.pdf").is_err() && !file("c.pdf").exists());
         assert!(Stamp::of(&folder).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn tells_a_file_from_its_replacement() {
+        let folder = std::env::temp_dir().join(format!("alp-stamp-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (file, other) = (folder.join("a.pdf"), folder.join("b.pdf"));
+        fs::write(&file, "mine").unwrap();
+        let stamp = Stamp::of(&file).unwrap();
+        let file = rename(&file, "c.pdf").unwrap();
+        assert_eq!(Stamp::of(&file).unwrap(), stamp);
+        // Even one of the same size and time.
+        fs::write(&other, "else").unwrap();
+        File::options().write(true).open(&other).unwrap().set_modified(stamp.changed).unwrap();
+        fs::rename(&other, &file).unwrap();
+        let now = Stamp::of(&file).unwrap();
+        assert_eq!((now.size, now.changed), (stamp.size, stamp.changed));
+        assert!(now != stamp && !now.is_left_by(stamp));
         fs::remove_dir_all(folder).unwrap();
     }
 }
