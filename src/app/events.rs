@@ -175,6 +175,8 @@ impl App {
             }
             #[cfg(not(target_os = "macos"))]
             UserEvent::Fullscreen(id, fullscreen) => {
+                // The click on its button may have been in another page than the active one.
+                self.settle_focus()?;
                 if self.tabs[self.active].id == id {
                     self.page_fullscreen = fullscreen;
                     self.show_pages()?;
