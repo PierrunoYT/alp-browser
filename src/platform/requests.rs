@@ -132,7 +132,8 @@ impl TabBlocker {
         load: impl FnOnce() + 'static,
     ) -> windows::core::Result<()> {
         let target = webview.clone();
-        let (Requests { blocker, counter, .. }, opening) = (self.requests.clone(), self.opening.clone());
+        let (Requests { blocker, counter, next_page, .. }, opening) = (self.requests.clone(), self.opening.clone());
+        *next_page.borrow_mut() = Some((0, without_fragment(url.to_owned())));
         self.prepare(webview, url, move || {
             opening.set(true);
             let paused = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |webview, args| {
@@ -191,7 +192,12 @@ impl TabBlocker {
 
 /// Uses the current filter and settings from the next page on.
 pub fn apply_filter(tab: &WebView, hooks: &TabBlocker, _blocker: &Blocker, page: &str) {
-    if let Err(error) = hooks.refresh(&tab.webview(), page, || Ok(())) {
+    let webview = tab.webview();
+    let next_page = hooks.requests.next_page.borrow().as_ref().map(|(_, url)| url.clone());
+    let refreshed = hooks.refresh(&webview, page, || Ok(()));
+    // The one that is loading would come too soon for them.
+    let refreshed = refreshed.and_then(|()| next_page.map_or(Ok(()), |url| hooks.prepare(&webview, &url, || Ok(()))));
+    if let Err(error) = refreshed {
         eprintln!("alp: cannot update the ad blocker of a tab: {error}");
     }
 }
@@ -357,7 +363,8 @@ pub struct Requests {
     blocker: Rc<Blocker>,
     counter: Rc<Counter>,
     /// The address that the tab is about to show, and the ID of the navigation. Until it answers, the previous
-    /// page stays, and it does so for good if the user stops this or the answer is a download.
+    /// page stays, and it does so for good if the user stops this or the answer is a download. The ID is 0 as long
+    /// as WebView2 has not started that of a popup.
     next_page: Rc<RefCell<Option<(u64, String)>>>,
     /// Hears when the number of blocked requests has changed since the toolbar last asked for it.
     blocked: Rc<dyn Fn()>,

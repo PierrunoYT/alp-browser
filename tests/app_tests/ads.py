@@ -163,6 +163,31 @@ def test_reloads_without_the_cache():
         wait_title("two")
 
 
+def test_keeps_its_scripts_for_a_page_that_is_loading():
+    app.start_anew()
+    app.press("new tab")
+    wait_title("New tab")
+    app.go(url("shop", "other"))
+    wait_title("other probe=undefined plain=none")
+    slow = url("b", "slow", late=8)
+    for opener, place in ({"link": slow}, "first tab"), ({"popup": slow}, "last tab"):
+        app.press("first tab")
+        app.go(url("a", "opener", **opener))
+        wait_title("opener")
+        requests.clear()
+        app.click_page()
+        wait_for("the page does not load", lambda: seen("b", "/slow"))
+        time.sleep(0.5)
+        # Changes the scripts of all tabs.
+        app.press("second tab")
+        wait_title("other")
+        app.click_shield()
+        wait_title("other probe=undefined plain=" + ("block" if "link" in opener else "none"))
+        app.press(place)
+        wait_title("slow probe=true plain=none")
+    app.start_anew()
+
+
 def test_opens_a_blocked_page_with_the_shield():
     app.go(url("bad", "trusted"))
     wait_title("Page blocked")
