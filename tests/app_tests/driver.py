@@ -52,7 +52,12 @@ class OtherWindow:
 
     def kill(self):
         # On Windows, this is all that there is.
-        os.kill(self.pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
+        try:
+            os.kill(self.pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
+        except PermissionError:
+            # Windows says this about a process that is ending already.
+            if not WINDOWS:
+                raise
 
 
 class App:
@@ -360,7 +365,7 @@ class App:
     def press_control(self, name, times=1):
         """Presses a control in the settings."""
         # The keyboard starts at the chosen search engine. On macOS, it only goes to text fields.
-        steps, y = {"restore tabs": (1, 520), "delete site data": (2, 621)}[name]
+        steps, y = {"restore tabs": (1, 680), "delete site data": (2, 781)}[name]
         left, top, width, _ = self.bounds()
         # The settings are in the middle, and at most 800 wide.
         left += max(24, (width - 800) // 2)
