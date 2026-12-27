@@ -39,7 +39,9 @@ const OF_SITES: &[(&[&str], &[&str])] = &[
 /// Whether this parameter, a name with or without a value, only serves tracking on the website.
 fn tracks(parameter: &str, host: &str) -> bool {
     let name = parameter.split('=').next().unwrap_or_default();
-    let is = |known: &&str| known.eq_ignore_ascii_case(name);
+    // Any of its letters may be written like `%75`.
+    let (name, _) = url::form_urlencoded::parse(name.as_bytes()).next().unwrap_or_default();
+    let is = |known: &&str| known.eq_ignore_ascii_case(&name);
     let starts = |start: &&str| name.get(..start.len()).is_some_and(|begin| begin.eq_ignore_ascii_case(start));
     let is_here = |site: &&str| host.strip_suffix(*site).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
     NAMES.iter().any(is)
@@ -107,6 +109,7 @@ mod tests {
             ("http://a.test:8080/?a=1&GCLID=2&b=3", "http://a.test:8080/?a=1&b=3"),
             ("https://a.test/?UTM_Campaign=x&q=1", "https://a.test/?q=1"),
             ("https://a.test/?msclkid&mc_eid=&a", "https://a.test/?a"),
+            ("https://a.test/?%75tm_source=x&%69d=7&gcli%64=1", "https://a.test/?%69d=7"),
             ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc&t=42", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42"),
             ("https://youtu.be/dQw4w9WgXcQ?si=abc", "https://youtu.be/dQw4w9WgXcQ"),
             ("https://open.spotify.com/track/1?si=abc&nd=1", "https://open.spotify.com/track/1?nd=1"),
