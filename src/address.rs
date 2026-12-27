@@ -149,7 +149,7 @@ fn guessed_url(input: &str) -> Option<Url> {
             is_public && !has_port
         }
     };
-    if public {
+    if public || url.port() == Some(443) {
         url.set_scheme("https").ok()?;
     }
     Some(url)
@@ -232,6 +232,9 @@ mod tests {
         check("example.com:80/a?b:c", "http://example.com/a?b:c");
         check("[::1]:80", "http://[::1]/");
         check("example.com/a:80", "https://example.com/a:80");
+        // Nobody answers without encryption at this one.
+        check("example.com:443/a", "https://example.com/a");
+        check("nas:443", "https://nas/");
     }
 
     #[test]
