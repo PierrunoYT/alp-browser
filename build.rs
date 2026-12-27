@@ -26,6 +26,12 @@ const WINDOWS_SIZES: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 80, 256];
 const LINUX_SIZE: u32 = 128;
 /// The largest size in a macOS icon. `installer/macos/build.sh` makes the smaller ones.
 const MACOS_SIZE: u32 = 1024;
+/// The tile that icons have on macOS, in the size and place that Apple uses.
+const MACOS_TILE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#F3F6FF"/>
+</svg>"##;
+/// How much of the macOS icon the logo takes.
+const MACOS_LOGO: f32 = 0.66;
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=build.rs");
@@ -37,9 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match env::var("CARGO_CFG_TARGET_OS")?.as_str() {
         "windows" => embed_icon(&logo, out_dir.join("alp.ico")),
         "linux" => Ok(fs::write(out_dir.join("icon.rgba"), render(&logo, LINUX_SIZE)?.rgba_data())?),
-        "macos" => {
-            Ok(render(&logo, MACOS_SIZE)?.write_png(File::create(out_dir.join("icon.png"))?)?)
-        }
+        "macos" => render_on_tile(&logo, out_dir.join("icon.png")),
         _ => Ok(()),
     }
 }
@@ -49,6 +53,19 @@ fn render(logo: &Tree, size: u32) -> Result<IconImage, Box<dyn Error>> {
     let scale = size as f32 / logo.size().width();
     resvg::render(logo, Transform::from_scale(scale, scale), &mut pixels.as_mut());
     Ok(IconImage::read_png(Cursor::new(pixels.encode_png()?))?)
+}
+
+fn render_on_tile(logo: &Tree, path: PathBuf) -> Result<(), Box<dyn Error>> {
+    let tile = Tree::from_str(MACOS_TILE, &Options::default(), &Resolvers::default())?;
+    let mut pixels = Pixmap::new(MACOS_SIZE, MACOS_SIZE).ok_or("invalid icon size")?;
+    resvg::render(&tile, Transform::identity(), &mut pixels.as_mut());
+    let size = MACOS_SIZE as f32;
+    let margin = size * (1.0 - MACOS_LOGO) / 2.0;
+    let scale = size * MACOS_LOGO / logo.size().width();
+    let place = Transform::from_row(scale, 0.0, 0.0, scale, margin, margin);
+    resvg::render(logo, place, &mut pixels.as_mut());
+    pixels.save_png(path)?;
+    Ok(())
 }
 
 /// `installer/build.ps1` also uses the icon file.
