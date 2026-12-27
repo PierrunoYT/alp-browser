@@ -13,6 +13,8 @@ use crate::{App, UserEvent, downloads, platform, shell::unread, tab::TabId, unix
 
 /// A function that tells what speaks against letting a page sleep.
 const SCRIPT: &str = include_str!("../sleep.js");
+/// Remembers what the user has used in a page, for `SCRIPT`.
+const WATCHER: &str = include_str!("../used.js");
 /// How often to look for tabs that can sleep.
 const SLEEP_CHECK: Duration = Duration::from_secs(60);
 
@@ -62,6 +64,12 @@ impl App {
             // Favorites are for mail and chats, which could not tell of the first new message either.
             tells: tab.favorite || tab.pinned && unread(&tab.title).is_some(),
         }
+    }
+
+    /// Makes a new page remember what the user uses in it.
+    pub fn watch_use(&self, index: usize) -> wry::Result<()> {
+        let Some(page) = &self.tabs[index].page else { return Ok(()) };
+        platform::run_script(&page.webview, WATCHER.trim_end(), false, |_| ())
     }
 
     /// Asks the pages of unused tabs whether they can sleep. Returns when to call this again.

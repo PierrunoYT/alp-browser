@@ -71,7 +71,7 @@ it, never end the process yourself.
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
 |`src/recording.rs`|The sign for the camera and microphone, on macOS and Linux|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
-|`src/sleep.js`|What speaks against letting a page sleep, for `src/app/sleep.rs`|
+|`src/sleep.js`, `src/used.js`|What speaks against letting a page sleep, for `src/app/sleep.rs`|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|
 |`src/cards.rs`|Cards about the tab that the mouse rests on. `src/shell/cards.js` asks for them, and the webview of the command bar shows them|
 |`src/calendar.rs`, `src/calendar.html`, `src/calendar.js`|The next event in the sidebar. `node tests/calendar.js` tests the last one|

@@ -422,17 +422,30 @@ def test_lets_unused_tabs_sleep():
     time.sleep(1)
     app.go(url("a", "before"))
     wait_title("before")
-    app.go(url("a", "sleeper", tick=1))
+    # Nobody has used the frame of this one.
+    frame = url("b", "frame")
+    app.go(url("a", "sleeper", tick=1, frame=frame))
     wait_title("sleeper")
     popup = url("b", "popup", talk=1, tick=1)
-    for name, query in (("typed", {"tick": 1, "draft": 1}), ("opener", {"tick": 1, "popup": popup}), ("active", {})):
+    with_input = {"typed": {"draft": 1}, "hidden": {"draft": "hidden"}, "searched": {"draft": "search"},
+                  "framed": {"frame": frame}}
+    for name, query in (*with_input.items(), ("opener", {"popup": popup}), ("active", {})):
         app.press("new tab")
         wait_title("New tab")
-        app.go(url("a", name, **query))
+        app.go(url("a", name, tick=1, **query))
         wait_title(name)
-        if name == "opener":
+        if name in ("opener", "searched", "framed"):
             app.click_page()
+        if name == "opener":
             wait_title("popup")
+        if name == "searched":
+            time.sleep(0.5)
+            app.script('keystroke "ferret"') if MAC else app.type("ferret")
+            wait_title("ferret")
+        if name == "framed":
+            # The user goes back to the page around the frame.
+            time.sleep(0.5)
+            app.click_page(lambda x, y: app.click(x, y + 250))
 
     ages = lambda name: [float(path.split("?")[1]) for _, _, path, page, _ in requests
                          if path.startswith("/tick") and f"/{name}?" in page]
@@ -440,12 +453,13 @@ def test_lets_unused_tabs_sleep():
     # By then, Alp has looked at them.
     time.sleep(70)
     app.screenshot("sleeping")
-    before = {name: len(ages(name)) for name in ("sleeper", "typed", "opener", "popup")}
+    before = {name: len(ages(name)) for name in ("sleeper", *with_input, "opener", "popup")}
     # WebView2 lets the timers of pages out of sight run only once a minute.
     time.sleep(65)
     ticks = {name: len(ages(name)) - count for name, count in before.items()}
     check(ticks["sleeper"] == 0, "the unused tab does not sleep")
-    check(ticks["typed"] > 0, "a tab sleeps although it has input of the user")
+    for name in with_input:
+        check(ticks[name] > 0, f"the tab {name!r} sleeps although it has input of the user")
     check(ticks["opener"] > 0 and ticks["popup"] > 0, "a popup or its opener sleeps, although they need each other")
     app.press("first tab")
     wait_title("sleeper")

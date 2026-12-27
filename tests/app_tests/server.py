@@ -194,8 +194,12 @@ class Server(BaseHTTPRequestHandler):
                         '<div style="height: 3000px"></div><script>addEventListener("load", () => '
                         'setTimeout(() => fetch("scrolled?y=" + Math.round(scrollY)), 1500));</script>')
         if "draft" in query:
-            # As if the user had typed something.
-            content += '<textarea id="draft"></textarea><script>draft.value = "ferret";</script>'
+            # As if the user had typed something, or a field where the test types. Some sites change its original text.
+            content += {
+                "hidden": '<div hidden><p contenteditable>ferret</p></div>',
+                "search": '<input type="search" style="display: block; width: 100%; height: 300px" '
+                          'oninput="defaultValue = value; document.title = value">',
+            }.get(query["draft"], '<textarea id="draft"></textarea><script>draft.value = "ferret";</script>')
         if "keep" in query:
             # Tells what the site has kept from the visit before, and by which page.
             content += (f'<script>fetch("stored?by={name}&had=" + localStorage.kept);'

@@ -83,6 +83,7 @@ impl App {
                         #[cfg(windows)]
                         {
                             self.apply_zoom(&self.tabs[index])?;
+                            self.watch_use(index)?;
                         }
                         self.record_visit(index, true);
                         self.fill_start_page(&self.tabs[index])?;
@@ -152,6 +153,7 @@ impl App {
             UserEvent::Committed(id, url) => {
                 if let Some(index) = self.position(id) {
                     self.forget_mail(Some(id))?;
+                    self.watch_use(index)?;
                     let tab = &mut self.tabs[index];
                     tab.url = start::recognize(url);
                     tab.pending = None;
