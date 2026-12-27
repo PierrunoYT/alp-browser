@@ -44,6 +44,8 @@ fn combination(modifiers: Modifiers, code: Code) -> Option<Combination> {
         Code::PageUp => shortcuts::Key::PageUp,
         Code::PageDown => shortcuts::Key::PageDown,
         Code::Comma => shortcuts::Key::Char(','),
+        Code::BracketLeft => shortcuts::Key::Char('['),
+        Code::BracketRight => shortcuts::Key::Char(']'),
         _ => {
             let char = name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit"))?.chars().next()?;
             shortcuts::Key::Char(char.to_ascii_lowercase())
