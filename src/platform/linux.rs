@@ -158,23 +158,35 @@ pub fn with_icon(
 /// Runs pages in a sandbox, which WebKitGTK leaves off by default. That is only possible before the
 /// first page loads. wry only gives access to its context through a webview, so this makes an empty one.
 /// The first webview of a context also decides where all its downloads go, so that must be set in `builder`.
-pub fn enable_sandbox(builder: WebViewBuilder) -> Result<(), Box<dyn Error>> {
+///
+/// Passwords that sites ask for with HTTP go to the keyring of the desktop, which all contexts share, unless
+/// `keeps_passwords` is `false`.
+pub fn prepare_context(builder: WebViewBuilder, keeps_passwords: bool) -> Result<(), Box<dyn Error>> {
     // WebKitGTK ends the process when it cannot set up the sandbox, so try that first.
-    if env::var_os("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS").is_none_or(|value| value != "1") {
-        let test = Command::new("bwrap")
-            .args(["--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"])
-            .args(["--unshare-user", "--unshare-pid", "--unshare-net", "true"])
-            .output();
-        // WebKitGTK may know another place for a missing `bwrap`.
-        if let Ok(output) = test
-            && !output.status.success()
-        {
-            let reason = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("The sandbox for websites does not work.\n{}", reason.trim()).into());
-        }
+    let test = Command::new("bwrap")
+        .args(["--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"])
+        .args(["--unshare-user", "--unshare-pid", "--unshare-net", "true"])
+        .output();
+    // WebKitGTK may know another place for a missing `bwrap`.
+    if let Ok(output) = test
+        && !output.status.success()
+    {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("The sandbox for websites does not work.\n{}", reason.trim()).into());
     }
     let webview = builder.build_gtk(&gtk::Box::new(gtk::Orientation::Vertical, 0))?;
-    webview.webview().context().ok_or("the webview has no context")?.set_sandbox_enabled(true);
+    let context = webview.webview().context().ok_or("the webview has no context")?;
+    context.set_sandbox_enabled(true);
+    // An environment variable makes WebKitGTK ignore this.
+    if !context.is_sandbox_enabled() {
+        return Err("The sandbox for websites is off.\nAlp does not start with the environment variable \
+                    WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS."
+            .into());
+    }
+    if !keeps_passwords {
+        let data = context.website_data_manager().ok_or("the context has no data")?;
+        data.set_persistent_credential_storage_enabled(false);
+    }
     Ok(())
 }
 

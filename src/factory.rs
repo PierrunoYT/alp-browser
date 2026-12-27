@@ -187,11 +187,8 @@ impl TabFactory {
     #[cfg(target_os = "linux")]
     fn own_context(&self, space: SpaceId) -> wry::Result<WebContext> {
         let mut context = WebContext::new(platform::logins_dir(space));
-        platform::enable_sandbox(with_downloads(
-            WebViewBuilder::new_with_web_context(&mut context),
-            &self.proxy,
-        ))
-        .map_err(|error| std::io::Error::other(error.to_string()))?;
+        let builder = with_downloads(WebViewBuilder::new_with_web_context(&mut context), &self.proxy);
+        platform::prepare_context(builder, false).map_err(|error| std::io::Error::other(error.to_string()))?;
         Ok(context)
     }
 

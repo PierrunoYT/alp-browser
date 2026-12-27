@@ -423,10 +423,10 @@ impl App {
         });
         // WebKitGTK reports the downloads of all webviews of a context together.
         #[cfg(target_os = "linux")]
-        platform::enable_sandbox(with_downloads(
-            WebViewBuilder::new_with_web_context(&mut context),
-            &proxy,
-        ))?;
+        platform::prepare_context(
+            with_downloads(WebViewBuilder::new_with_web_context(&mut context), &proxy),
+            !private,
+        )?;
         let shell_load = Rc::default();
         let shell = host.build_shell(&window, own_page(&mut context, &SHELL_PAGE, &proxy, &shell_load))?;
         let has_own_logins = session.is_some() && platform::has_own_logins(&shell);
