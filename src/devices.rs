@@ -506,6 +506,7 @@ impl App {
         };
         let (bookmarks, boosts, searches) = (named("bookmark "), named("boost "), named("search "));
         let (spaces, tabs) = (named("space "), named("tab "));
+        let is_in_settings = !searches.is_empty() || !spaces.is_empty();
         if !bookmarks.is_empty() {
             let title = |title: Option<Value>| title.as_ref().and_then(Value::as_str).map(str::to_owned);
             let changes = bookmarks.into_iter().map(|(url, new)| (url, title(new))).collect();
@@ -552,6 +553,9 @@ impl App {
         }
         session::arrange_folders(&mut self.folders);
         self.render()?;
+        if is_in_settings {
+            self.refresh_settings()?;
+        }
         Ok(failed)
     }
 
