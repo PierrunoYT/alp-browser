@@ -132,10 +132,8 @@
     return shown;
   }
 
-  async function addPicture(file, target) {
-    if (!target) return;
-    const bitmap = await createImageBitmap(file).catch(() => null);
-    if (!bitmap) return window.notify("This is not a picture that Alp can show");
+  async function addPicture(file, id) {
+    const bitmap = await createImageBitmap(file);
     // Large ones would make the note slow.
     const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
@@ -147,14 +145,28 @@
     const picture = png.length < 1_000_000 ? png : canvas.toDataURL("image/jpeg", .85);
     const width = Math.min(360, Math.max(60, canvas.width));
     const height = Math.max(48, canvas.height * width / canvas.width + 20);
-    const content = { kind: "picture", picture };
-    if (note?.id === target.id) return add(width, height, content);
-    // The user has gone to another note, or closed this one.
-    target.items.push({ x: 24, y: endOf(target) + 24, width, height, ...content });
-    send("saveNote", target);
+    if (note?.id === id) return add(width, height, { kind: "picture", picture });
+    // The user has gone to another note, or closed this one. Another window may have changed it since.
+    send("addPictureToNote", { id, picture, width, height });
+  }
+
+  // Ends when all pictures are in their notes.
+  let pictures = Promise.resolve();
+  function addPictures(files) {
+    if (!note || !files.length) return;
+    const { id } = note;
+    send("preparePictures", true);
+    const own = pictures = pictures.then(async () => {
+      for (const file of files) {
+        await addPicture(file, id).catch(() => window.notify("This is not a picture that Alp can show"));
+      }
+      if (pictures === own) send("preparePictures", false);
+    });
   }
 
   window.showNote = shown => {
+    // Alp also shows a new note in place of another one.
+    if (saving) save();
     note = shown;
     $("note-title").value = note.title;
     surface.replaceChildren();
@@ -175,7 +187,10 @@
   };
 
   // The window is about to close.
-  window.finishNote = () => {
+  window.finishNote = async () => {
+    // Alp may not wait for all pictures.
+    if (saving) save();
+    await pictures;
     if (saving) save();
     send("noteFinished");
   };
@@ -190,9 +205,8 @@
   };
   $("note-text").onclick = () => add(240, 140, { kind: "text", text: "" }).focus();
   $("note-picture").onclick = () => $("note-file").click();
-  $("note-file").onchange = async event => {
-    const target = note;
-    for (const file of [...event.target.files]) await addPicture(file, target);
+  $("note-file").onchange = event => {
+    addPictures([...event.target.files]);
     event.target.value = "";
   };
   $("note-page").onclick = () => {
@@ -206,7 +220,7 @@
     const files = [...event.clipboardData.files].filter(({ type }) => type.startsWith("image/"));
     if (!files.length) return;
     event.preventDefault();
-    files.forEach(file => addPicture(file, note));
+    addPictures(files);
   });
 }
 </script>

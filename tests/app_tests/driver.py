@@ -228,6 +228,30 @@ class App:
         else:
             output("xdotool", "type", "--delay", "5", text)
 
+    def add_picture_to_note(self, file):
+        """Adds a PNG file to the note on screen, whose title has the keyboard."""
+        if MAC:
+            output("osascript", "-e", f'set the clipboard to (read (POSIX file "{file}") as «class PNGf»)')
+            self.press("paste")
+        elif WINDOWS:
+            output("powershell", "-NoProfile", "-Command", f"Set-Clipboard -LiteralPath '{file}'")
+            self.press("paste")
+        else:
+            # WebKitGTK does not tell pages about pictures in the clipboard. This button is the second one.
+            for key in ("Tab", "Tab", "space"):
+                self.key(key)
+            dialog = lambda: output("xdotool", "search", "--onlyvisible", "--name", "Select Files")
+            window = wait_for("there is no dialog for the file", dialog)
+            output("xdotool", "windowfocus", "--sync", window)
+            # The first key only shows the field.
+            for text in ("/", str(file)[1:]):
+                time.sleep(0.5)
+                self.type(text)
+            self.key("Return")
+            wait_for("the dialog for the file is still there", lambda: not dialog())
+            self.focus()
+        time.sleep(0.2)
+
     def arrow_down(self):
         self.script("key code 125") if MAC else self.key("Down")
 
@@ -542,6 +566,15 @@ def saved(name):
     if not file.exists():
         return ""
     return read_shared(file) if WINDOWS else file.read_text()
+
+
+def write_large_picture(file, width, height):
+    """Writes a PNG file with random columns."""
+    rows = (b"\0" + os.urandom(width * 3)) * height
+    parts = [(b"IHDR", struct.pack(">LLBBBBB", width, height, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(rows, 1)),
+             (b"IEND", b"")]
+    file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">L", len(data)) + kind + data + struct.pack(">L", zlib.crc32(kind + data)) for kind, data in parts))
 
 
 def widths_of(name):

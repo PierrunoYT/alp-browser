@@ -355,6 +355,10 @@ pub enum Command {
     AddNoteWithCapture(std::path::PathBuf),
     ShowNote(String),
     SaveNote(notes::Note),
+    /// Whether the toolbar is preparing pictures for a note.
+    PreparePictures(bool),
+    /// Adds a picture to a note that is not on screen anymore.
+    AddPictureToNote { id: String, picture: String, width: f64, height: f64 },
     /// The toolbar has sent what the user has written last.
     NoteFinished,
     DeleteNote(String),

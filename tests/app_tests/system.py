@@ -11,12 +11,14 @@ import os
 import plistlib
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import uuid
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -48,8 +50,6 @@ def output(*command):
 if WINDOWS:
     import ctypes
     import msvcrt
-    import struct
-    import zlib
     from ctypes import wintypes
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)

@@ -26,22 +26,26 @@ def test_shows_the_next_event():
     app.start_anew()
 
 
+def notes():
+    """The notes by their title."""
+    files = (app.profile / "notes").glob("*.json")
+    return {note["title"]: note for note in (json.loads(saved(f"notes/{file.name}")) for file in files)}
+
+
+def type_text(text):
+    app.script(f'keystroke "{text}"') if MAC else app.type(text)
+
+
 def test_keeps_notes():
     app.start_anew()
     app.press("sidebar")
     time.sleep(0.5)
-
-    def notes():
-        """The notes by their title."""
-        files = (app.profile / "notes").glob("*.json")
-        return {note["title"]: note for note in (json.loads(saved(f"notes/{file.name}")) for file in files)}
-
     app.press("new tab")
     time.sleep(1)
     app.enter("new note", suggestion=True)
     wait_for("there is no new note", notes)
     time.sleep(1)
-    app.script('keystroke "Ferrets"') if MAC else app.type("Ferrets")
+    type_text("Ferrets")
     wait_for("the title was not saved", lambda: "Ferrets" in notes())
     app.screenshot("note")
     app.press("new tab")
@@ -56,11 +60,49 @@ def test_keeps_notes():
     app.open_with_command_bar("new note", suggestion=True)
     wait_for("there is no new note", notes)
     time.sleep(1)
-    app.script('keystroke "Last"') if MAC else app.type("Last")
+    type_text("Last")
     app.press("close tab")
     wait_for("Alp is still running", lambda: app.process.poll() is not None)
     check("Last" in notes(), f"the end of the note is lost: {list(notes())}")
     check(json.loads(saved("session.json"))["tabs"] == [], "the closed tab would come back")
+    app.start_anew()
+
+
+def test_keeps_what_comes_late_for_a_note():
+    app.start_anew()
+    app.stop()
+    (app.profile / "shortcuts.json").write_text(json.dumps({"newNote": "Cmd+E" if MAC else "Ctrl+E"}))
+    app.start()
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    app.press("own")
+    wait_for("there is no new note", notes)
+    time.sleep(1)
+    type_text("Ferrets")
+    wait_for("the title was not saved", lambda: "Ferrets" in notes())
+    # Another window changes the note, and the user goes on with a new one right after the last letter.
+    [file] = (app.profile / "notes").glob("*.json")
+    file.write_text(json.dumps({**notes()["Ferrets"], "title": "Other"}))
+    type_text("7")
+    app.press("own")
+    wait_for("a text is lost", lambda: sorted(notes()) == ["", "Ferrets7", "Other"])
+    time.sleep(1)
+    # Alp needs a moment for this picture.
+    picture = app.home / "large.png"
+    write_large_picture(picture, 6000, 4000)
+    kinds = lambda title: [item["kind"] for item in notes().get(title, {"items": []})["items"]]
+    type_text("First")
+    app.add_picture_to_note(picture)
+    app.press("own")
+    wait_for("the picture is not in its note", lambda: kinds("First") == ["picture"])
+    time.sleep(1)
+    type_text("Last")
+    app.add_picture_to_note(picture)
+    app.press("close tab")
+    wait_for("Alp is still running", lambda: app.process.poll() is not None)
+    check(kinds("Last") == ["picture"], f"the picture is lost: {list(notes())}")
+    check(len(notes()) == 4, f"there are other notes: {list(notes())}")
     app.start_anew()
 
 

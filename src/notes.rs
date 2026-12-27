@@ -5,7 +5,9 @@
 //! Notes: surfaces on which the user puts texts, pictures and links. Each has its own file.
 
 use std::{
+    collections::HashMap,
     fs::{self, File},
+    hash::{DefaultHasher, Hash, Hasher},
     io,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -20,6 +22,8 @@ use crate::{
 
 /// How long a window that closes waits for what the user has just written.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// The same if a picture is on its way. Large ones take longer.
+const PICTURE_PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -71,17 +75,24 @@ impl Note {
 
 pub struct Notes {
     folder: PathBuf,
-    shown: Option<Shown>,
+    /// The notes that this window has shown, by their IDs in the toolbar. What the user has written in one can still be
+    /// on its way when the next one is on screen.
+    shown: HashMap<String, Shown>,
+    /// Whether the toolbar still prepares pictures.
+    adds_pictures: bool,
 }
 
-/// The note on screen.
 struct Shown {
-    /// Its ID in the toolbar.
-    known_as: String,
-    /// Where it is saved, which is somewhere else if another window has changed the note, too.
+    /// Where the note is saved, which is somewhere else if another window has changed it, too.
     id: String,
-    /// What this window has read or written last.
-    content: Vec<u8>,
+    /// The hash of what this window has read or written last.
+    content: u64,
+}
+
+fn hash(content: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    content.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The file of a note, unless this cannot be its ID.
@@ -92,7 +103,7 @@ fn file(folder: &Path, id: &str) -> io::Result<PathBuf> {
 
 impl Notes {
     pub fn new(folder: &Path) -> Self {
-        Self { folder: folder.join("notes"), shown: None }
+        Self { folder: folder.join("notes"), shown: HashMap::new(), adds_pictures: false }
     }
 
     fn lock(&self) -> io::Result<File> {
@@ -118,7 +129,7 @@ impl Notes {
         let _lock = self.lock()?;
         let note = read_json(&file)?;
         if note.is_some() {
-            self.shown = Some(Shown { known_as: id.into(), id: id.into(), content: fs::read(file)? });
+            self.shown.insert(id.into(), Shown { id: id.into(), content: hash(&fs::read(file)?) });
         }
         Ok(note)
     }
@@ -127,14 +138,14 @@ impl Notes {
     /// two notes now.
     pub fn save(&mut self, mut note: Note) -> io::Result<bool> {
         let _lock = self.lock()?;
-        let shown = self.shown.as_mut().filter(|shown| shown.known_as == note.id);
+        let shown = self.shown.get_mut(&note.id);
         let mut is_same = true;
         if let Some(shown) = &shown {
             note.id.clone_from(&shown.id);
             // If the other one has deleted it, the user still wants what they write here.
             is_same = match fs::read(file(&self.folder, &note.id)?) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => true,
-                content => content? == shown.content,
+                content => hash(&content?) == shown.content,
             };
         }
         if !is_same {
@@ -143,9 +154,24 @@ impl Notes {
         let content = serde_json::to_vec(&note)?;
         replace_file(&file(&self.folder, &note.id)?, &content)?;
         if let Some(shown) = shown {
-            (shown.id, shown.content) = (note.id, content);
+            (shown.id, shown.content) = (note.id, hash(&content));
         }
         Ok(is_same)
+    }
+
+    /// Adds a picture below everything else in a note that is not on screen anymore. Returns `false` if the note is
+    /// gone.
+    pub fn add_picture(&self, id: &str, picture: String, width: f64, height: f64) -> io::Result<bool> {
+        let id = self.shown.get(id).map_or(id, |shown| &shown.id);
+        let file = file(&self.folder, id)?;
+        let _lock = self.lock()?;
+        // Another window may have changed it since.
+        let Some(mut note) = read_json::<Note>(&file)? else { return Ok(false) };
+        let end = note.items.iter().map(|item| item.y + item.height).fold(0.0, f64::max);
+        note.items.push(Item { x: 24.0, y: end + 24.0, width, height, content: Content::Picture { picture } });
+        note.changed = crate::unix_time();
+        replace_file(&file, &serde_json::to_vec(&note)?)?;
+        Ok(true)
     }
 
     pub fn delete(&self, id: &str) -> io::Result<()> {
@@ -223,11 +249,31 @@ impl App {
             // The user is in a hurry, but the text is still on its way.
             return true;
         }
-        if self.panel != Some(Panel::Notes) {
+        if self.panel != Some(Panel::Notes) && !self.notes.adds_pictures {
             return false;
         }
-        self.closing = Some(Instant::now() + PATIENCE);
+        let patience = if self.notes.adds_pictures { PICTURE_PATIENCE } else { PATIENCE };
+        self.closing = Some(Instant::now() + patience);
         self.call_shell("finishNote", &()).is_ok()
+    }
+
+    /// Notes whether the toolbar prepares pictures, which the window has to wait for when it closes.
+    pub fn prepare_pictures(&mut self, prepares: bool) {
+        self.notes.adds_pictures = prepares;
+    }
+
+    pub fn add_picture_to_note(&self, id: &str, picture: String, width: f64, height: f64) -> wry::Result<()> {
+        if !picture.starts_with("data:image/") {
+            return Ok(());
+        }
+        match self.notes.add_picture(id, picture, width, height) {
+            Ok(true) => Ok(()),
+            Ok(false) => self.notify("The note for this picture is not there anymore"),
+            Err(error) => {
+                eprintln!("alp: cannot add a picture to a note: {error}");
+                self.notify("Could not add the picture to the note")
+            }
+        }
     }
 
     pub fn save_note(&mut self, mut note: Note) -> wry::Result<()> {
@@ -315,6 +361,30 @@ mod tests {
         two.delete("a1").unwrap();
         assert!(one.save(note("One again")).unwrap());
         assert_eq!(titles(&one), ["One again", "Two, later"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn keeps_what_arrives_after_another_note_is_on_screen() {
+        let folder = std::env::temp_dir().join(format!("alp-notes-late-{}", std::process::id()));
+        let (mut one, mut two) = (Notes::new(&folder), Notes::new(&folder));
+        let note = |id: &str, title: &str| Note { id: id.into(), title: title.into(), ..Note::default() };
+        one.save(note("a1", "Old")).unwrap();
+        one.save(note("b2", "Next")).unwrap();
+        one.show("a1").unwrap();
+        two.show("a1").unwrap();
+        two.save(note("a1", "Other window")).unwrap();
+        one.show("b2").unwrap();
+        // The user has written this before.
+        assert!(!one.save(note("a1", "Mine")).unwrap());
+        let picture = |notes: &Notes| notes.add_picture("a1", "data:image/png,".into(), 60.0, 48.0).unwrap();
+        assert!(picture(&one) && picture(&one) && picture(&two));
+        let mut kept: Vec<_> = one.list().unwrap().into_iter().map(|note| (note.title, note.items.len())).collect();
+        kept.sort();
+        assert_eq!(kept, [("Mine".into(), 2), ("Next".into(), 0), ("Other window".into(), 1)]);
+        // A deleted note does not come back.
+        two.delete("a1").unwrap();
+        assert!(!picture(&two));
         fs::remove_dir_all(folder).unwrap();
     }
 

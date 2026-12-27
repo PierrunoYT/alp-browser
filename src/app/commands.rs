@@ -716,6 +716,10 @@ impl App {
             Command::AddNoteWithCapture(path) => self.add_note_with_capture(&path)?,
             Command::ShowNote(id) => self.show_note(&id)?,
             Command::SaveNote(note) => self.save_note(note)?,
+            Command::PreparePictures(prepares) => self.prepare_pictures(prepares),
+            Command::AddPictureToNote { id, picture, width, height } => {
+                self.add_picture_to_note(&id, picture, width, height)?;
+            }
             Command::NoteFinished => return Ok(self.closing.is_none()),
             Command::DeleteNote(id) => self.delete_note(&id)?,
             Command::ShowDownload(path) => {
