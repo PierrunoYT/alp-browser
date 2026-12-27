@@ -23,7 +23,8 @@ Clippy must be free of warnings on every system, since each one compiles its own
 `.github/workflows/ci.yml` runs clippy and the tests on all three after each push. It also builds the
 packages, installs them and starts Alp. Then `tests/app.py` uses it with real clicks and key presses. The
 jobs with an `instabox` runner use paid machines of instabox.sh. If one stays queued, `instabox ci` tells why.
-On its Macs, `tests/app.py` cannot run, since macOS does not let it control other apps.
+`tests/app.py` also runs over SSH on a Mac that is rented there, but first look at its screen: a question of macOS
+in front of Alp catches the clicks.
 
 On Windows, a release build fails with "access denied" while `alp.exe` is running: ask the user to close
 it, never end the process yourself.
