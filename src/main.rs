@@ -346,9 +346,9 @@ struct App {
     page_fullscreen: bool,
     /// When to hide the note that tells which site is in fullscreen.
     fullscreen_note: Option<Instant>,
-    /// The addresses to open in a new process after WebView2 crashed.
+    /// Whether WebView2 crashed, so that a new process has to open the tabs.
     #[cfg(windows)]
-    reopen: Option<Vec<String>>,
+    crashed: bool,
     /// Whether the toolbar has the keyboard, rather than the page.
     shell_focused: Rc<Cell<bool>>,
     /// When Alp itself has given the keyboard to a page.
@@ -539,7 +539,7 @@ impl App {
             page_fullscreen: false,
             fullscreen_note: None,
             #[cfg(windows)]
-            reopen: None,
+            crashed: false,
             shell_focused,
             focused_at: Cell::new(Instant::now()),
             late_focus: Cell::new(None),
@@ -691,7 +691,7 @@ fn main() {
                 // The event loop exits the process without dropping its state, and the engines need
                 // a clean shutdown to save cookies.
                 #[cfg(windows)]
-                let (reopen, private) = (browser.reopen.take(), browser.private);
+                let (reopen, private) = (browser.crashed.then(|| browser.tabs_to_reopen()), browser.private);
                 app = None;
                 *control_flow = ControlFlow::Exit;
                 #[cfg(windows)]

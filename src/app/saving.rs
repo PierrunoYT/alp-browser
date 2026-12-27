@@ -12,6 +12,8 @@ use crate::{
     split::Split,
     tab::{Tab, TabId},
 };
+#[cfg(windows)]
+use crate::reopen;
 #[cfg(not(target_os = "macos"))]
 use crate::{UserEvent, handover};
 
@@ -64,6 +66,18 @@ impl App {
             eprintln!("alp: cannot save the open tabs: {error}");
         }
         saved.is_ok()
+    }
+
+    /// What the next start has to open besides the tabs in the file, which must not change anymore.
+    #[cfg(windows)]
+    pub fn tabs_to_reopen(&mut self) -> Vec<String> {
+        // Another window may have changed this.
+        self.settings.reload();
+        let restores_all = self.settings.get().restore_tabs;
+        // Saving may have failed, so only what the file really has comes back from there.
+        let saved = self.session.iter().flat_map(|file| &file.saved().tabs);
+        let restored = saved.filter(|tab| restores_all || tab.pinned);
+        reopen::missing(restored, self.tabs.iter().filter_map(Tab::save))
     }
 
     /// Whether the window is minimized or in fullscreen, and will go back to what it was before.

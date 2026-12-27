@@ -15,7 +15,7 @@ use crate::start;
 #[cfg(not(windows))]
 use crate::tab::Page;
 #[cfg(windows)]
-use crate::{reopen, tab::Tab};
+use crate::tab::Tab;
 use crate::{App, UserEvent, command::Panel, factory::COMMAND_BAR_PAGE, platform, shell::SHELL_PAGE};
 
 /// How long new titles wait, so that a page that changes its title all the time cannot keep Alp busy.
@@ -235,14 +235,7 @@ impl App {
             }
             #[cfg(windows)]
             UserEvent::EngineCrashed => {
-                // Another window may have changed this.
-                self.settings.reload();
-                let restores_all = self.settings.get().restore_tabs;
-                self.save_session(false);
-                // That may have failed, so only what the file really has comes back from there.
-                let saved = self.session.iter().flat_map(|file| &file.saved().tabs);
-                let restored = saved.filter(|tab| restores_all || tab.pinned);
-                self.reopen = Some(reopen::missing(restored, self.tabs.iter().filter_map(Tab::save)));
+                self.crashed = true;
                 return Ok(false);
             }
             UserEvent::DownloadStarted(url, path) => {
