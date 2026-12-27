@@ -64,8 +64,8 @@ impl Row {
 impl Database {
     /// Opens a copy of a database. It may be changed, as what is in its log goes into the file.
     pub fn open(copy: &Path) -> io::Result<Self> {
-        let file = copy.to_str().ok_or_else(|| io::Error::other("the path is not in Unicode"))?;
-        let file = CString::new(file)?;
+        // SQLite wants UTF-8 on Windows, and passes the bytes on to the other systems as they are.
+        let file = CString::new(copy.as_os_str().as_encoded_bytes())?;
         let mut database = Self(ptr::null_mut());
         // SAFETY: Both pointers are valid. SQLite makes a database for the message of an error, too.
         let result = unsafe { sqlite3_open_v2(file.as_ptr(), &mut database.0, OPEN_READWRITE, ptr::null()) };

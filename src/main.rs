@@ -363,6 +363,7 @@ impl App {
         if let Err(error) = platform::keep_from_others(&folder) {
             eprintln!("alp: other users may read the browser profile: {error}");
         }
+        import::delete_left_copies(&folder);
         let blocker = Rc::new(Blocker::open(&folder));
         let session = if private || small { Ok(None) } else { SessionFile::open(&folder) };
         let session = session.unwrap_or_else(|error| {

@@ -20,6 +20,7 @@ use crate::{
     bookmarks::Bookmark,
     history::OldVisit,
     platform,
+    profile::{lock, with_suffix},
     session::Space,
     share::{Item, Link},
     sqlite::Database,
@@ -161,14 +162,36 @@ fn find_sources(folders: Vec<(&'static str, Kind, PathBuf)>) -> Vec<Source> {
     sources
 }
 
+/// Where the copies go. Not into the shared folder for temporary files, as they contain the history of the user. The
+/// file next to it is locked as long as a window needs them.
+fn copies(profile: &Path) -> PathBuf {
+    profile.join("import")
+}
+
+/// Deletes copies that are left because Alp stopped while it read another browser.
+pub fn delete_left_copies(profile: &Path) {
+    let folder = copies(profile);
+    if folder.exists()
+        && let Ok(lock) = fs::File::create(with_suffix(&folder, ".lock"))
+        && lock.try_lock().is_ok()
+        && let Err(error) = fs::remove_dir_all(&folder)
+    {
+        eprintln!("alp: cannot delete {}: {error}", folder.display());
+    }
+}
+
 /// Opens a copy of the database, as the other browser may be using it, and calls `read` with it.
 fn with_copy<T>(file: &Path, folder: &Path, read: impl FnOnce(&Database) -> io::Result<T>) -> io::Result<T> {
+    // One with another log could be left.
+    if folder.exists() {
+        fs::remove_dir_all(folder)?;
+    }
     fs::create_dir_all(folder)?;
     let copy = folder.join("copy.sqlite");
     let result = (|| {
         fs::copy(file, &copy)?;
         // The last changes may only be there.
-        let log = PathBuf::from(format!("{}-wal", file.display()));
+        let log = with_suffix(file, "-wal");
         if log.is_file() {
             fs::copy(log, folder.join("copy.sqlite-wal"))?;
         }
@@ -307,10 +330,12 @@ impl App {
         if source.kind == Kind::Arc && (self.session.is_none() || self.small) {
             return self.notify("Only the window that keeps its tabs can take them over");
         }
-        // Not in the shared folder for temporary files, as it is the history of the user. Another window may be
-        // importing, too.
-        let folder = profile.join(format!("import-{}", std::process::id()));
-        self.import = Some(thread::spawn(move || read_source(&source, &folder)));
+        let folder = copies(&profile);
+        self.import = Some(thread::spawn(move || {
+            // Another window may be importing, too.
+            let _lock = lock(&folder)?;
+            read_source(&source, &folder)
+        }));
         self.notify("Reading the other browser…")
     }
 
@@ -410,6 +435,40 @@ mod tests {
         assert_eq!(found.visits, [OldVisit::new("https://a.test/".into(), "Fröschе".into(), 1_655_526_400, 3)]);
         assert_eq!(found.bookmarks, [Bookmark { title: "B".into(), url: "https://b.test/".into() }]);
         assert!(!folder.join("copy").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn deletes_left_copies_that_nobody_needs() {
+        let profile = folder("left");
+        fs::create_dir_all(copies(&profile)).unwrap();
+        fs::write(copies(&profile).join("copy.sqlite"), "history").unwrap();
+        let other_window = lock(&copies(&profile)).unwrap();
+        delete_left_copies(&profile);
+        assert!(copies(&profile).exists());
+        drop(other_window);
+        delete_left_copies(&profile);
+        assert!(!copies(&profile).exists());
+        fs::remove_dir_all(profile).unwrap();
+    }
+
+    #[test]
+    fn reads_what_is_only_in_the_log() {
+        let folder = folder("log");
+        let file = folder.join("places.sqlite");
+        fs::write(&file, "").unwrap();
+        let database = Database::open(&file).unwrap();
+        for query in ["PRAGMA journal_mode = WAL", "CREATE TABLE a (b TEXT)", "INSERT INTO a VALUES ('new')"] {
+            database.query(query, |_| {}).unwrap();
+        }
+        // From an import that was interrupted.
+        let copy = folder.join("copy");
+        fs::create_dir_all(&copy).unwrap();
+        fs::write(copy.join("copy.sqlite-wal"), "old").unwrap();
+        let mut found = Vec::new();
+        with_copy(&file, &copy, |database| database.query("SELECT b FROM a", |row| found.push(row.text(0)))).unwrap();
+        assert_eq!(found, ["new"]);
+        drop(database);
         fs::remove_dir_all(folder).unwrap();
     }
 
