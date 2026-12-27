@@ -143,7 +143,11 @@ impl App {
                 entry(turn, true, Command::TurnSplit(id)),
             ]);
         } else {
-            entries.push(entry("Show next to the active tab", index != self.active, Command::SplitWith(id)));
+            entries.push(Some(MenuEntry {
+                text: format!("Show next to the active tab{}", self.split_warning(self.split_base(), &[id])).into(),
+                enabled: index != self.active,
+                command: Command::SplitWith(id),
+            }));
         }
         if has_spaces && can_pin {
             let favorite = if tab.favorite { "Remove from favorites" } else { "Add to favorites" };

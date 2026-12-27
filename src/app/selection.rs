@@ -8,7 +8,7 @@ use crate::{
     App,
     command::Command,
     session::{FolderId, Space, SpaceId},
-    split::{self, Side},
+    split::{self, Side, Split},
     start::START,
     tab::{Tab, TabId},
 };
@@ -77,7 +77,8 @@ impl App {
         first.push((format!("{name} {count} tabs"), Command::MuteTabs { ids: ids.clone(), muted }));
         first.push((format!("Copy links to {count} tabs"), Command::CopyTabLinks(ids.clone())));
         if count <= split::MAX_TABS {
-            first.push((format!("Open {count} tabs as split view"), Command::SplitTabs(ids.clone())));
+            let warning = self.split_warning(ids[0], &ids);
+            first.push((format!("Open {count} tabs as split view{warning}"), Command::SplitTabs(ids.clone())));
         }
         groups.push(first);
 
@@ -209,8 +210,10 @@ impl App {
             return Ok(());
         }
         let main = self.split_base();
-        self.leave_split(*first);
-        self.split_all(*first, others, Side::Right)?;
+        let Some(split) = Split::new(vec![*first], false, Vec::new()).with(others, *first, Side::Right) else {
+            return Ok(());
+        };
+        self.show_split(split, *first, others)?;
         // The page that the user was on keeps the keyboard.
         match self.position(main).filter(|_| ids.contains(&main)) {
             Some(index) => self.select(index),

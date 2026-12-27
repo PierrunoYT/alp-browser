@@ -37,7 +37,7 @@
   li span + span { flex: 1; color: var(--muted); font-size: 12px; }
   li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
   /* In place of the bar while the user drags a tab over the page. */
-  #landing { position: fixed; inset: 0; display: grid; place-items: center; border: 3px dashed var(--accent); background: var(--bar); font-weight: 600; }
+  #landing { position: fixed; inset: 0; display: grid; place-items: center; border: 3px dashed var(--accent); background: var(--bar); font-weight: 600; text-align: center; }
   /* A card about a tab, in place of the command bar. */
   #card { max-height: 100vh; overflow-y: auto; padding: 10px 14px 12px; border: 2px solid var(--edge); font-size: 13px; line-height: 1.4; }
   #card h1, #card h2, #card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
@@ -57,7 +57,7 @@
   <span id="hint" role="status" hidden></span>
   <ul id="offers" role="listbox" aria-label="Suggestions"></ul>
 </main>
-<div id="landing" hidden>Split view</div>
+<div id="landing" hidden></div>
 <section id="card" aria-label="Preview" hidden></section>
 
 <script>
@@ -105,7 +105,8 @@
   }
 
   const landing = document.getElementById("landing");
-  window.showLanding = () => {
+  window.showLanding = text => {
+    landing.textContent = text;
     landing.hidden = false;
     card.hidden = true;
     wantsDark = null;

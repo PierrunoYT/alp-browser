@@ -161,8 +161,8 @@ impl App {
                 if let Some(bar) = self.factory.command_bar.get() {
                     if self.command_bar.is_some() {
                         bar.evaluate_script("window.show()")?;
-                    } else if self.landing.is_some() {
-                        bar.evaluate_script("window.showLanding()")?;
+                    } else {
+                        self.fill_landing()?;
                     }
                 }
                 self.fill_card()?;
