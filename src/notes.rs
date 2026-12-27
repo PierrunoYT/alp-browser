@@ -8,14 +8,14 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     App, Panel,
-    profile::{Search, lock, read_json, replace_file},
+    profile::{Search, lock, random_name, read_json, replace_file},
 };
 
 /// How long a window that closes waits for what the user has just written.
@@ -52,13 +52,9 @@ enum Content {
     Link { title: String, url: String },
 }
 
-fn new_id() -> String {
-    format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
-}
-
 impl Note {
-    fn new(title: String) -> Self {
-        Self { id: new_id(), title, changed: crate::unix_time(), items: Vec::new() }
+    fn new(title: String) -> io::Result<Self> {
+        Ok(Self { id: random_name()?, title, changed: crate::unix_time(), items: Vec::new() })
     }
 
     /// What the list shows below the title.
@@ -142,7 +138,7 @@ impl Notes {
             };
         }
         if !is_same {
-            note.id = new_id();
+            note.id = random_name()?;
         }
         let content = serde_json::to_vec(&note)?;
         replace_file(&file(&self.folder, &note.id)?, &content)?;
@@ -196,19 +192,25 @@ impl App {
 
     /// Shows a new note, which has the page or a picture already if the user wants that.
     pub fn add_note(&mut self, title: String, item: Option<(f64, f64, NewItem)>) -> wry::Result<()> {
-        let mut note = Note::new(title);
-        note.items.extend(item.map(|(width, height, item)| {
+        let items = item.map(|(width, height, item)| {
             let content = match item {
                 NewItem::Picture(picture) => Content::Picture { picture },
                 NewItem::Link { title, url } => Content::Link { title, url },
             };
             Item { x: 24.0, y: 24.0, width, height, content }
-        }));
-        let id = note.id.clone();
-        if let Err(error) = self.notes.save(note) {
-            eprintln!("alp: cannot save a note: {error}");
-            return self.notify("Could not save the note");
-        }
+        });
+        let saved = Note::new(title).and_then(|note| {
+            let id = note.id.clone();
+            self.notes.save(Note { items: items.into_iter().collect(), ..note })?;
+            Ok(id)
+        });
+        let id = match saved {
+            Ok(id) => id,
+            Err(error) => {
+                eprintln!("alp: cannot save a note: {error}");
+                return self.notify("Could not save the note");
+            }
+        };
         if self.panel != Some(Panel::Notes) {
             self.show_panel(Panel::Notes)?;
         }
@@ -269,8 +271,8 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("alp-notes-{}", std::process::id()));
         let mut notes = Notes::new(&folder);
         assert_eq!(notes.list().unwrap(), []);
-        let mut first = Note { changed: 10, id: "a1".into(), ..Note::new("First".into()) };
-        let second = Note { changed: 20, id: "b2".into(), ..Note::new("Second".into()) };
+        let mut first = Note { changed: 10, id: "a1".into(), title: "First".into(), items: Vec::new() };
+        let second = Note { changed: 20, id: "b2".into(), title: "Second".into(), items: Vec::new() };
         notes.save(first.clone()).unwrap();
         notes.save(second.clone()).unwrap();
         assert_eq!(notes.list().unwrap(), [second.clone(), first.clone()]);
@@ -293,7 +295,7 @@ mod tests {
     fn keeps_what_both_windows_have_written() {
         let folder = std::env::temp_dir().join(format!("alp-notes-two-{}", std::process::id()));
         let (mut one, mut two) = (Notes::new(&folder), Notes::new(&folder));
-        let note = |title: &str| Note { id: "a1".into(), ..Note::new(title.into()) };
+        let note = |title: &str| Note { id: "a1".into(), title: title.into(), ..Note::default() };
         let titles = |notes: &Notes| {
             let mut titles: Vec<_> = notes.list().unwrap().into_iter().map(|note| note.title).collect();
             titles.sort();

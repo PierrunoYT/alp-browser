@@ -67,6 +67,12 @@ fn replace(path: &Path, content: &[u8], wait: bool) -> io::Result<()> {
     fs::rename(new, path)
 }
 
+/// A name that nothing else has, on no computer.
+pub fn random_name() -> io::Result<String> {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
+}
 
 /// Adds a number to the name of the file if there is one with this name already.
 pub fn free_name(path: &Path) -> PathBuf {
