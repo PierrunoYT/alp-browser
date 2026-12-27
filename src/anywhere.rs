@@ -21,6 +21,7 @@ use crate::{
     platform::{self, Sender},
     profile::{lock, random_name, read_json, replace_file},
     shell::ShellAnywhere,
+    shortcuts,
 };
 
 /// Whether the system has given Alp these keys. The settings of every window show it.
@@ -94,6 +95,11 @@ impl App {
         }
         if anywhere.lock.is_none() {
             anywhere.wait_for_lock(&self.factory.proxy);
+            return;
+        }
+        if shortcuts::is_paused() {
+            // The user may press these keys to choose them once more.
+            anywhere.shortcut = None;
             return;
         }
         let keys = self.shortcuts.anywhere();

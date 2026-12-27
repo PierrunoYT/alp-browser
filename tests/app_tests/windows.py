@@ -194,6 +194,14 @@ def test_opens_a_small_window_from_any_program():
     app.start()
     wait_for("the system did not give Alp the shortcut", works)
     wait_title("home")
+    if not MAC:
+        # The same keys once more, which now only choose the shortcut.
+        app.focus()
+        app.press_control("keys for a small window")
+        app.key("ctrl+alt+n")
+        wait_for("Alp did not learn of the keys", lambda: "Ctrl+Alt+N" in saved("shortcuts.json"))
+        app.press("settings")
+        time.sleep(0.5)
     app.press("new window")
     other = app.opened("--window")
     with app.using(other):
@@ -203,7 +211,11 @@ def test_opens_a_small_window_from_any_program():
     press = lambda: app.press_in_another_program("n", "{command down, option down}" if MAC else ["ctrl", "alt"])
     for name in ("first", "second"):
         press()
-        with app.using(app.opened("--small"), comes_to_front=True):
+        small = app.opened("--small")
+        if not MAC and not WINDOWS:
+            windows = output("pgrep", "-P", str(app.process.pid), "-f", "--", "--small").split()
+            check(len(windows) == 1, "holding the keys opens several windows")
+        with app.using(small, comes_to_front=True):
             wait_title("New tab")
             if not MAC and not WINDOWS:
                 app.focus()

@@ -19,7 +19,6 @@ use crate::{
     factory::COMMAND_BAR_PAGE,
     handover, platform,
     shell::SHELL_PAGE,
-    shortcuts,
 };
 
 /// How long new titles wait, so that a page that changes its title all the time cannot keep Alp busy.
@@ -318,8 +317,6 @@ impl App {
                     self.open_from_others(handover::receive(&folder))?;
                 }
             }
-            // The user may press these keys to choose them once more.
-            UserEvent::AnywherePressed if shortcuts::is_paused() => {}
             UserEvent::AnywherePressed => return self.run(Command::NewSmallWindow),
             UserEvent::AnywhereFree => self.take_anywhere()?,
             UserEvent::AnywhereChanged => {

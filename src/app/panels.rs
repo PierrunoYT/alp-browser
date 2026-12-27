@@ -57,7 +57,7 @@ impl App {
         self.fill_panel("")
     }
 
-    pub fn show_settings(&self) -> wry::Result<()> {
+    pub fn show_settings(&mut self) -> wry::Result<()> {
         // The list of shortcuts starts anew, and does not wait for keys anymore.
         self.record_shortcut(false);
         let engines = SearchEngine::ALL.map(|engine| (engine, engine.name()));
@@ -102,7 +102,7 @@ impl App {
     }
 
     /// Shows the settings as they are now, if they are on screen.
-    pub fn refresh_settings(&self) -> wry::Result<()> {
+    pub fn refresh_settings(&mut self) -> wry::Result<()> {
         match self.panel {
             Some(Panel::Settings) => self.show_settings(),
             Some(Panel::Welcome) => self.show_welcome(),
@@ -285,9 +285,10 @@ impl App {
     }
 
     /// Lets the keys for a new shortcut through, or stops that.
-    pub fn record_shortcut(&self, records: bool) {
+    pub fn record_shortcut(&mut self, records: bool) {
         if shortcuts::pause(records) {
             self.update_menu_bar();
+            self.update_anywhere();
         }
     }
 

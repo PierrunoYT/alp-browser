@@ -6,6 +6,7 @@
 //! shortcuts, so the settings tell the user how to make one there.
 
 use std::{
+    cell::Cell,
     env,
     error::Error,
     ffi::{c_int, c_uint},
@@ -19,7 +20,10 @@ use gtk::{
 use tao::{event_loop::EventLoopProxy, window::Window};
 use x11_dl::{
     keysym::{XK_F1, XK_0, XK_a},
-    xlib::{ControlMask, Display, GrabModeAsync, KeyPress, LockMask, Mod1Mask, Mod2Mask, ShiftMask, XEvent, Xlib},
+    xlib::{
+        ControlMask, Display, GrabModeAsync, KeyPress, KeyRelease, LockMask, Mod1Mask, Mod2Mask, ShiftMask, Time, XEvent,
+        Xlib,
+    },
 };
 
 use crate::{
@@ -40,6 +44,9 @@ struct Watched {
     code: c_int,
     modifiers: c_uint,
     proxy: EventLoopProxy<UserEvent>,
+    /// Whether the user still holds the key, and when it was up last. X11 presses a held key again and again.
+    held: Cell<bool>,
+    released: Cell<Option<Time>>,
 }
 
 /// Ends when it is dropped.
@@ -71,7 +78,8 @@ impl SystemShortcut {
         if code == 0 {
             return Err("the keyboard has no such key".into());
         }
-        let watched = Box::new(Watched { code: code.into(), modifiers, proxy: proxy.clone() });
+        let (held, released) = (Cell::new(false), Cell::new(None));
+        let watched = Box::new(Watched { code: code.into(), modifiers, proxy: proxy.clone(), held, released });
         let data = (&raw const *watched).cast_mut().cast();
         // From now on, dropping it takes back what follows.
         unsafe { ffi::gdk_window_add_filter(ptr::null_mut(), Some(watch), data) };
@@ -114,14 +122,26 @@ unsafe extern "C" fn watch(
     // It stays until `drop` has removed this.
     let watched = unsafe { &*watched.cast::<Watched>() };
     let event = unsafe { &*event.cast::<XEvent>() };
-    if event.get_type() != KeyPress {
+    let kind = event.get_type();
+    if kind != KeyPress && kind != KeyRelease {
         return ffi::GDK_FILTER_CONTINUE;
     }
     let key = unsafe { event.key };
-    let held = key.state & (ControlMask | ShiftMask | Mod1Mask);
-    if key.keycode as c_int != watched.code || held != watched.modifiers {
+    if key.keycode as c_int != watched.code {
         return ffi::GDK_FILTER_CONTINUE;
     }
-    let _ = watched.proxy.send_event(UserEvent::AnywherePressed);
+    if kind == KeyRelease {
+        watched.held.set(false);
+        watched.released.set(Some(key.time));
+        return ffi::GDK_FILTER_CONTINUE;
+    }
+    if key.state & (ControlMask | ShiftMask | Mod1Mask) != watched.modifiers {
+        return ffi::GDK_FILTER_CONTINUE;
+    }
+    // Some servers also release a held key each time, at the moment when they press it again.
+    let is_repeated = watched.held.replace(true) || watched.released.get() == Some(key.time);
+    if !is_repeated {
+        let _ = watched.proxy.send_event(UserEvent::AnywherePressed);
+    }
     ffi::GDK_FILTER_REMOVE
 }

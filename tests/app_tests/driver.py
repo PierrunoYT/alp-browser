@@ -121,7 +121,7 @@ class App:
             self.process = before
 
     def press_in_another_program(self, key, held):
-        """Presses keys while another program is in front, or none on Linux."""
+        """Presses keys while another program is in front, or none on Linux, where it holds them for a while."""
         if MAC:
             script = lambda text: output("osascript", "-e", f'tell application "System Events" to {text}')
             script('set frontmost of process "Finder" to true')
@@ -138,7 +138,8 @@ class App:
                 send_key(code, RELEASED)
         else:
             output("xdotool", "windowfocus", output("xdotool", "search", "--maxdepth", "0", "").split("\n")[0])
-            output("xdotool", "key", "+".join([*held, key]))
+            keys = "+".join([*held, key])
+            output("xdotool", "keydown", keys, "sleep", "1.5", "keyup", keys)
 
     def close(self):
         """Closes the window like a person. Alp then does what it does at the end."""
@@ -365,7 +366,7 @@ class App:
     def press_control(self, name, times=1):
         """Presses a control in the settings."""
         # The keyboard starts at the chosen search engine. On macOS, it only goes to text fields.
-        steps, y = {"restore tabs": (1, 680), "delete site data": (2, 781)}[name]
+        steps, y = {"restore tabs": (1, 680), "delete site data": (2, 781), "keys for a small window": (6, None)}[name]
         left, top, width, _ = self.bounds()
         # The settings are in the middle, and at most 800 wide.
         left += max(24, (width - 800) // 2)
