@@ -26,8 +26,8 @@ const WINDOWS_SIZES: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 80, 256];
 const LINUX_SIZE: u32 = 128;
 /// The largest size in a macOS icon. `installer/macos/build.sh` makes the smaller ones.
 const MACOS_SIZE: u32 = 1024;
-/// How much of the macOS icon the logo takes. Apple wants a tile of 824 pixels, and that of the logo has 928.
-const MACOS_LOGO: f32 = 824.0 / 928.0;
+/// How much of the macOS icon the logo takes. Apple wants a tile of 824 pixels, and that of the logo has 896.
+const MACOS_LOGO: f32 = 824.0 / 896.0;
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=build.rs");

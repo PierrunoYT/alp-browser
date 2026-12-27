@@ -1,29 +1,30 @@
 <svg viewBox="0 0 1024 1024" width="1024" height="1024" xmlns="http://www.w3.org/2000/svg">
   <title>Alp</title>
   <defs>
-    <linearGradient id="alp-sky" x1="512" y1="48" x2="512" y2="976" gradientUnits="userSpaceOnUse">
+    <linearGradient id="alp-sky" x1="512" y1="64" x2="512" y2="960" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#3568FF" />
       <stop offset="1" stop-color="#1A2FA8" />
     </linearGradient>
   </defs>
-  <rect x="48" y="48" width="928" height="928" rx="212" fill="url(#alp-sky)" />
+  <!-- Its margin is a whole pixel at 16 pixels, so that the edge stays sharp. -->
+  <rect x="64" y="64" width="896" height="896" rx="205" fill="url(#alp-sky)" />
   <!-- An edelweiss: two layers of petals of different lengths, and small buds in the middle -->
-  <g fill="#C9D6FF">
+  <g transform="translate(0 24)" fill="#C9D6FF">
     <path transform="rotate(36 512 512)" d="M512 512C408 414 408 295 512 162C616 295 616 414 512 512Z" />
     <path transform="rotate(108 512 512)" d="M512 512C408 406 408 276 512 132C616 276 616 406 512 512Z" />
     <path transform="rotate(180 512 512)" d="M512 512C408 417 408 301 512 172C616 301 616 417 512 512Z" />
     <path transform="rotate(252 512 512)" d="M512 512C408 404 408 273 512 127C616 273 616 404 512 512Z" />
     <path transform="rotate(324 512 512)" d="M512 512C408 411 408 289 512 152C616 289 616 411 512 512Z" />
   </g>
-  <g fill="#FFFFFF">
+  <g transform="translate(0 24)" fill="#FFFFFF">
     <path d="M512 512C400 396 400 255 512 97C624 255 624 396 512 512Z" />
     <path transform="rotate(72 512 512)" d="M512 512C400 404 400 273 512 127C624 273 624 404 512 512Z" />
     <path transform="rotate(144 512 512)" d="M512 512C400 397 400 258 512 102C624 258 624 397 512 512Z" />
     <path transform="rotate(216 512 512)" d="M512 512C400 400 400 264 512 112C624 264 624 400 512 512Z" />
     <path transform="rotate(288 512 512)" d="M512 512C400 406 400 276 512 132C624 276 624 406 512 512Z" />
   </g>
-  <circle cx="512" cy="512" r="122" fill="#F1B91A" />
-  <g fill="#FFD43B">
+  <circle cx="512" cy="536" r="122" fill="#F1B91A" />
+  <g transform="translate(0 24)" fill="#FFD43B">
     <circle cx="512" cy="512" r="44" />
     <circle cx="512" cy="422" r="44" />
     <circle cx="590" cy="467" r="44" />
