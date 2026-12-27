@@ -302,10 +302,11 @@ impl App {
                 // WebView2 refuses a popup with other logins than its opener, which may have closed itself since.
                 let tab = self.factory.build(None, None, request.logins)?;
                 let page = tab.page.as_ref().expect("a built tab has its page");
-                let peek = request.peek;
-                let opened = request.open(&page.webview, &page.hooks);
+                let (peek, id, events) = (request.peek, tab.id, self.factory.proxy.clone());
+                platform::open_popup(request, &page.webview, &page.hooks, move || {
+                    let _ = events.send_event(UserEvent::Closed(id));
+                })?;
                 if peek { self.peek(tab)? } else { self.add(tab)? }
-                opened?;
             }
             #[cfg(not(windows))]
             UserEvent::Opened { tab, peek: true } => self.peek(*tab)?,

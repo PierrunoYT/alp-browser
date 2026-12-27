@@ -70,7 +70,7 @@ use downloads::is_dangerous;
 pub use downloads::{
     KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, keep_for_downloads, show_in_folder,
 };
-pub use first_page::{FirstLoad, check_first, load_first, retry};
+pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
 use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, session::SpaceId};
@@ -88,11 +88,12 @@ pub enum Opener {}
 
 pub type Hooks = requests::TabBlocker;
 
-/// A request for a popup. The opening page is blocked until this is dropped, without a popup unless `open`
+/// A request for a popup. The opening page is blocked until this is dropped, without a popup unless `open_popup`
 /// has given it a tab.
 pub struct PopupRequest {
     args: ICoreWebView2NewWindowRequestedEventArgs,
     deferral: ICoreWebView2Deferral,
+    url: String,
     /// Whether the user only wants to have a look at the page.
     pub peek: bool,
     /// The tab with the page that asks.
@@ -106,20 +107,6 @@ impl Drop for PopupRequest {
         if let Err(error) = unsafe { self.deferral.Complete() } {
             eprintln!("alp: cannot complete a popup: {error}");
         }
-    }
-}
-
-impl PopupRequest {
-    /// Hands the popup its tab, which must not have loaded anything yet.
-    pub fn open(self, tab: &WebView, hooks: &Hooks) -> wry::Result<()> {
-        let mut url = PWSTR::null();
-        unsafe { self.args.Uri(&mut url) }?;
-        let webview = tab.webview();
-        let target = webview.clone();
-        Ok(hooks.prepare_popup(&webview, &take_pwstr(url), move || {
-            let request = self;
-            unsafe { request.args.SetNewWindow(&target) }
-        })?)
     }
 }
 
@@ -735,7 +722,7 @@ pub fn attach_tab(
                 let url = take_pwstr(url);
                 if user_initiated.as_bool() && !blocker.blocks_popup(&page, &url) {
                     let deferral = args.GetDeferral()?;
-                    let request = PopupRequest { args, deferral, peek: wants_peek(), opener: id, logins };
+                    let request = PopupRequest { args, deferral, url, peek: wants_peek(), opener: id, logins };
                     let _ = events.send_event(UserEvent::NewWindow(request));
                 }
                 Ok(())

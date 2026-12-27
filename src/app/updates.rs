@@ -144,8 +144,8 @@ impl App {
     fn check_first_pages(&mut self) -> wry::Result<Option<Instant>> {
         let (mut next, mut failed) = (None::<Instant>, None);
         for (index, tab) in self.tabs.iter_mut().enumerate() {
-            let Some(Page { webview, hooks, .. }) = &tab.page else { continue };
-            match platform::check_first(webview, hooks) {
+            let Some(Page { hooks, .. }) = &tab.page else { continue };
+            match platform::check_first(hooks) {
                 platform::FirstLoad::Started => {}
                 platform::FirstLoad::Waiting(due) => next = Some(next.map_or(due, |next| next.min(due))),
                 platform::FirstLoad::Failed => {

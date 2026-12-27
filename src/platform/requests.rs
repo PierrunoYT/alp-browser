@@ -80,14 +80,21 @@ pub struct TabBlocker {
     pub crashed: Rc<Cell<bool>>,
     /// Tells the user something about the page.
     notify: Rc<dyn Fn(&'static str)>,
-    blocker: Rc<Blocker>,
+    pub requests: Requests,
     scripts: Rc<RefCell<Scripts>>,
-    counter: Rc<Counter>,
+}
+
+impl Drop for TabBlocker {
+    fn drop(&mut self) {
+        // The page that wants a popup waits for it, also if the user has closed that already.
+        self.first.take();
+    }
 }
 
 /// A page that WebView2 should have started to load. Usually, it does so within a moment.
 pub struct FirstPage {
-    pub url: HSTRING,
+    /// Loads it.
+    pub start: Rc<dyn Fn()>,
     /// Whether Alp has stopped waiting for its scripts.
     pub retried: bool,
     /// When to do something about it.
@@ -106,8 +113,9 @@ struct Counter {
 
 /// The number of blocked requests, for the toolbar to show.
 pub fn blocked_requests(hooks: &TabBlocker) -> Option<u32> {
-    hooks.counter.reported.set(false);
-    Some(hooks.counter.count.get())
+    let counter = &hooks.requests.counter;
+    counter.reported.set(false);
+    Some(counter.count.get())
 }
 
 impl TabBlocker {
@@ -117,29 +125,39 @@ impl TabBlocker {
         &self,
         webview: &ICoreWebView2,
         url: &str,
-        load: impl FnOnce() -> windows::core::Result<()> + 'static,
+        load: impl FnOnce() + 'static,
     ) -> windows::core::Result<()> {
         let target = webview.clone();
-        let (blocker, counter, opening) = (self.blocker.clone(), self.counter.clone(), self.opening.clone());
+        let (Requests { blocker, counter, .. }, opening) = (self.requests.clone(), self.opening.clone());
         self.prepare(webview, url, move || {
-            unsafe {
-                target.GetDevToolsProtocolEventReceiver(w!("Fetch.requestPaused"))?
-                    .add_DevToolsProtocolEventReceived(
-                        &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |webview, args| {
-                            let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
-                            let mut event = PWSTR::null();
-                            args.ParameterObjectAsJson(&mut event)?;
-                            answer_popup(&webview, &blocker, &counter, &take_pwstr(event))
-                        })),
-                        &mut 0,
-                    )?;
-            }
             opening.set(true);
-            let parameters = json!({ "patterns": [{ "resourceType": "Document" }] });
+            let paused = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |webview, args| {
+                let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
+                let mut event = PWSTR::null();
+                let event = unsafe { args.ParameterObjectAsJson(&mut event) }.map(|()| take_pwstr(event));
+                answer_popup(&webview, &blocker, &counter, opening.get(), &event.unwrap_or_default());
+                Ok(())
+            }));
+            let listening = unsafe {
+                target
+                    .GetDevToolsProtocolEventReceiver(w!("Fetch.requestPaused"))
+                    .and_then(|receiver| receiver.add_DevToolsProtocolEventReceived(&paused, &mut 0))
+            };
             // Without this, the popup must still open.
-            let completed = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, _| load()));
-            let parameters = HSTRING::from(parameters.to_string());
-            unsafe { target.CallDevToolsProtocolMethod(w!("Fetch.enable"), &parameters, &completed) }
+            let report = |error| eprintln!("alp: cannot check the first page of a popup: {error}");
+            if let Err(error) = listening {
+                report(error);
+                load();
+                return Ok(());
+            }
+            let parameters = json!({ "patterns": [{ "resourceType": "Document" }] });
+            ask(&target, w!("Fetch.enable"), parameters, move |enabled| {
+                if let Err(error) = enabled {
+                    report(error);
+                }
+                load();
+            });
+            Ok(())
         })
     }
 
@@ -151,7 +169,7 @@ impl TabBlocker {
         url: &str,
         load: impl FnOnce() -> windows::core::Result<()> + 'static,
     ) -> windows::core::Result<()> {
-        add_scripts(webview, &self.blocker, &self.scripts, url, url, load)
+        add_scripts(webview, &self.requests.blocker, &self.scripts, url, url, load)
     }
 
     /// Replaces the scripts after the filter or the settings have changed, and then calls `next`. Waiting for
@@ -208,21 +226,26 @@ pub fn attach(
 ) -> windows::core::Result<TabBlocker> {
     let mut token = 0;
     unsafe {
-        // The address that the tab is about to show, and the ID of the navigation. Until it answers, the
-        // previous page stays, and it does so for good if the user stops this or the answer is a download.
-        let next_page = Rc::new(RefCell::new(None));
-        let starting = next_page.clone();
+        let requests = Requests {
+            blocker: blocker.clone(),
+            counter: Rc::default(),
+            next_page: Rc::default(),
+            blocked: Rc::new(blocked),
+        };
+        let (next_page, starting) = (requests.next_page.clone(), requests.next_page.clone());
         let tab = TabBlocker {
             downloads: Rc::default(),
             opening: Rc::default(),
             first: Rc::default(),
             crashed: Rc::default(),
             notify: Rc::new(notify),
-            blocker: blocker.clone(),
+            requests,
             scripts: Rc::default(),
-            counter: Rc::default(),
         };
         let (scripts, scripting, first) = (tab.scripts.clone(), blocker.clone(), tab.first.clone());
+        // Whether the first page of a popup is over, without anything to show.
+        let is_over = Rc::new(Cell::new(false));
+        let (over, opening) = (is_over.clone(), tab.opening.clone());
         webview.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |webview, args| {
                 *first.borrow_mut() = None;
@@ -233,6 +256,9 @@ pub fn attach(
                 let mut navigation = 0;
                 args.NavigationId(&mut navigation)?;
                 *starting.borrow_mut() = Some((navigation, url.clone()));
+                if over.take() {
+                    opening.set(false);
+                }
                 if !scripting.is_active_on(&url) {
                     let boost = boosts::key(&url);
                     remove_scripts(&webview, &scripts, |key| Some(key) != boost.as_deref());
@@ -241,7 +267,7 @@ pub fn attach(
             })),
             &mut token,
         )?;
-        let (loaded, counter, scripts) = (next_page.clone(), tab.counter.clone(), tab.scripts.clone());
+        let (loaded, counter, scripts) = (next_page.clone(), tab.requests.counter.clone(), tab.scripts.clone());
         let (opened, crashed) = (tab.opening.clone(), tab.crashed.clone());
         webview.add_ContentLoading(
             &ContentLoadingEventHandler::create(Box::new(move |webview, _| {
@@ -249,7 +275,7 @@ pub fn attach(
                 let Some(webview) = webview else { return Ok(()) };
                 *loaded.borrow_mut() = None;
                 if opened.take() {
-                    call_devtools(&webview, w!("Fetch.disable"), json!({}), |_| Ok(()))?;
+                    stop_pausing(&webview);
                 }
                 counter.count.set(counter.notice.take().into());
                 let url = source(&webview)?;
@@ -260,15 +286,21 @@ pub fn attach(
             })),
             &mut token,
         )?;
-        let (ended, counter) = (next_page.clone(), tab.counter.clone());
+        let (ended, counter) = (next_page, tab.requests.counter.clone());
+        let opening = tab.opening.clone();
         webview.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
-                let Some(args) = args else { return Ok(()) };
+            &NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
+                let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
                 let mut navigation = 0;
                 args.NavigationId(&mut navigation)?;
                 // Another one may have started in the meantime.
                 if ended.borrow_mut().take_if(|(next, _)| *next == navigation).is_some() {
                     counter.notice.set(false);
+                    if opening.get() {
+                        // It may still become a download, which WebView2 reports after this.
+                        is_over.set(true);
+                        stop_pausing(&webview);
+                    }
                 }
                 Ok(())
             })),
@@ -287,81 +319,6 @@ pub fn attach(
             &mut token,
         )?;
 
-        let environment = webview.cast::<ICoreWebView2_2>()?.Environment()?;
-        let all = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-        match webview.cast::<ICoreWebView2_22>() {
-            // Includes frames from other sites and workers.
-            Ok(webview) => webview.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                w!("*"),
-                all,
-                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-            )?,
-            Err(_) => webview.AddWebResourceRequestedFilter(w!("*"), all)?,
-        }
-        let requests = blocker.clone();
-        let counter = tab.counter.clone();
-        webview.add_WebResourceRequested(
-            &WebResourceRequestedEventHandler::create(Box::new(move |webview, args| {
-                let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
-                let request = args.Request()?;
-                let mut url = PWSTR::null();
-                request.Uri(&mut url)?;
-                let url = take_pwstr(url);
-                let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
-                args.ResourceContext(&mut context)?;
-                let mut method = PWSTR::null();
-                request.Method(&mut method)?;
-                let method = take_pwstr(method);
-                let is_page = context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
-                    && next_page.borrow().as_ref().is_some_and(|(_, next)| *next == url);
-                let verdict = if is_page {
-                    judge(&requests, &url, &url, "document", &method)
-                } else {
-                    judge(&requests, &source(&webview)?, &url, kind(context), &method)
-                };
-                if matches!(verdict, Verdict::Block | Verdict::Replace { .. }) {
-                    counter.count.set(counter.count.get() + 1);
-                    if !counter.reported.replace(true) {
-                        blocked();
-                    }
-                }
-                let response = match verdict {
-                    Verdict::Allow => return Ok(()),
-                    Verdict::Block if is_page => {
-                        counter.notice.set(true);
-                        let stream = SHCreateMemStream(Some(engine::BLOCKED_PAGE.as_bytes()));
-                        let headers = w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
-                        environment.CreateWebResourceResponse(stream.as_ref(), 403, w!("Blocked"), headers)?
-                    }
-                    Verdict::Redirect(url) => {
-                        // Others may carry data, which the server expects at the original address.
-                        if method != "GET" {
-                            return Ok(());
-                        }
-                        let headers = format!(
-                            "Location: {url}\r\nCache-Control: no-store\r\n{}",
-                            access_headers(&request)?
-                        );
-                        let headers = HSTRING::from(headers);
-                        environment.CreateWebResourceResponse(None, 307, w!("Redirect"), &headers)?
-                    }
-                    Verdict::Block => {
-                        environment.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?
-                    }
-                    Verdict::Replace { kind, content } => {
-                        let headers = HSTRING::from(format!(
-                            "Content-Type: {kind}\r\nCache-Control: no-store\r\n{}",
-                            access_headers(&request)?
-                        ));
-                        let stream = SHCreateMemStream(Some(&content));
-                        environment.CreateWebResourceResponse(stream.as_ref(), 200, w!("OK"), &headers)?
-                    }
-                };
-                args.SetResponse(&response)
-            })),
-            &mut token,
-        )?;
-
         // Once the page has elements, hides those that the lists name for every site.
         let hiding = blocker.clone();
         webview.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(
@@ -371,6 +328,100 @@ pub fn attach(
             &mut token,
         )?;
         Ok(tab)
+    }
+}
+
+/// What the check of each request needs.
+#[derive(Clone)]
+pub struct Requests {
+    blocker: Rc<Blocker>,
+    counter: Rc<Counter>,
+    /// The address that the tab is about to show, and the ID of the navigation. Until it answers, the previous
+    /// page stays, and it does so for good if the user stops this or the answer is a download.
+    next_page: Rc<RefCell<Option<(u64, String)>>>,
+    /// Hears when the number of blocked requests has changed since the toolbar last asked for it.
+    blocked: Rc<dyn Fn()>,
+}
+
+impl Requests {
+    /// Checks the requests of the page from now on. WebView2 forgets this when a popup gets its page, but needs the
+    /// scripts before that.
+    pub fn watch(&self, webview: &ICoreWebView2) -> windows::core::Result<()> {
+        let Self { blocker, counter, next_page, blocked } = self.clone();
+        unsafe {
+            let environment = webview.cast::<ICoreWebView2_2>()?.Environment()?;
+            let all = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+            match webview.cast::<ICoreWebView2_22>() {
+                // Includes frames from other sites and workers.
+                Ok(webview) => webview.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    w!("*"),
+                    all,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?,
+                Err(_) => webview.AddWebResourceRequestedFilter(w!("*"), all)?,
+            }
+            webview.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |webview, args| {
+                    let (Some(webview), Some(args)) = (webview, args) else { return Ok(()) };
+                    let request = args.Request()?;
+                    let mut url = PWSTR::null();
+                    request.Uri(&mut url)?;
+                    let url = take_pwstr(url);
+                    let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+                    args.ResourceContext(&mut context)?;
+                    let mut method = PWSTR::null();
+                    request.Method(&mut method)?;
+                    let method = take_pwstr(method);
+                    let is_page = context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
+                        && next_page.borrow().as_ref().is_some_and(|(_, next)| *next == url);
+                    let verdict = if is_page {
+                        judge(&blocker, &url, &url, "document", &method)
+                    } else {
+                        judge(&blocker, &source(&webview)?, &url, kind(context), &method)
+                    };
+                    if matches!(verdict, Verdict::Block | Verdict::Replace { .. }) {
+                        counter.count.set(counter.count.get() + 1);
+                        if !counter.reported.replace(true) {
+                            blocked();
+                        }
+                    }
+                    let response = match verdict {
+                        Verdict::Allow => return Ok(()),
+                        Verdict::Block if is_page => {
+                            counter.notice.set(true);
+                            let stream = SHCreateMemStream(Some(engine::BLOCKED_PAGE.as_bytes()));
+                            let headers = w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
+                            environment.CreateWebResourceResponse(stream.as_ref(), 403, w!("Blocked"), headers)?
+                        }
+                        Verdict::Redirect(url) => {
+                            // Others may carry data, which the server expects at the original address.
+                            if method != "GET" {
+                                return Ok(());
+                            }
+                            let headers = format!(
+                                "Location: {url}\r\nCache-Control: no-store\r\n{}",
+                                access_headers(&request)?
+                            );
+                            let headers = HSTRING::from(headers);
+                            environment.CreateWebResourceResponse(None, 307, w!("Redirect"), &headers)?
+                        }
+                        Verdict::Block => {
+                            environment.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?
+                        }
+                        Verdict::Replace { kind, content } => {
+                            let headers = HSTRING::from(format!(
+                                "Content-Type: {kind}\r\nCache-Control: no-store\r\n{}",
+                                access_headers(&request)?
+                            ));
+                            let stream = SHCreateMemStream(Some(&content));
+                            environment.CreateWebResourceResponse(stream.as_ref(), 200, w!("OK"), &headers)?
+                        }
+                    };
+                    args.SetResponse(&response)
+                })),
+                &mut 0,
+            )
+        }
     }
 }
 
@@ -544,13 +595,9 @@ fn read_data(address: &str) -> Option<Verdict> {
     Some(Verdict::Replace { kind: kind.to_owned(), content: BASE64_STANDARD.decode(content).ok()? })
 }
 
-/// Answers the request for the first page of a popup, which waits until then.
-fn answer_popup(
-    webview: &ICoreWebView2,
-    blocker: &Blocker,
-    counter: &Counter,
-    event: &str,
-) -> windows::core::Result<()> {
+/// Answers the request for the first page of a popup, which waits until then. If it is not `opening` anymore, this
+/// is about a frame.
+fn answer_popup(webview: &ICoreWebView2, blocker: &Blocker, counter: &Counter, opening: bool, event: &str) {
     let event: Value = serde_json::from_str(event).unwrap_or_default();
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let (id, method) = (&event["requestId"], text(&event["request"]["method"]));
@@ -564,7 +611,8 @@ fn answer_popup(
         let answer = json!({ "requestId": id, "responseCode": code, "responseHeaders": headers, "body": body });
         (w!("Fetch.fulfillRequest"), answer)
     };
-    let (action, parameters) = match judge(blocker, &url, &url, "document", &method) {
+    let verdict = if opening { judge(blocker, &url, &url, "document", &method) } else { Verdict::Allow };
+    let (action, parameters) = match verdict {
         Verdict::Block => {
             counter.notice.set(true);
             fulfill(403, "Content-Type", "text/html; charset=utf-8", engine::BLOCKED_PAGE.as_bytes())
@@ -576,7 +624,22 @@ fn answer_popup(
             (w!("Fetch.continueRequest"), json!({ "requestId": id }))
         }
     };
-    call_devtools(webview, action, parameters, |_| Ok(()))
+    let target = webview.clone();
+    ask(webview, action, parameters, move |answered| {
+        if let Err(error) = answered {
+            eprintln!("alp: cannot answer the request for a popup: {error}");
+            stop_pausing(&target);
+        }
+    });
+}
+
+/// Lets all requests go on that wait for `answer_popup`, and those that follow.
+fn stop_pausing(webview: &ICoreWebView2) {
+    ask(webview, w!("Fetch.disable"), json!({}), |stopped| {
+        if let Err(error) = stopped {
+            eprintln!("alp: cannot stop to check the first page of a popup: {error}");
+        }
+    });
 }
 
 /// Hides elements by their class or id for as long as the page is open.
@@ -635,6 +698,30 @@ pub fn run_for_user(tab: &WebView, script: &str, done: impl Fn(String) + 'static
         done(answer["result"]["value"].to_string());
         Ok(())
     })?)
+}
+
+/// Calls a method of the DevTools protocol. `done` runs once, also if that fails.
+pub fn ask(
+    webview: &ICoreWebView2,
+    method: PCWSTR,
+    parameters: Value,
+    done: impl FnOnce(windows::core::Result<Value>) + 'static,
+) {
+    let done = Rc::new(Cell::new(Some(done)));
+    let answered = done.clone();
+    let completed = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
+        if let Some(done) = answered.take() {
+            done(result.map(|()| serde_json::from_str(&answer).unwrap_or_default()));
+        }
+        Ok(())
+    }));
+    let parameters = HSTRING::from(parameters.to_string());
+    let called = unsafe { webview.CallDevToolsProtocolMethod(method, &parameters, &completed) };
+    if let Err(error) = called
+        && let Some(done) = done.take()
+    {
+        done(Err(error));
+    }
 }
 
 /// Calls a method of the DevTools protocol. `done` does not run if that fails.
