@@ -82,16 +82,17 @@ fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
     };
     if cfg!(windows) {
         let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-        if let Some(packages) = local.as_ref().and_then(|local| fs::read_dir(local.join("Packages")).ok()) {
-            let is_arc = |path: &PathBuf| {
-                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                name.starts_with("TheBrowserCompany.Arc_")
-            };
-            let arc = packages.flatten().map(|package| package.path()).find(is_arc);
-            add(arc, &[
-                ("Arc", Kind::Arc, r"LocalCache\Local\Arc\StorableSidebar.json"),
-                ("Arc", Kind::Chrome, r"LocalCache\Local\Arc\User Data"),
-            ]);
+        let packages = local.as_ref().and_then(|local| fs::read_dir(local.join("Packages")).ok());
+        for package in packages.into_iter().flatten().flatten() {
+            let name = package.file_name().to_string_lossy().into_owned();
+            if name.starts_with("TheBrowserCompany.Arc_") {
+                add(Some(package.path()), &[
+                    ("Arc", Kind::Arc, r"LocalCache\Local\Arc\StorableSidebar.json"),
+                    ("Arc", Kind::Chrome, r"LocalCache\Local\Arc\User Data"),
+                ]);
+            } else if name.starts_with("TheBrowserCompany.Dia_") {
+                add(Some(package.path()), &[("Dia", Kind::Chrome, r"LocalCache\Local\Dia\User Data")]);
+            }
         }
         add(local, &[
             ("Chrome", Kind::Chrome, r"Google\Chrome\User Data"),
@@ -99,10 +100,21 @@ fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
             ("Brave", Kind::Chrome, r"BraveSoftware\Brave-Browser\User Data"),
             ("Vivaldi", Kind::Chrome, r"Vivaldi\User Data"),
             ("Chromium", Kind::Chrome, r"Chromium\User Data"),
+            ("Comet", Kind::Chrome, r"Perplexity\Comet\User Data"),
+            ("Dia", Kind::Chrome, r"Dia\User Data"),
+            ("Helium", Kind::Chrome, r"imput\Helium\User Data"),
+            ("Thorium", Kind::Chrome, r"Thorium\User Data"),
+            ("Yandex", Kind::Chrome, r"Yandex\YandexBrowser\User Data"),
         ]);
         add(env::var_os("APPDATA").map(PathBuf::from), &[
             ("Opera", Kind::Chrome, r"Opera Software\Opera Stable"),
+            ("Opera GX", Kind::Chrome, r"Opera Software\Opera GX Stable"),
             ("Firefox", Kind::Firefox, r"Mozilla\Firefox\Profiles"),
+            ("Floorp", Kind::Firefox, r"Floorp\Profiles"),
+            ("LibreWolf", Kind::Firefox, r"LibreWolf\Profiles"),
+            ("Waterfox", Kind::Firefox, r"Waterfox\Profiles"),
+            ("Waterfox", Kind::Firefox, r"Waterfox\Waterfox\Profiles"),
+            ("Zen", Kind::Firefox, r"zen\Profiles"),
         ]);
     } else if cfg!(target_os = "macos") {
         add(env::home_dir().map(|home| home.join("Library/Application Support")), &[
@@ -113,8 +125,18 @@ fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
             ("Brave", Kind::Chrome, "BraveSoftware/Brave-Browser"),
             ("Vivaldi", Kind::Chrome, "Vivaldi"),
             ("Chromium", Kind::Chrome, "Chromium"),
+            ("Comet", Kind::Chrome, "Comet"),
+            ("Dia", Kind::Chrome, "Dia/User Data"),
+            ("Helium", Kind::Chrome, "net.imput.helium"),
+            ("Thorium", Kind::Chrome, "Thorium"),
+            ("Yandex", Kind::Chrome, "Yandex/YandexBrowser"),
             ("Opera", Kind::Chrome, "com.operasoftware.Opera"),
+            ("Opera GX", Kind::Chrome, "com.operasoftware.OperaGX"),
             ("Firefox", Kind::Firefox, "Firefox/Profiles"),
+            ("Floorp", Kind::Firefox, "Floorp/Profiles"),
+            ("LibreWolf", Kind::Firefox, "LibreWolf/Profiles"),
+            ("Waterfox", Kind::Firefox, "Waterfox/Profiles"),
+            ("Zen", Kind::Firefox, "zen/Profiles"),
         ]);
     } else {
         let config = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
@@ -124,11 +146,28 @@ fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
             ("Brave", Kind::Chrome, "BraveSoftware/Brave-Browser"),
             ("Vivaldi", Kind::Chrome, "vivaldi"),
             ("Chromium", Kind::Chrome, "chromium"),
+            ("Helium", Kind::Chrome, "net.imput.helium"),
+            ("Thorium", Kind::Chrome, "thorium"),
+            ("Yandex", Kind::Chrome, "yandex-browser"),
             ("Opera", Kind::Chrome, "opera"),
+            ("Opera GX", Kind::Chrome, "opera-gx"),
+            // New profiles are here, and older ones stay in the home folder.
+            ("Firefox", Kind::Firefox, "mozilla/firefox"),
+            ("Floorp", Kind::Firefox, "floorp"),
+            ("LibreWolf", Kind::Firefox, "librewolf/librewolf"),
+            ("Zen", Kind::Firefox, "zen"),
         ]);
         add(env::home_dir(), &[
             ("Firefox", Kind::Firefox, ".mozilla/firefox"),
             ("Firefox (Snap)", Kind::Firefox, "snap/firefox/common/.mozilla/firefox"),
+            ("Firefox (Flatpak)", Kind::Firefox, ".var/app/org.mozilla.firefox/.mozilla/firefox"),
+            ("Floorp", Kind::Firefox, ".floorp"),
+            ("LibreWolf", Kind::Firefox, ".librewolf"),
+            ("LibreWolf (Flatpak)", Kind::Firefox, ".var/app/io.gitlab.librewolf-community/.librewolf"),
+            ("Waterfox", Kind::Firefox, ".waterfox"),
+            ("Zen", Kind::Firefox, ".zen"),
+            ("Zen (Flatpak)", Kind::Firefox, ".var/app/app.zen_browser.zen/.zen"),
+            ("Zen (Flatpak)", Kind::Firefox, ".var/app/app.zen_browser.zen/zen"),
         ]);
     }
     folders
@@ -136,6 +175,8 @@ fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
 
 fn find_sources(folders: Vec<(&'static str, Kind, PathBuf)>) -> Vec<Source> {
     let mut sources = Vec::new();
+    // Some browsers have moved their folder, so that the profiles of one can be in two.
+    let mut browsers: Vec<(&str, Kind, Vec<PathBuf>)> = Vec::new();
     for (name, kind, folder) in folders {
         if kind == Kind::Arc {
             if folder.is_file() {
@@ -151,6 +192,12 @@ fn find_sources(folders: Vec<(&'static str, Kind, PathBuf)>) -> Vec<Source> {
         profiles.retain(|profile| profile.join(file).is_file());
         // Chrome keeps these for itself.
         profiles.retain(|profile| !profile.ends_with("System Profile") && !profile.ends_with("Guest Profile"));
+        match browsers.iter_mut().find(|(known, ..)| *known == name) {
+            Some((.., known)) => known.extend(profiles),
+            None => browsers.push((name, kind, profiles)),
+        }
+    }
+    for (name, kind, mut profiles) in browsers {
         profiles.sort();
         let several = profiles.len() > 1;
         sources.extend(profiles.into_iter().map(|path| {
@@ -437,6 +484,24 @@ mod tests {
         assert_eq!(found.visits, [OldVisit::new("https://a.test/".into(), "Fröschе".into(), 1_655_526_400, 3)]);
         assert_eq!(found.bookmarks, [Bookmark { title: "B".into(), url: "https://b.test/".into() }]);
         assert!(!folder.join("copy").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn tells_profiles_of_a_browser_that_moved_apart() {
+        let folder = folder("moved");
+        for profile in ["new/a.default", "old/b.default", "other/c.default"] {
+            fs::create_dir_all(folder.join(profile)).unwrap();
+            fs::write(folder.join(profile).join("places.sqlite"), "").unwrap();
+        }
+        let sources = find_sources(vec![
+            ("Zen", Kind::Firefox, folder.join("new")),
+            ("Waterfox", Kind::Firefox, folder.join("other")),
+            ("Zen", Kind::Firefox, folder.join("old")),
+            ("Floorp", Kind::Firefox, folder.join("missing")),
+        ]);
+        let names: Vec<_> = sources.iter().map(|source| &*source.name).collect();
+        assert_eq!(names, ["Zen (a.default)", "Zen (b.default)", "Waterfox"]);
         fs::remove_dir_all(folder).unwrap();
     }
 

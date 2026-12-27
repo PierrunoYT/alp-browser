@@ -22,7 +22,7 @@ The first version, for Windows, macOS and Linux.
 
 ### Pages
 
-- One box for addresses and searches, with seven search engines. `@wikipedia ferrets` searches on a website right away,
+- One box for addresses and searches, with twelve search engines. `@wikipedia ferrets` searches on a website right away,
   and you can add your own searches.
 - Ad blocking with the filter lists and scripts of uBlock Origin. You can also hide any part of a page.
 - Boosts, which change the colors, the font or the look of a website for you.
@@ -45,8 +45,8 @@ The first version, for Windows, macOS and Linux.
 
 ### Moving in and sharing
 
-- Import of bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Chromium, Firefox and Arc, and of the spaces
-  and pinned tabs of Arc.
+- Import of bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Opera GX, Chromium, Comet, Dia, Helium,
+  Thorium, Yandex, Firefox, Zen, LibreWolf, Waterfox, Floorp and Arc, and of the spaces and pinned tabs of Arc.
 - Sharing of bookmarks, boosts, searches, spaces and pinned tabs between your computers, encrypted, through a folder of
   your choice.
 - Sharing of a space, a folder or a split view with others, as a text.
