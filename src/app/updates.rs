@@ -240,6 +240,7 @@ impl App {
                 self.call_shell("refreshPanel", &())?;
             }
         }
+        self.update_anywhere();
         let changed = bookmarks_changed || blocker_changed || zoom_changed || settings != before;
         if changed { self.render() } else { Ok(()) }
     }

@@ -45,6 +45,7 @@ it, never end the process yourself.
 |`src/routes.rs`|In which space links of other programs open|
 |`src/searches.rs`|Searching on a site|
 |`src/shortcuts.rs`|Keyboard shortcuts of the user|
+|`src/anywhere.rs`|The shortcut that opens a small window from any program|
 |`src/archive.rs`|Tabs that were put away, for the archive, and those of windows that crash|
 |`src/boosts.rs`|What the user changed about the look of websites|
 |`src/bookmarks.rs`|Bookmarks|
@@ -118,6 +119,7 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
   `SessionFile` keeps its tabs, spaces and extensions. Lock a file with `profile::lock` before reading what is about to
   be changed. `reload_settings` takes over what another window has changed.
 - **Close a tab that moves to another window only when that has opened it.** `update_moving` waits for this.
+- **On macOS, any window of Alp can get the links of other programs**, also a private one. `open_links` passes them on.
 - **Drop `App` before the process exits**, so that WebView2 can save cookies, and private data on Linux goes.
 - **Never load `javascript:` addresses typed by the user.** They are searched instead.
 - **The scripts of the ad blocker must be in place before a page loads.** WebView2 adds them asynchronously,

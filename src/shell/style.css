@@ -142,7 +142,8 @@
   :root.sidebar #strip { order: 3; flex: 1; flex-direction: column; align-items: stretch; height: auto; min-height: 0; padding: 0 8px 8px; }
   :root.sidebar #new { order: -1; flex: none; display: flex; justify-content: start; gap: 8px; width: 100%; margin-bottom: 4px; padding: 0 12px; border-radius: 8px; color: var(--muted); }
   :root.sidebar #new::after { content: "New tab"; }
-  :root.sidebar #private, :root.sidebar #another { margin: auto 0 0; }
+  /* Below the spaces, which are at the bottom already. */
+  :root.sidebar #private, :root.sidebar #another { margin: 0; }
   :root.sidebar #tabs { flex-wrap: wrap; align-content: start; gap: 2px; overflow: hidden auto; }
   :root.sidebar .tab { flex: 1 0 100%; width: 100%; height: 36px; border-radius: 8px; }
   :root.sidebar .tab.small { flex: 1 0 44px; width: 44px; background: var(--hover); }
@@ -293,7 +294,10 @@
   .added { margin: 4px 0 0; padding: 0; list-style: none; }
   #shortcuts li { min-height: 34px; }
   #panel #shortcuts .text { flex: none; min-width: 150px; }
-  #panel #shortcuts .recording { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #panel #anywhere { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  #panel #anywhere[hidden] { display: none; }
+  #panel #anywhere-note { margin-top: 8px; }
+  #panel :is(#shortcuts, #anywhere) .recording { outline: 2px solid var(--accent); outline-offset: -2px; }
   #shortcuts .usual > :last-child { visibility: hidden; }
   .added li { display: flex; align-items: center; }
   .added span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

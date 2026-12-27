@@ -51,6 +51,8 @@
   $("sidebar").onchange = event => send("showSidebar", event.target.checked);
   $("archiveAfter").onchange = event => send("archiveAfter", Number(event.target.value) || null);
   $("smallWindows").onchange = event => send("useSmallWindows", event.target.checked);
+  $("smallWindowAnywhere").onchange = event => send("openSmallAnywhere", event.target.checked);
+  $("openSmall").onclick = () => send("newSmallWindow");
   $("keep-peek").onclick = () => send("keepPeek");
   $("split-peek").onclick = () => send("splitPeek");
   $("close-peek").onclick = () => send("closeActiveTab");

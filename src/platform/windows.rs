@@ -7,6 +7,7 @@
 mod downloads;
 mod first_page;
 mod profiles;
+mod system_shortcut;
 
 use std::{
     cell::Cell,
@@ -74,6 +75,7 @@ pub use downloads::{
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
+pub use system_shortcut::{SystemShortcut, has_system_shortcuts};
 use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, session::SpaceId};
 
 pub const START_HINT: &str =

@@ -9,6 +9,7 @@ compile_error!("Alp supports Windows, macOS and Linux");
 
 mod address;
 mod ai;
+mod anywhere;
 mod app;
 mod archive;
 mod blocker;
@@ -200,6 +201,12 @@ enum UserEvent {
     },
     /// Another Alp may have handed addresses over.
     HandedOver,
+    /// The user has pressed the shortcut that works in all programs.
+    AnywherePressed,
+    /// No other window of Alp has that shortcut anymore.
+    AnywhereFree,
+    /// Another window has changed it.
+    AnywhereChanged,
     /// A page asks for a popup, which needs a tab.
     #[cfg(windows)]
     NewWindow(platform::PopupRequest),
@@ -224,6 +231,8 @@ enum UserEvent {
 type Deletion = (SpaceId, bool);
 
 struct App {
+    /// Goes before the window that has the shortcut.
+    anywhere: anywhere::Anywhere,
     /// Goes before the pages that ask.
     #[cfg(windows)]
     keep_requests: Vec<platform::KeepRequest>,
@@ -461,6 +470,7 @@ impl App {
         let held = RefCell::new(blocker.is_reading().then(Held::new));
 
         let mut app = Self {
+            anywhere: anywhere::Anywhere::new(&folder, &proxy),
             #[cfg(windows)]
             keep_requests: Vec::new(),
             tabs: Vec::new(),
@@ -628,6 +638,7 @@ impl App {
                 }
             }
         }
+        app.update_anywhere();
         if app.session.is_some() {
             if let Err(error) = app.take_from_others(&folder) {
                 eprintln!("alp: cannot take links from others: {error}");

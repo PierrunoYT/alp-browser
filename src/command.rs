@@ -32,6 +32,8 @@ pub enum Command {
     ClickNewTab,
     /// Opens a window next to the main one, or the main one if that is closed.
     NewWindow,
+    /// Opens an empty small window.
+    NewSmallWindow,
     /// Opens a window that forgets everything when it is closed.
     NewPrivateWindow,
     /// Moves a tab to a window of its own, or the active one without an ID.
@@ -238,6 +240,8 @@ pub enum Command {
     UseSmallWindows(bool),
     /// After how many hours without use small windows close, or never.
     CloseSmallWindowsAfter(Option<u32>),
+    /// Whether a shortcut opens a small window from any program.
+    OpenSmallAnywhere(bool),
     /// Opens links of other programs to this site in a space.
     AddRoute {
         site: String,

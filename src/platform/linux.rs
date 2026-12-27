@@ -6,6 +6,7 @@
 
 mod filter;
 mod private_data;
+mod system_shortcut;
 
 use std::{
     cell::{Cell, RefCell},
@@ -55,6 +56,7 @@ pub use super::shortcuts::usual_keys;
 use filter::{add_scripts, set_filter, set_rules};
 pub use filter::{RuleSet, apply_filter, install_list, remove_rules, restore_filter};
 pub use private_data::{PrivateData, delete_left_private_data};
+pub use system_shortcut::{SystemShortcut, has_system_shortcuts};
 use crate::{
     FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},

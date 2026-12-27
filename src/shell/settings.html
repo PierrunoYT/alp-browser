@@ -17,7 +17,15 @@
     <button id="forget" class="text"></button>
     <h2>Several windows</h2>
     <p>The main window keeps its tabs for the next start. When you close another one, Alp puts its tabs into the archive. If the main window is closed, "New window" brings it back.</p>
-    <button id="openWindow" class="text">New window</button>
+    <div class="row">
+      <button id="openWindow" class="text">New window</button>
+      <button id="openSmall" class="text">New small window</button>
+    </div>
+    <div id="anywhere">
+      <label><input id="smallWindowAnywhere" type="checkbox">Open a small window from any program with</label>
+      <button class="text"></button>
+    </div>
+    <p id="anywhere-note" role="status"></p>
     <h2>Private windows</h2>
     <p>Alp forgets their pages, cookies and logins when you close them. Bookmarks, downloads and changed settings stay.</p>
     <button id="openPrivate" class="text">New private window</button>

@@ -71,6 +71,7 @@ def test_moves_tabs_between_windows():
     app.start()
     wait_title("home")
     app.focus()
+    time.sleep(1)
     for name in ("two", "three"):
         app.press("new tab")
         wait_title("New tab")
@@ -175,6 +176,49 @@ def test_opens_links_of_other_programs_in_a_small_window():
             close_window(small.pid) if WINDOWS else small.terminate()
             small.wait(15)
     app.focus()
+    app.start_anew()
+
+
+def test_opens_a_small_window_from_any_program():
+    app.start_anew()
+    app.stop()
+    (app.profile / "settings.json").write_text('{"small_window_anywhere": true, "check_version": false}')
+    works = lambda: json.loads(saved("shortcut/state.json") or "{}").get("works")
+    if WINDOWS:
+        # This program has the keys first.
+        check(user32.RegisterHotKey(None, 1, 3, ord("N")), "the test cannot have the shortcut")
+        app.start()
+        wait_for("Alp does not know that another program has the keys", lambda: works() is False)
+        app.stop()
+        user32.UnregisterHotKey(None, 1)
+    app.start()
+    wait_for("the system did not give Alp the shortcut", works)
+    wait_title("home")
+    app.press("new window")
+    other = app.opened("--window")
+    with app.using(other):
+        wait_title("New tab")
+        app.go(url("a", "other"))
+        wait_title("other")
+    press = lambda: app.press_in_another_program("n", "{command down, option down}" if MAC else ["ctrl", "alt"])
+    for name in ("first", "second"):
+        press()
+        with app.using(app.opened("--small"), comes_to_front=True):
+            wait_title("New tab")
+            if not MAC and not WINDOWS:
+                app.focus()
+            time.sleep(1)
+            # The address field has the keyboard already.
+            app.enter(url("a", name))
+            wait_title(name)
+            app.screenshot("small_window_anywhere")
+            app.close()
+        if name == "first":
+            # The other window has to take the shortcut over.
+            app.close()
+            app.process = other
+            time.sleep(2)
+    app.close()
     app.start_anew()
 
 

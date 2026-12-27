@@ -46,11 +46,9 @@ pub use windows::*;
 pub use bounds::layout;
 
 /// Sends events from other threads.
-#[cfg(not(target_os = "linux"))]
-struct Sender(tao::event_loop::EventLoopProxy<crate::UserEvent>);
-// The channel itself can be used by several threads. Only some of the events cannot go to another one, and the
-// threads here neither make nor receive those.
-#[cfg(not(target_os = "linux"))]
+pub struct Sender(pub tao::event_loop::EventLoopProxy<crate::UserEvent>);
+// The channel itself can be used by several threads. Only some of the events cannot go to another one, and those
+// threads neither make nor receive them.
 unsafe impl Send for Sender {}
 
 /// A part of the window, in logical pixels.

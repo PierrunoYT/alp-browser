@@ -9,6 +9,7 @@ mod dock_menu;
 mod filter;
 mod menu_bar;
 mod observers;
+mod system_shortcut;
 mod watch;
 
 use std::{
@@ -65,6 +66,7 @@ pub use menu_bar::usual_keys;
 use menu_bar::{hide_second_zoom_in, menu};
 pub use observers::has_focus;
 use observers::{FocusObserver, Observer};
+pub use system_shortcut::{SystemShortcut, has_system_shortcuts};
 pub use watch::{FolderWatch, watch_folder};
 
 pub const START_HINT: &str = "It needs macOS 12 or later.";

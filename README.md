@@ -60,6 +60,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
 - **Several windows.** Move a tab to a new window, and back to the main one. The main window keeps its tabs for the next
   start. When you close another one, its tabs go to the archive.
+- **Small windows.** Links of other programs can open in a small window, and a shortcut can open one from any program.
+  Both are off at first.
 
 ### Pages your way
 
@@ -118,6 +120,7 @@ You can change most of these in the settings.
 | Shift+click | ⇧+click | Look at the page of a link |
 | Ctrl+N | ⌘N | New window, or the main one if that is closed |
 | Ctrl+Shift+N | ⇧⌘N | New private window |
+| Ctrl+Alt+N | ⌥⌘N | New small window from any program, once you turn it on in the settings. On Linux, only with X11 |
 | Ctrl+W, Ctrl+F4 | ⌘W | Close tab |
 | Ctrl+Shift+T | ⇧⌘T | Reopen closed tab |
 | Ctrl+Shift+K | ⇧⌘K | Duplicate the tab |
@@ -201,7 +204,8 @@ You need [Rust](https://rustup.rs/) 1.92 or later, and:
 cargo run --release
 ```
 
-Addresses after `--` open at the start, `--window` opens another window, and `--private` a private one:
+Addresses after `--` open at the start. `--window` opens another window, `--small` a small one, and `--private` a
+private one:
 
 ```sh
 cargo run --release -- example.com https://www.rust-lang.org

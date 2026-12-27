@@ -98,15 +98,40 @@ class App:
         return self.others[-1]
 
     @contextmanager
-    def using(self, window):
-        """Uses another window for a while."""
+    def using(self, window, comes_to_front=False):
+        """Uses another window for a while. It may have to come to the front by itself."""
         before, self.process = self.process, window
         try:
             wait_for("the window did not open", self.title, 60)
-            self.focus()
+            if comes_to_front and WINDOWS:
+                wait_for("the window is not in front", lambda: user32.GetForegroundWindow() == self.window())
+            elif comes_to_front and MAC:
+                wait_for("the window is not in front", lambda: self.script("get frontmost") == "true")
+            else:
+                self.focus()
             yield
         finally:
             self.process = before
+
+    def press_in_another_program(self, key, held):
+        """Presses keys while another program is in front, or none on Linux."""
+        if MAC:
+            script = lambda text: output("osascript", "-e", f'tell application "System Events" to {text}')
+            script('set frontmost of process "Finder" to true')
+            time.sleep(0.5)
+            script(f'keystroke "{key}" using {held}')
+        elif WINDOWS:
+            user32.ShowWindow(wintypes.HWND(self.window()), 6)
+            wait_for("Alp is still in front", lambda: user32.GetForegroundWindow() != self.window())
+            codes = [KEYS[name] for name in held] + [ord(key.upper())]
+            for code in codes:
+                send_key(code)
+            time.sleep(0.05)
+            for code in reversed(codes):
+                send_key(code, RELEASED)
+        else:
+            output("xdotool", "windowfocus", output("xdotool", "search", "--maxdepth", "0", "").split("\n")[0])
+            output("xdotool", "key", "+".join([*held, key]))
 
     def close(self):
         """Closes the window like a person. Alp then does what it does at the end."""

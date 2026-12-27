@@ -116,7 +116,23 @@ impl Combination {
             Key::PageUp | Key::PageDown => ctrl || alt || cmd,
         }
     }
+
+    /// Whether this can be a shortcut in all programs. With only one other key, it would take too many from them.
+    fn is_possible_anywhere(self) -> bool {
+        let Modifiers { ctrl, shift, alt, cmd } = self.modifiers;
+        if cmd && !cfg!(target_os = "macos") {
+            return false;
+        }
+        let held = [ctrl, shift, alt, cmd].into_iter().filter(|held| *held).count();
+        let is_key = matches!(self.key, Key::Function(1..=12) | Key::Char('a'..='z' | '0'..='9'));
+        is_key && held > 1 && (ctrl || cmd)
+    }
 }
+
+/// The ID of the shortcut that opens a small window from any program. It is not in `actions`, as the system tells
+/// when somebody presses it.
+pub const ANYWHERE: &str = "smallWindowAnywhere";
+const USUAL_ANYWHERE: &str = if cfg!(target_os = "macos") { "Alt+Cmd+N" } else { "Ctrl+Alt+N" };
 
 pub struct Action {
     pub id: &'static str,
@@ -134,6 +150,7 @@ pub fn actions() -> Vec<Action> {
         ("undo", "Undo closing or moving tabs", Command::Undo),
         ("duplicateTab", "Duplicate tab", Command::DuplicateTab(None)),
         ("newWindow", "New window", Command::NewWindow),
+        ("smallWindow", "New small window", Command::NewSmallWindow),
         ("privateWindow", "New private window", Command::NewPrivateWindow),
         ("moveToNewWindow", "Move tab to a new window", Command::MoveToNewWindow(None)),
         ("moveToMain", "Move tab to the main window", Command::MoveToMain(None)),
@@ -218,7 +235,6 @@ pub fn pause(paused: bool) -> bool {
     CURRENT.with_borrow_mut(|current| std::mem::replace(&mut current.paused, paused) != paused)
 }
 
-#[cfg(target_os = "macos")]
 pub fn is_paused() -> bool {
     CURRENT.with_borrow(|current| current.paused)
 }
@@ -257,11 +273,24 @@ impl Shortcuts {
         self.own.get(id).map(String::as_str)
     }
 
+    /// The one that opens a small window from any program.
+    pub fn anywhere(&self) -> Combination {
+        let own = self.of(ANYWHERE).and_then(Combination::parse).filter(|keys| keys.is_possible_anywhere());
+        own.or_else(|| Combination::parse(USUAL_ANYWHERE)).expect("the usual one is a combination")
+    }
+
     /// Gives an action another shortcut, or none for an empty text. Another action loses it. Returns `false` if the
     /// combination cannot be one.
     pub fn set(&mut self, id: &str, keys: &str) -> io::Result<bool> {
-        let is_possible = keys.is_empty() || Combination::parse(keys).is_some_and(Combination::is_possible);
-        if !is_possible || !actions().iter().any(|action| action.id == id) {
+        if id == ANYWHERE && keys.is_empty() {
+            // A checkbox turns this one off.
+            return self.reset(id).map(|()| true);
+        }
+        let is_possible = keys.is_empty()
+            || Combination::parse(keys).is_some_and(|keys| {
+                if id == ANYWHERE { keys.is_possible_anywhere() } else { keys.is_possible() }
+            });
+        if !is_possible || id != ANYWHERE && !actions().iter().any(|action| action.id == id) {
             return Ok(false);
         }
         self.change(|own| {
@@ -370,6 +399,25 @@ mod tests {
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), None);
         pause(false);
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), usual);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_shortcut_for_all_programs_apart() {
+        let folder = std::env::temp_dir().join(format!("alp-shortcut-anywhere-{}", std::process::id()));
+        let mut shortcuts = Shortcuts::open(&folder);
+        assert_eq!(shortcuts.anywhere().to_string(), USUAL_ANYWHERE);
+        for text in ["E", "Ctrl+E", "Alt+Shift+E", "F8", "Ctrl+F8", "Ctrl+Alt+Left", "Ctrl+Shift+Tab", "Ctrl+Alt+,"] {
+            assert!(!shortcuts.set(ANYWHERE, text).unwrap(), "{text}");
+        }
+        for text in ["Ctrl+Alt+E", "Ctrl+Shift+1", "Ctrl+Shift+F8"] {
+            assert!(shortcuts.set(ANYWHERE, text).unwrap(), "{text}");
+            assert_eq!(Shortcuts::open(&folder).anywhere().to_string(), text);
+        }
+        // Alp itself does not wait for these keys.
+        assert_eq!(resolve(keys("Ctrl+Shift+F8"), None), None);
+        assert!(shortcuts.set(ANYWHERE, "").unwrap());
+        assert_eq!(shortcuts.anywhere().to_string(), USUAL_ANYWHERE);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

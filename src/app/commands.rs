@@ -20,6 +20,7 @@ use crate::{
     session::{self, SavedTab},
     share,
     shell::{EditedTab, Offer, SuggestedPage, Suggestions},
+    shortcuts,
     split::{self, Side},
     start::START,
     tab::{Page, Tab, TabId},
@@ -238,6 +239,11 @@ impl App {
             Command::CloseSmallWindowsAfter(hours) => {
                 self.change_settings(|settings| settings.small_windows_after = hours)?;
             }
+            Command::OpenSmallAnywhere(open) => {
+                self.change_settings(|settings| settings.small_window_anywhere = open)?;
+                self.change_anywhere();
+                self.refresh_settings()?;
+            }
             // Other windows have spaces of their own, and the rules are for those of the main one.
             Command::AddRoute { .. } | Command::RemoveRoute(_) if self.session.is_none() => {
                 self.notify("Do this in the window that keeps your tabs")?;
@@ -279,12 +285,22 @@ impl App {
                 self.show_settings()?;
             }
             Command::RecordShortcut(records) => self.record_shortcut(records && self.panel == Some(Panel::Settings)),
+            // The system would take these keys away from what they do in Alp.
+            Command::SetShortcut { id, keys } if id == shortcuts::ANYWHERE && self.action_with(&keys).is_some() => {
+                let action = self.action_with(&keys).unwrap_or_default();
+                self.show_settings()?;
+                self.notify(&format!("Alp uses these keys for \"{action}\""))?;
+            }
             Command::SetShortcut { id, keys } => {
                 let result = self.shortcuts.set(&id, &keys);
                 self.record_shortcut(false);
                 self.update_menu_bar();
+                self.change_anywhere();
                 match result {
                     Ok(true) => {}
+                    Ok(false) if id == shortcuts::ANYWHERE => {
+                        self.notify("This needs a letter, a digit or F1 to F12, and two others such as Ctrl and Alt")?;
+                    }
                     Ok(false) => self.notify("These keys are needed for something else. Add Ctrl, Shift or others.")?,
                     Err(error) => {
                         eprintln!("alp: cannot save the shortcut: {error}");
@@ -319,6 +335,7 @@ impl App {
             }
             Command::AskCommandBar(_) | Command::ResizeCommandBar(_) => {}
             Command::NewWindow => self.open_window(Kind::Another)?,
+            Command::NewSmallWindow => self.open_window(Kind::Small)?,
             Command::NewPrivateWindow => self.open_window(Kind::Private)?,
             Command::MoveToNewWindow(id) => {
                 if let Some(index) = id.map_or(Some(main), |id| self.position(id)) {

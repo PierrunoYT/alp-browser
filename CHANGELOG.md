@@ -20,6 +20,8 @@ The first version, for Windows, macOS and Linux.
   others go to the archive when you close them.
 - Private windows that forget their pages, cookies and logins when you close them.
 - Small windows for links of other programs. You can choose in which space such links open.
+- A shortcut that opens a small window from any program. This is off until you turn it on in the settings. On Linux with
+  Wayland, your desktop has to start `alp --small` instead.
 - Undo for closing and moving tabs.
 
 ### Pages

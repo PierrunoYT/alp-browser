@@ -186,6 +186,7 @@ impl App {
         add(true, "New space", Command::AddSpace);
         add(true, "Show or hide sidebar", Command::ToggleSidebar);
         add(true, "New window", Command::NewWindow);
+        add(true, "New small window", Command::NewSmallWindow);
         add(true, "New private window", Command::NewPrivateWindow);
         let main = self.behind_peek().unwrap_or(self.active);
         add(self.can_move_to_new(main), "Move tab to a new window", Command::MoveToNewWindow(None));

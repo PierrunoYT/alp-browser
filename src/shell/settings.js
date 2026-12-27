@@ -33,7 +33,7 @@
   function record(id) {
     recording = id;
     send("recordShortcut", id !== null);
-    for (const item of $("shortcuts").children) {
+    for (const item of [...$("shortcuts").children, $("anywhere")]) {
       const button = item.querySelector(".text");
       button.classList.toggle("recording", item.dataset.id === id);
       button.textContent = item.dataset.id === id ? "Press keys…" : shownKeys(item.dataset.keys);
@@ -89,16 +89,36 @@
       return item;
     }));
   }
+  // The shortcut that the system gives to Alp in all programs.
+  const ANYWHERE = "smallWindowAnywhere";
+  $("anywhere").dataset.id = ANYWHERE;
+  function showAnywhere({ possible, on, keys, taken }) {
+    const button = $("anywhere").querySelector("button");
+    $("anywhere").hidden = !possible;
+    $("anywhere").dataset.keys = keys;
+    $(ANYWHERE).checked = on;
+    button.textContent = shownKeys(keys);
+    button.title = button.ariaLabel = `Click to press other keys than ${shownKeys(keys)}`;
+    button.classList.remove("recording");
+    button.onclick = () => record(recording === ANYWHERE ? null : ANYWHERE);
+    button.onblur = () => { if (recording === ANYWHERE) record(null); };
+    const altGr = navigator.platform.startsWith("Win") ? " AltGr counts as Ctrl and Alt." : "";
+    $("anywhere-note").textContent =
+      !possible ? 'To open a small window from any program, give the command "alp --small" a shortcut in the settings of your desktop. Wayland does not let Alp do this.'
+      : taken ? "Another program has these keys. Click them to press others."
+      : `This works while any window of Alp is open.${altGr}`;
+  }
   $("floatVideos").onchange = event => send("floatVideos", event.target.checked);
   $("developerMode").onchange = event => send("setDeveloperMode", event.target.checked);
   $("recentTabs").onchange = event => send("useRecentTabs", event.target.checked);
   $("peekFromPinned").onchange = event => send("peekFromPinned", event.target.checked);
   $("smallWindowsAfter").onchange = event => send("closeSmallWindowsAfter", event.target.value ? Number(event.target.value) : null);
-  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, small_windows, small_windows_after, peek_from_pinned, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
+  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, small_windows, small_windows_after, anywhere, peek_from_pinned, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
     $("floatVideos").checked = !!float_videos;
     $("float-videos").hidden = !sidebar || float_videos === null;
     $("developerMode").checked = developer_mode;
     fillShortcuts(shortcuts);
+    showAnywhere(anywhere);
     if (searches.some(([name]) => name === $("search-name").value.trim().replace(/^@+/, ""))) $("search-name").value = $("search-address").value = "";
     $("searches").replaceChildren(...searches.map(([name, address]) => removableItem(`@${name}: ${address}`, () => send("removeSearch", name))));
     $("recentTabs").checked = recent_tabs;
