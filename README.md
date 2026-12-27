@@ -158,9 +158,14 @@ delete them. To erase them, close Alp and delete these folders:
 | macOS | `Application Support/dev.pierruno.alp`, `WebKit/dev.pierruno.alp`, `Caches/dev.pierruno.alp` and `HTTPStorages/dev.pierruno.alp.binarycookies` in `~/Library` |
 | Linux | `$XDG_DATA_HOME/alp`, or `~/.local/share/alp` if `XDG_DATA_HOME` is not set |
 
-What websites save in a private window does not go there. On Linux, it is in memory, in a folder in `/dev/shm` that Alp
-deletes when the window closes, or at the next start if the window could not close properly. If memory runs low, Linux
-may move parts of it to the swap space on the disk. Without such a folder, private windows do not open.
+Alp does not encrypt these folders. They also contain the password with which you share with your other computers, the
+key for your language model and the address of your calendar, all as plain text. Whoever can read the folders or a
+backup of them has these, too.
+
+What websites save in a private window does not go into these folders. On Linux, it is in memory, in a folder in
+`/dev/shm` that Alp deletes when the window closes, or at the next start if the window could not close properly. If
+memory runs low, Linux may move parts of it to the swap space on the disk. Without such a folder, private windows do not
+open.
 
 Websites and your network still see your visits, also those of private windows.
 
