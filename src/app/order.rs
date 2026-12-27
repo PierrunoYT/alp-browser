@@ -73,9 +73,10 @@ impl App {
     }
 
     pub fn toggle_pin(&mut self, index: usize) -> wry::Result<()> {
-        if self.tabs[index].pinned {
+        let Tab { pinned, favorite, space, .. } = self.tabs[index];
+        if pinned {
             // A favorite was in all spaces, and now is in the one where the user sees it.
-            let space = if self.has_spaces() { self.space } else { self.tabs[index].space };
+            let space = if favorite && self.has_spaces() { self.space } else { space };
             self.bring_into(index, space)?;
             // In front of the others that are not pinned.
             self.reorder(index, 0, Tab::unpin)

@@ -186,7 +186,7 @@
     arrangeTabs(next);
     showSpaces(next);
     const place = next.tabs.findIndex(tab => tab.id === next.active);
-    if (switched || place !== shownPlace) tabs.get(next.active).scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (switched || place !== shownPlace) tabs.get(next.active)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     shownPlace = place;
     if (switched) $("find").hidden = true;
 

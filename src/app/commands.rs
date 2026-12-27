@@ -98,6 +98,11 @@ impl App {
         let shown = self.shown_tabs();
         let main = self.behind_peek().unwrap_or(self.active);
         let place = shown.iter().position(|index| *index == main).unwrap_or_default();
+        // The tab next to the active one, where the first one follows the last one.
+        let neighbor = |backwards| {
+            let count = shown.len().max(1);
+            shown.get((place + if backwards { count - 1 } else { 1 }) % count).copied()
+        };
         let page = self.tabs[self.active].webview();
         match command {
             Command::Ready => match self.panel {
@@ -351,13 +356,18 @@ impl App {
                     self.select(*index)?;
                 }
             }
-            Command::SelectLastTab => self.select(shown[shown.len() - 1])?,
+            Command::SelectLastTab => {
+                if let Some(index) = shown.last() {
+                    self.select(*index)?;
+                }
+            }
             Command::NextRecentTab { backwards } if self.has_spaces() && self.settings.get().recent_tabs => {
                 self.select_recent(backwards)?;
             }
             Command::NextRecentTab { backwards } => {
-                let step = if backwards { shown.len() - 1 } else { 1 };
-                self.select(shown[(place + step) % shown.len()])?;
+                if let Some(index) = neighbor(backwards) {
+                    self.select(index)?;
+                }
             }
             #[cfg(target_os = "macos")]
             Command::Quit => return Ok(self.waits_for_note()),
@@ -388,8 +398,11 @@ impl App {
             Command::UseRecentTabs(recent) => {
                 self.change_settings(|settings| settings.recent_tabs = recent)?;
             }
-            Command::NextTab => self.select(shown[(place + 1) % shown.len()])?,
-            Command::PreviousTab => self.select(shown[(place + shown.len() - 1) % shown.len()])?,
+            Command::NextTab | Command::PreviousTab => {
+                if let Some(index) = neighbor(command == Command::PreviousTab) {
+                    self.select(index)?;
+                }
+            }
             Command::MoveTab { id, index } => {
                 if let Some(from) = self.shown_place(id) {
                     self.move_tab(from, index)?;

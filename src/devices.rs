@@ -519,8 +519,8 @@ impl App {
     fn drop_shared_tab(&mut self, space: &str, url: &str) -> wry::Result<()> {
         let Some(index) = self.shared_tab(space, url) else { return Ok(()) };
         if self.tabs[index].page.is_some() || self.tabs.len() == 1 {
-            self.tabs[index].unpin();
-            return Ok(());
+            // Also brings a favorite into the space on screen, which may have no other tab.
+            return self.toggle_pin(index);
         }
         self.close(index).map(|_| ())
     }
