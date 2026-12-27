@@ -105,6 +105,11 @@ impl App {
             .collect()
     }
 
+    /// Whether the tab has a player, also while that is paused, or a video in a small window.
+    pub fn has_player(&self, id: TabId) -> bool {
+        self.floating.contains(&id) || self.controlled.iter().any(|controlled| controlled.tab == id)
+    }
+
     pub fn control_media(&self, id: TabId, action: Action) -> wry::Result<()> {
         let Some(Page { webview, .. }) = self.position(id).and_then(|index| self.tabs[index].page.as_ref()) else {
             return Ok(());

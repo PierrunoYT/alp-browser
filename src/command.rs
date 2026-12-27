@@ -234,6 +234,8 @@ pub enum Command {
     OpenArchived(String),
     /// After how many hours to archive tabs, or never.
     ArchiveAfter(Option<u32>),
+    /// After how many minutes to let unused tabs sleep, or never.
+    SleepAfter(Option<u32>),
     /// Whether to open links of other programs in small windows.
     #[cfg(not(target_os = "macos"))]
     UseSmallWindows(bool),

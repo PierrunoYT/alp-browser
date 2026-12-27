@@ -87,6 +87,8 @@ pub struct Settings {
     pub sidebar_width: u32,
     /// After how many hours Alp archives tabs that the user does not look at.
     pub archive_after: Option<u32>,
+    /// After how many minutes tabs sleep that the user does not look at.
+    pub sleep_after: Option<u32>,
     /// Whether links of other programs open in a small window of their own.
     pub small_windows: bool,
     /// After how many hours without use such a window closes.
@@ -122,6 +124,8 @@ impl Default for Settings {
             sidebar: false,
             sidebar_width: 250,
             archive_after: None,
+            // WebView2 only stops the pages. In WebKit, they load again, so only those of the day before sleep.
+            sleep_after: Some(if cfg!(windows) { 2 * 60 } else { 12 * 60 }),
             small_windows: false,
             small_windows_after: Some(6),
             peek_from_pinned: true,

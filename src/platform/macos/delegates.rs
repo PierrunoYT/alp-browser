@@ -5,7 +5,7 @@
 //! What WebKit asks and tells about the pages of a tab.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fs,
     path::{Path, PathBuf},
     ptr,
@@ -59,6 +59,8 @@ pub struct NavigationDelegateIvars {
     pub notice: RefCell<Option<String>>,
     /// The entry of the page on screen in the history.
     pub on_screen: RefCell<Option<Retained<WKBackForwardListItem>>>,
+    /// Whether the page on screen is the answer to what a form has sent, and whether the next one is.
+    pub from_form: Cell<(bool, bool)>,
 }
 
 define_class!(
@@ -117,7 +119,13 @@ define_class!(
             let NavigationDelegateIvars { inner, id, blocker, scripts, proxy, .. } = self.ivars();
             // The page itself starts over with its own scripts, and a new window has none of these.
             let is_page = unsafe { action.targetFrame() }.map(|frame| unsafe { frame.isMainFrame() });
-            let url = unsafe { action.request() }.URL().and_then(|url| url.absoluteString());
+            let request = unsafe { action.request() };
+            let url = request.URL().and_then(|url| url.absoluteString());
+            if is_page == Some(true) {
+                let sends = request.HTTPMethod().is_some_and(|method| !method.isEqualToString(ns_string!("GET")));
+                let from_form = &self.ivars().from_form;
+                from_form.set((from_form.get().0, sends));
+            }
             let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
             let held = unsafe { action.modifierFlags() };
             let has_command = held.contains(NSEventModifierFlags::Command);
@@ -176,6 +184,8 @@ define_class!(
         fn committed(&self, webview: &WKWebView, navigation: Option<&WKNavigation>) {
             let NavigationDelegateIvars { inner, id, proxy, counter, notice, on_screen, .. } = self.ivars();
             *on_screen.borrow_mut() = unsafe { webview.backForwardList().currentItem() };
+            let from_form = &self.ivars().from_form;
+            from_form.set((from_form.get().1, from_form.get().1));
             // The notice stands for one blocked request.
             counter.count.set(notice.take().is_some().into());
             // WebKit has none for some pages that it had kept in memory, and wry cannot take that.

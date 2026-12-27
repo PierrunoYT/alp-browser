@@ -231,6 +231,7 @@ impl App {
                     title: tab.shown_name(),
                     icon: &tab.icon,
                     loading: tab.loading,
+                    sleeping: tab.sleeping,
                     playing: tab.playing,
                     muted: tab.muted,
                     pinned: tab.pinned,

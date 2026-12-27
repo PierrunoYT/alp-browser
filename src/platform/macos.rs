@@ -32,7 +32,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
 use objc2_web_kit::{
-    WKContentWorld, WKFindConfiguration, WKFindResult, WKUserContentController, WKWebView, WKWebViewConfiguration,
+    WKContentWorld, WKFindConfiguration, WKFindResult, WKMediaCaptureState, WKUserContentController, WKWebView, WKWebViewConfiguration,
     WKWebsiteDataRecord, WKWebsiteDataStore,
 };
 use tao::{
@@ -372,7 +372,7 @@ pub struct Hooks {
     scripts: TabScripts,
     counter: Rc<Counter>,
     _observer: Retained<Observer>,
-    _navigation: Retained<NavigationDelegate>,
+    navigation: Retained<NavigationDelegate>,
     _ui: Retained<UiDelegate>,
 }
 
@@ -403,6 +403,7 @@ pub fn attach_tab(
                 counter: counter.clone(),
                 notice: RefCell::default(),
                 on_screen: RefCell::default(),
+                from_form: Cell::default(),
             },
         );
         webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*navigation)));
@@ -410,7 +411,7 @@ pub fn attach_tab(
         let ui = UiDelegate::new(mtm, ui, id, proxy.clone());
         webview.setUIDelegate(Some(ProtocolObject::from_ref(&*ui)));
         let observer = Observer::new(mtm, webview, id, proxy.clone());
-        Ok(Hooks { id, scripts, counter, _observer: observer, _navigation: navigation, _ui: ui })
+        Ok(Hooks { id, scripts, counter, _observer: observer, navigation, _ui: ui })
     }
 }
 
@@ -432,6 +433,34 @@ pub fn blocked_requests(hooks: &Hooks) -> Option<u32> {
 
 pub fn is_loading(tab: &WebView) -> bool {
     unsafe { tab.webview().isLoading() }
+}
+
+/// The history of a tab, with where the user has scrolled to on each page.
+pub type PageState = Retained<AnyObject>;
+
+pub fn page_state(tab: &WebView) -> Option<PageState> {
+    unsafe { tab.webview().interactionState() }
+}
+
+/// Loads the page that a tab has shown, with its history. Returns whether there is one.
+pub fn restore_page(tab: &WebView, state: &PageState) -> bool {
+    let webview = tab.webview();
+    unsafe {
+        webview.setInteractionState(Some(state));
+        webview.backForwardList().currentItem().is_some()
+    }
+}
+
+/// Whether the page uses the camera or the microphone, also if that is muted.
+pub fn is_capturing(tab: &WebView) -> bool {
+    let webview = tab.webview();
+    let states = unsafe { [webview.cameraCaptureState(), webview.microphoneCaptureState()] };
+    states.iter().any(|state| *state != WKMediaCaptureState::None)
+}
+
+/// Whether the page is the answer to what a form has sent.
+pub fn is_from_form(hooks: &Hooks) -> bool {
+    hooks.navigation.ivars().from_form.get().0
 }
 
 pub fn reload_without_cache(tab: &WebView, _hooks: &Hooks, _page: &str) -> wry::Result<()> {

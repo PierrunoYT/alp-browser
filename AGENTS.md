@@ -65,6 +65,7 @@ it, never end the process yourself.
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
+|`src/sleep.js`|What speaks against letting a page sleep, for `src/app/sleep.rs`|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|
 |`src/calendar.rs`, `src/calendar.html`, `src/calendar.js`|The next event in the sidebar. `node tests/calendar.js` tests the last one|
 |`src/extensions.rs`, `src/extensions.html`|Browser extensions on Windows|

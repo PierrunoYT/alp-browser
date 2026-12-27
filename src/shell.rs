@@ -93,6 +93,9 @@ pub struct ShellSettings<'a> {
     pub bookmarks_bar: bool,
     pub sidebar: bool,
     pub archive_after: Option<u32>,
+    pub sleep_after: Option<u32>,
+    /// Whether the pages of sleeping tabs load again.
+    pub sleep_reloads: bool,
     /// `None` if the system has none.
     pub small_windows: Option<bool>,
     pub small_windows_after: Option<u32>,
@@ -189,6 +192,8 @@ pub struct ShellTab<'a> {
     pub title: &'a str,
     pub icon: &'a str,
     pub loading: bool,
+    /// Whether the page has stopped to save memory.
+    pub sleeping: bool,
     pub playing: bool,
     pub muted: bool,
     pub pinned: bool,

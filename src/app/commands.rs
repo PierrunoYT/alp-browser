@@ -233,6 +233,10 @@ impl App {
                 self.change_settings(|settings| settings.archive_after = hours)?;
                 self.next_archive_check = Instant::now();
             }
+            Command::SleepAfter(minutes) => {
+                self.change_settings(|settings| settings.sleep_after = minutes)?;
+                self.next_sleep_check = Instant::now();
+            }
             #[cfg(not(target_os = "macos"))]
             Command::UseSmallWindows(small) => {
                 self.change_settings(|settings| settings.small_windows = small)?;

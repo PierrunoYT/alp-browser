@@ -16,6 +16,8 @@ The first version, for Windows, macOS and Linux.
 - A command bar that finds tabs, bookmarks, visited pages and everything that Alp can do.
 - Split view with up to four pages, and previews of links in front of the page you are on.
 - An archive for tabs that you have not looked at for a while.
+- Tabs that you do not use for some hours sleep, which saves memory, and wake up when you select them. On macOS and Linux,
+  their pages load again then. Favorites, and tabs that play something or that you have typed in, stay awake.
 - Private windows that forget their pages, cookies and logins when you close them.
 - Small windows for links of other programs, on Windows and Linux. You can choose in which space such links open.
 - Undo for closing and moving tabs.

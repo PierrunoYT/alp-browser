@@ -59,6 +59,8 @@ impl App {
             bookmarks_bar,
             sidebar,
             archive_after,
+            sleep_after: self.settings.get().sleep_after,
+            sleep_reloads: cfg!(not(windows)),
             small_windows: cfg!(not(target_os = "macos")).then(|| self.settings.get().small_windows),
             small_windows_after: self.settings.get().small_windows_after,
             peek_from_pinned: self.settings.get().peek_from_pinned,

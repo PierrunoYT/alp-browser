@@ -161,6 +161,9 @@ class Server(BaseHTTPRequestHandler):
                         f'<div style="height: 3000px"></div><p>Another one:</p><div id="quote">{text}</div>'
                         '<div style="height: 3000px"></div><script>addEventListener("load", () => '
                         'setTimeout(() => fetch("scrolled?y=" + Math.round(scrollY)), 1500));</script>')
+        if "draft" in query:
+            # As if the user had typed something.
+            content += '<textarea id="draft"></textarea><script>draft.value = "ferret";</script>'
         if "keep" in query:
             # Tells what the site has kept from the visit before, and by which page.
             content += (f'<script>fetch("stored?by={name}&had=" + localStorage.kept);'

@@ -161,12 +161,13 @@
       if (!open.has(id)) { tab.remove(); tabs.delete(id); }
     }
     if (renamed !== null && !open.has(renamed)) closeTabForm(false);
-    for (const { id, title, icon, loading, playing, muted, pinned, letter, folder, away, beside, unread, calendar } of next.tabs) {
+    for (const { id, title, icon, loading, sleeping, playing, muted, pinned, letter, folder, away, beside, unread, calendar } of next.tabs) {
       const tab = tabs.get(id) ?? createTab(id);
       const text = title || "New tab";
       tab.firstChild.textContent = letter ?? (icon ? `${icon} ${text}` : text);
-      tab.title = text;
-      tab.ariaLabel = pinned ? `${text}, pinned` : null;
+      tab.title = sleeping ? `${text}\nSleeps to save memory, and wakes up when you select it` : text;
+      tab.ariaLabel = pinned || sleeping ? `${text}${pinned ? ", pinned" : ""}${sleeping ? ", sleeping" : ""}` : null;
+      tab.classList.toggle("sleeping", sleeping);
       tab.hidden = false;
       tab.classList.toggle("pinned", pinned);
       tab.classList.toggle("small", letter !== null);

@@ -149,6 +149,14 @@ enum UserEvent {
         text: String,
         question: String,
     },
+    /// What a page says about letting it sleep.
+    Rested {
+        id: TabId,
+        answer: String,
+    },
+    /// WebView2 has stopped the page of an unused tab.
+    #[cfg(windows)]
+    Suspended(TabId),
     /// The selected text of the page at this address and what is around it, for a link to it.
     QuoteRead {
         id: TabId,
@@ -308,6 +316,7 @@ struct App {
     session: Option<SessionFile>,
     archive: Archive,
     next_archive_check: Instant,
+    next_sleep_check: Instant,
     /// Only the window that keeps its tabs saves this.
     placement_file: PlacementFile,
     placement: Placement,
@@ -498,6 +507,7 @@ impl App {
             session,
             archive: Archive::new(&folder),
             next_archive_check: Instant::now(),
+            next_sleep_check: Instant::now(),
             placement_file,
             placement,
             moves: Moves::default(),

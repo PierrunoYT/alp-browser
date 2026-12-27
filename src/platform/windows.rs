@@ -29,7 +29,7 @@ use webview2_com::{
     IsDocumentPlayingAudioChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, ProcessFailedEventHandler, SaveFileSecurityCheckStartingEventHandler,
-    SourceChangedEventHandler, StateChangedEventHandler, WindowCloseRequestedEventHandler,
+    SourceChangedEventHandler, StateChangedEventHandler, TrySuspendCompletedHandler, WindowCloseRequestedEventHandler,
     ZoomFactorChangedEventHandler, take_pwstr,
 };
 use windows::{
@@ -757,6 +757,49 @@ fn wants_peek() -> bool {
 
 pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     Ok(unsafe { tab.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(muted) }?)
+}
+
+/// Stops everything in a hidden page, and calls `done` when that has worked. WebView2 refuses it for pages that need
+/// to go on.
+pub fn suspend(tab: &WebView, done: impl FnOnce() + 'static) -> wry::Result<()> {
+    let handler = TrySuspendCompletedHandler::create(Box::new(move |result, is_suspended| {
+        if result.is_ok() && is_suspended {
+            done();
+        }
+        Ok(())
+    }));
+    save_memory(tab);
+    Ok(unsafe { tab.webview().cast::<ICoreWebView2_3>()?.TrySuspend(&handler) }?)
+}
+
+pub fn is_suspended(tab: &WebView) -> bool {
+    let mut suspended = BOOL::default();
+    let webview = tab.webview().cast::<ICoreWebView2_3>();
+    webview.is_ok_and(|webview| unsafe { webview.IsSuspended(&mut suspended) }.is_ok()) && suspended.as_bool()
+}
+
+/// Lets a page go on that `suspend` or `save_memory` has slowed down.
+pub fn resume(tab: &WebView) {
+    if is_suspended(tab)
+        && let Err(error) = tab.webview().cast::<ICoreWebView2_3>().and_then(|webview| unsafe { webview.Resume() })
+    {
+        eprintln!("alp: cannot wake a tab: {error}");
+    }
+    set_memory(tab, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+}
+
+/// Lets a page go on with less memory, if the runtime is new enough for that.
+pub fn save_memory(tab: &WebView) {
+    set_memory(tab, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+}
+
+fn set_memory(tab: &WebView, level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL) {
+    let mut present = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL::default();
+    let Ok(webview) = tab.webview().cast::<ICoreWebView2_19>() else { return };
+    let is_same = unsafe { webview.MemoryUsageTargetLevel(&mut present) }.is_ok() && present == level;
+    if !is_same && let Err(error) = unsafe { webview.SetMemoryUsageTargetLevel(level) } {
+        eprintln!("alp: cannot change the memory of a tab: {error}");
+    }
 }
 
 /// How large the page is now, which the user may have changed with the mouse wheel.
