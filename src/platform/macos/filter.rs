@@ -90,18 +90,16 @@ pub fn set_filter_for_next_page(webview: &WKWebView, ivars: &NavigationDelegateI
 }
 
 pub fn set_filter(webview: &WKWebView, id: TabId, scripts: &TabScripts, blocker: &Blocker, page: &str) {
+    let pages = scripts.borrow_mut().start(id, page);
     unsafe {
         let content = webview.configuration().userContentController();
         content.removeAllContentRuleLists();
-        if let Some(filter) = &*blocker.filter.borrow()
-            && blocker.is_active_on(page)
-        {
-            filter.rules_for(page).for_each(|rules| content.addContentRuleList(rules));
+        if let Some(filter) = &*blocker.filter.borrow() {
+            filter.rules_for(blocker, &pages).for_each(|rules| content.addContentRuleList(rules));
         }
         // The scripts that wry adds only serve its IPC, which pages must not have.
         content.removeAllUserScripts();
     }
-    scripts.borrow_mut().start(id, page);
     add_scripts(webview, scripts, blocker, page, page);
 }
 

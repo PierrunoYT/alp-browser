@@ -51,7 +51,7 @@ use super::{
     shortcuts::{Key, Modifiers, shortcut},
 };
 pub use super::shortcuts::usual_keys;
-use filter::{add_scripts, set_filter};
+use filter::{add_scripts, set_filter, set_rules};
 pub use filter::{RuleSet, apply_filter, install_list, remove_rules, restore_filter};
 pub use private_data::{PrivateData, delete_left_private_data};
 use crate::{
@@ -80,11 +80,15 @@ const WORLD: &str = "alp";
 pub struct Hooks {
     id: TabId,
     content: Content,
+    blocker: Rc<Blocker>,
 }
 
 impl Drop for Hooks {
     fn drop(&mut self) {
-        self.content.scripts.borrow_mut().close(self.id);
+        let left = self.content.scripts.borrow_mut().close(self.id);
+        if !left.is_empty() {
+            set_rules(&self.content, &self.blocker, &left);
+        }
     }
 }
 
@@ -572,6 +576,7 @@ pub fn attach_tab(
     let events = proxy.clone();
     let content = Content::of(&webview).expect("`build_tab` sets it");
     let (frame_content, frame_blocker) = (content.clone(), blocker.clone());
+    let hooks_blocker = blocker.clone();
     let (page_content, blocker) = (content.clone(), blocker.clone());
     // The address of a blocked page whose notice is about to load, so that this is not blocked, too.
     let notice = Rc::new(RefCell::new(None::<String>));
@@ -670,7 +675,10 @@ pub fn attach_tab(
                 return false;
             };
             let Some(request) = action.request() else { return false };
-            let (Some(page), Some(url)) = (webview.uri(), request.uri()) else { return false };
+            let Some(url) = request.uri() else { return false };
+            // A popup has no address before its first page.
+            let page = webview.uri().or_else(|| is_opening.get().then(|| url.clone()));
+            let Some(page) = page else { return false };
             let held = gdk::ModifierType::from_bits_truncate(action.modifiers());
             // WebKit decides about other addresses, such as those of files, which websites must not open.
             let can_peek = action.navigation_type() == NavigationType::LinkClicked
@@ -767,7 +775,7 @@ pub fn attach_tab(
     webview.connect_permission_request(move |webview, request| {
         ask_permission(webview, request, host.borrow().as_deref())
     });
-    Ok(Hooks { id, content })
+    Ok(Hooks { id, content, blocker: hooks_blocker })
 }
 
 /// Whether the page is broken, rather than something that WebKitGTK does not show as a page.

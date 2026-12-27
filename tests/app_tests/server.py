@@ -161,6 +161,10 @@ class Server(BaseHTTPRequestHandler):
             content += f"<button onclick='{TONE}'>play</button>"
         if "audio" in query:
             content += f"<button onclick='{AUDIO}'>play</button>"
+        if "more" in query:
+            # Asks for ads again and again. They tell for which page they are.
+            content += (f'<script>setInterval(() => document.head.append(Object.assign(document.createElement("script"),'
+                        f' {{ src: "{url("ads", "more.js", by=name)}&at=" + performance.now() }})), 300);</script>')
         for number in range(int(query.get("ads", 0))):
             content += f'<script src="{url("ads", f"{number}.js")}"></script>'
         kind = "text/html"

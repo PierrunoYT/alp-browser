@@ -43,6 +43,49 @@ def test_hides_elements_from_the_first_page_on():
     wait_title("third probe=true plain=none")
 
 
+def test_blocks_ads_on_the_first_page_after_the_start():
+    app.start_anew()
+    app.go(url("a", "kept", ads=3))
+    wait_title("kept probe=true plain=none ads=0")
+    app.stop()
+    requests.clear()
+    app.start()
+    # Until the page loads, its title comes from the last time.
+    wait_for("the page did not load again", lambda: seen("a", "/kept"))
+    check_no("ads")
+    wait_title("kept probe=true plain=none ads=0")
+
+
+def test_blocks_ads_for_a_popup_and_its_opener_apart():
+    app.start_anew()
+    app.go(url("b", "allowed"))
+    wait_title("allowed probe=true plain=none")
+    app.click_shield()
+    wait_title("allowed probe=undefined plain=block")
+    # On Linux, WebKit has to compile the rules again.
+    time.sleep(2)
+    active, allowed = "probe=true plain=none", "probe=undefined plain=block"
+    for opener, popup in (("a", "b"), ("b", "a")):
+        with_ads, without_ads = ("popup", "opener") if popup == "b" else ("opener", "popup")
+        app.go(url(opener, "opener", popup=url(popup, "popup", more=1), more=1))
+        wait_title("opener " + (allowed if opener == "b" else active))
+        app.click_page()
+        wait_title("popup " + (allowed if popup == "b" else active))
+        requests.clear()
+        wait_for(f"the ads of the {with_ads} are blocked", lambda: seen("ads", with_ads))
+        time.sleep(1)
+        check_no("ads", without_ads)
+        app.press("close tab")
+        wait_title("opener")
+        requests.clear()
+        if with_ads == "opener":
+            wait_for("the ads of the opener are blocked now", lambda: seen("ads", "opener"))
+        else:
+            time.sleep(1)
+            check_no("ads", "opener")
+    app.start_anew()
+
+
 def test_hides_nothing_because_of_exceptions():
     # The exception for another site must not hide the banner on this one.
     app.go(url("a", "harmless"))
@@ -155,13 +198,15 @@ def test_cleans_the_address_of_a_link():
 
 
 def test_cleans_the_address_of_a_new_tab():
-    app.go(url("a", "opener", link=url("shop", "offer", utm=1), target="_blank"))
-    wait_title("opener")
-    app.click_page()
-    wait_title("offer")
-    check_no("shop", "utm")
-    app.press("close tab")
-    wait_title("opener")
+    offer = url("shop", "offer", utm=1)
+    for opener in ({"link": offer, "target": "_blank"}, {"popup": offer}):
+        app.go(url("a", "opener", **opener))
+        wait_title("opener")
+        app.click_page()
+        wait_title("offer")
+        check_no("shop", "utm")
+        app.press("close tab")
+        wait_title("opener")
 
 
 def test_cleans_the_address_of_a_background_tab():

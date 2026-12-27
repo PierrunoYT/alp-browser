@@ -258,7 +258,17 @@ impl Blocker {
         } else if new.enabled && !old.enabled {
             self.next_check.set(Instant::now());
         }
+        if new.allowed_sites != old.allowed_sites {
+            self.allowed_sites_changed();
+        }
         true
+    }
+
+    /// On Linux, WebKit needs to know these sites for popups, which share the rules of the page that opens them.
+    fn allowed_sites_changed(&self) {
+        if cfg!(target_os = "linux") {
+            self.reload_list();
+        }
     }
 
     /// Reads the lists again, because the user changed them or because WebKit lost what it had compiled.
@@ -367,18 +377,24 @@ impl Blocker {
             if !settings.allowed_sites.contains(&site) {
                 settings.allowed_sites.push(site);
             }
-        })
+        })?;
+        self.allowed_sites_changed();
+        Ok(())
     }
 
     /// Blocks ads again on this page, and on every site that allowed them there.
     pub fn disallow(&self, page: &str) -> io::Result<()> {
         let Some(host) = site(page) else { return Ok(()) };
-        self.change(|settings| settings.allowed_sites.retain(|site| !belongs_to(&host, site)))
+        self.change(|settings| settings.allowed_sites.retain(|site| !belongs_to(&host, site)))?;
+        self.allowed_sites_changed();
+        Ok(())
     }
 
     /// Removes one of the allowed sites.
     pub fn remove_site(&self, name: &str) -> io::Result<()> {
-        self.change(|settings| settings.allowed_sites.retain(|site| site != name))
+        self.change(|settings| settings.allowed_sites.retain(|site| site != name))?;
+        self.allowed_sites_changed();
+        Ok(())
     }
 
     fn change(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
@@ -417,7 +433,7 @@ impl Blocker {
             return (self.next_check.get(), None);
         }
         let folder = self.lists_folder.clone();
-        let Settings { rules, lists, .. } = self.settings.borrow().clone();
+        let Settings { rules, lists, allowed_sites, .. } = self.settings.borrow().clone();
         let added: Vec<AddedList> = lists.iter().map(|url| AddedList::new(url)).collect();
         let read = match self.loaded.get() {
             // Another running Alp may have downloaded new ones.
@@ -442,7 +458,7 @@ impl Blocker {
             let list = changed.then(|| {
                 let mut lists = read_lists(&folder, &added);
                 lists.push((translate(&rules), true));
-                platform::prepare_list(lists)
+                platform::prepare_list(lists, allowed_sites)
             });
             let _ = sender.send(Update { list, time, error });
         });
@@ -657,7 +673,7 @@ mod tests {
         #[cfg(windows)]
         {
             // Without any lists, the last rules must still go away.
-            *blocker.filter.borrow_mut() = Some(platform::prepare_list(Vec::new()));
+            *blocker.filter.borrow_mut() = Some(platform::prepare_list(Vec::new(), Vec::new()));
             blocker.set_rules(String::new()).unwrap();
             blocker.update();
             let third = blocker.worker.borrow_mut().take().unwrap().recv().unwrap();

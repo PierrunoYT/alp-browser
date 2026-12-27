@@ -115,22 +115,25 @@ pub fn restore_filter(tab: &WebView, hooks: &Hooks, blocker: &Blocker, page: &st
 }
 
 pub fn set_filter(id: TabId, content: &Content, blocker: &Blocker, page: &str) {
-    let Content { manager, scripts, .. } = content;
-    manager.remove_all_filters();
-    if let Some(filter) = &*blocker.filter.borrow()
-        && blocker.is_active_on(page)
-    {
-        for RuleSet(rules) in filter.rules_for(page) {
-            unsafe {
-                ffi::webkit_user_content_manager_add_filter(manager.to_glib_none().0, rules.as_ptr());
-            }
-        }
-    }
+    let pages = content.scripts.borrow_mut().start(id, page);
+    set_rules(content, blocker, &pages);
     // The scripts that wry adds only serve its IPC, which pages must not have.
-    manager.remove_all_scripts();
-    let pages = scripts.borrow_mut().start(id, page);
+    content.manager.remove_all_scripts();
     for page in pages {
         add_scripts(content, blocker, &page, &page);
+    }
+}
+
+/// Blocks ads on these pages, which are all that share the content manager.
+pub fn set_rules(content: &Content, blocker: &Blocker, pages: &[String]) {
+    content.manager.remove_all_filters();
+    if let Some(filter) = &*blocker.filter.borrow() {
+        for RuleSet(rules) in filter.rules_for(blocker, pages) {
+            unsafe {
+                let manager = content.manager.to_glib_none().0;
+                ffi::webkit_user_content_manager_add_filter(manager, rules.as_ptr());
+            }
+        }
     }
 }
 

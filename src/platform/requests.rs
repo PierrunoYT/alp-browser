@@ -48,7 +48,7 @@ pub type PreparedList = Engine;
 /// ids in the page. The website may give wrong ones, so only use them to look up what to hide.
 const WATCHER: &str = include_str!("../watcher.js");
 
-pub fn prepare_list(lists: Vec<ListText>) -> PreparedList {
+pub fn prepare_list(lists: Vec<ListText>, _allowed_sites: Vec<String>) -> PreparedList {
     engine::build(&lists)
 }
 
@@ -682,7 +682,7 @@ mod tests {
         let list = "||ads.test^$third-party\n@@||ads.test/fine.js\n||ads.test/lib.js$script,redirect=noop.js\n\
                     ||bad.test^$document\n*$popup,domain=news.test,to=popads.test\n\
                     ||shop.test^$removeparam=utm\n||log.test^$xhr,method=post";
-        *blocker.filter.borrow_mut() = Some(prepare_list(vec![(list.into(), false)]));
+        *blocker.filter.borrow_mut() = Some(prepare_list(vec![(list.into(), false)], Vec::new()));
         assert_eq!(judge(page, "https://ads.test/a.js"), Verdict::Block);
         assert_eq!(judge(page, "https://ads.test/fine.js"), Verdict::Allow);
         assert_eq!(judge(page, "https://news.test/a.js"), Verdict::Allow);

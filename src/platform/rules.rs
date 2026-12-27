@@ -26,7 +26,7 @@ use tao::event_loop::EventLoopProxy;
 use super::{RuleSet, profile_dir, remove_rules};
 use crate::{
     TabId, UserEvent,
-    blocker::{Blocker, ListText, belongs_to, parse_lists},
+    blocker::{Blocker, ListText, belongs_to, parse_lists, site},
     boosts,
     engine::{self, PageScript},
     profile::{lock, replace_file},
@@ -36,10 +36,14 @@ use crate::{
 const MAX_RULES: usize = 150_000;
 /// How the names of the rules start that hide elements.
 const HIDING: &str = "hiding";
+/// What the names of the rules contain that leave out the sites where the user allows ads.
+const SHARED: &str = "-shared-";
 
 /// What blocks ads in a page.
 pub struct Filter {
     rules: Vec<Rules>,
+    /// The sites that the shared rules leave out.
+    allowed_sites: Vec<String>,
     /// Makes the scripts for pages, which WebKit knows nothing about.
     engine: Engine,
 }
@@ -48,14 +52,24 @@ struct Rules {
     set: RuleSet,
     /// Whether these hide elements, rather than block requests.
     hiding: bool,
+    /// Whether these leave out the sites where the user allows ads.
+    shared: bool,
 }
 
 impl Filter {
-    /// The compiled rules for the page at this address.
-    pub fn rules_for(&self, page: &str) -> impl Iterator<Item = &RuleSet> {
+    /// The compiled rules for the pages at these addresses. On Linux, a popup and the page that has opened it can
+    /// only have the same.
+    pub fn rules_for(&self, blocker: &Blocker, pages: &[String]) -> impl Iterator<Item = &RuleSet> {
+        // Others, such as an empty popup, have no ads.
+        let websites = pages.iter().filter(|page| site(page).is_some());
+        let (active, allowed): (Vec<_>, Vec<_>) = websites.partition(|page| blocker.is_active_on(page));
+        let shared = !allowed.is_empty();
+        // After the user has allowed another site, WebKit takes some seconds to compile the rules without it.
+        let blocks = !active.is_empty() && (!shared || self.allowed_sites == blocker.allowed_sites());
         // For the exceptions that `generic_hiding_exceptions` leaves out.
-        let hides = !self.engine.url_cosmetic_resources(page).generichide;
-        self.rules.iter().filter(move |rules| hides || !rules.hiding).map(|rules| &rules.set)
+        let hides = blocks && !active.iter().any(|page| self.engine.url_cosmetic_resources(page).generichide);
+        let is_wanted = move |rules: &&Rules| blocks && rules.shared == shared && (hides || !rules.hiding);
+        self.rules.iter().filter(is_wanted).map(|rules| &rules.set)
     }
 }
 
@@ -104,6 +118,8 @@ pub fn open_from_page(url: &str) -> String {
 
 pub struct PreparedList {
     engine: Engine,
+    /// The sites that the shared rules leave out.
+    allowed_sites: Vec<String>,
     /// Changes with the lists and with Alp, whose next version may convert them differently.
     version: String,
     /// Missing if there are too many exceptions for WebKit.
@@ -118,27 +134,52 @@ pub struct NamedRules {
     pub json: Option<String>,
 }
 
-pub fn prepare_list(lists: Vec<ListText>) -> PreparedList {
+pub fn prepare_list(lists: Vec<ListText>, allowed_sites: Vec<String>) -> PreparedList {
     let mut hasher = DefaultHasher::new();
     lists.hash(&mut hasher);
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
     let version = format!("{:x}", hasher.finish());
     let compiled = version_file().and_then(|file| fs::read_to_string(file).ok()).unwrap_or_default();
-    let mut compiled = compiled.lines();
-    let rules = if compiled.next() == Some(&version) {
-        Some(compiled.map(|name| NamedRules { name: name.to_owned(), json: None }).collect())
-    } else {
-        // Another running Alp may compile other rules into the same store.
-        let blocking = convert(&lists, RuleTypes::NetworkOnly, &format!("blocking-{version}"), MAX_RULES);
-        let hiding = convert(&lists, RuleTypes::CosmeticOnly, &format!("{HIDING}-{version}"), MAX_RULES);
-        blocking.zip(hiding).map(|(blocking, hiding)| blocking.into_iter().chain(hiding).collect())
-    };
-    PreparedList { engine: engine::build(&lists), version, rules }
+    // Another running Alp may compile other rules into the same store.
+    let mut rules = named_rules(&lists, &[], &format!("-{version}"), &compiled);
+    // On the other systems, no pages share their rules.
+    if cfg!(target_os = "linux") && !allowed_sites.is_empty() {
+        allowed_sites.hash(&mut hasher);
+        let shared = named_rules(&lists, &allowed_sites, &format!("{SHARED}{:x}", hasher.finish()), &compiled);
+        rules = rules.zip(shared).map(|(rules, shared)| rules.into_iter().chain(shared).collect());
+    }
+    PreparedList { engine: engine::build(&lists), allowed_sites, version, rules }
+}
+
+/// The names of these rules end with `version` and the number of their part. `compiled` has the names of those that
+/// WebKit has compiled before.
+fn named_rules(
+    lists: &[ListText],
+    allowed_sites: &[String],
+    version: &str,
+    compiled: &str,
+) -> Option<Vec<NamedRules>> {
+    let is_wanted = |name: &&str| name.rsplit_once('-').is_some_and(|(name, _)| name.ends_with(version));
+    let known: Vec<NamedRules> =
+        compiled.lines().filter(is_wanted).map(|name| NamedRules { name: name.to_owned(), json: None }).collect();
+    if !known.is_empty() {
+        return Some(known);
+    }
+    let convert = |types, kind: &str| convert(lists, allowed_sites, types, &format!("{kind}{version}"), MAX_RULES);
+    let mut rules = convert(RuleTypes::NetworkOnly, "blocking")?;
+    rules.extend(convert(RuleTypes::CosmeticOnly, HIDING)?);
+    Some(rules)
 }
 
 /// Splits the rules into as many parts as WebKit needs. Exceptions only work within a part, so each has all
 /// of them. Returns `None` if they leave no room for other rules.
-fn convert(lists: &[ListText], types: RuleTypes, name: &str, max: usize) -> Option<Vec<NamedRules>> {
+fn convert(
+    lists: &[ListText],
+    allowed_sites: &[String],
+    types: RuleTypes,
+    name: &str,
+    max: usize,
+) -> Option<Vec<NamedRules>> {
     let to_rules = |lists: &[ListText]| {
         let rules = parse_lists(lists, types, true).into_content_blocking();
         rules.expect("the lists are in debug mode").0
@@ -152,7 +193,9 @@ fn convert(lists: &[ListText], types: RuleTypes, name: &str, max: usize) -> Opti
     };
     let is_exception = |rule: &CbRule| matches!(rule.action.typ, CbType::IgnorePreviousRules);
     let (exceptions, rules): (Vec<_>, Vec<_>) = rules.into_iter().partition(is_exception);
-    let sites = if types.loads_cosmetic_rules() { generic_hiding_exceptions(lists) } else { Vec::new() };
+    let mut sites = if types.loads_cosmetic_rules() { generic_hiding_exceptions(lists) } else { Vec::new() };
+    // WebKit cannot read IPv6 addresses here. The star includes the subdomains.
+    sites.extend(allowed_sites.iter().filter(|site| !site.starts_with('[')).map(|site| format!("*{site}")));
     let last = (!sites.is_empty()).then(|| {
         json!({
             "trigger": { "url-filter": ".*", "if-domain": sites },
@@ -255,10 +298,11 @@ fn generic_hiding_exceptions(lists: &[ListText]) -> Vec<String> {
 pub struct Installation {
     blocker: Rc<Blocker>,
     proxy: EventLoopProxy<UserEvent>,
+    allowed_sites: Vec<String>,
     version: String,
     names: Vec<String>,
-    /// Whether WebKit had compiled the rules before.
-    compiled: bool,
+    /// How many of the rules WebKit had compiled before.
+    compiled: usize,
     rules: Vec<Rules>,
     missing: usize,
     failed: bool,
@@ -272,19 +316,23 @@ impl Installation {
         list: PreparedList,
         proxy: &EventLoopProxy<UserEvent>,
     ) -> (Rc<RefCell<Self>>, Vec<NamedRules>) {
-        let PreparedList { engine, version, rules } = list;
-        let previous = blocker.filter.borrow_mut().take().map_or(Vec::new(), |filter| filter.rules);
-        *blocker.filter.borrow_mut() = Some(Filter { rules: previous, engine });
+        let PreparedList { engine, allowed_sites, version, rules } = list;
+        let previous = blocker.filter.borrow_mut().take();
+        let (previous, previously_allowed) =
+            previous.map(|filter| (filter.rules, filter.allowed_sites)).unwrap_or_default();
+        *blocker.filter.borrow_mut() =
+            Some(Filter { rules: previous, allowed_sites: previously_allowed, engine });
         blocker.installing.set(true);
         let failed = rules.is_none();
         if failed {
             eprintln!("alp: the filter lists have too many exceptions for WebKit");
         }
         let rules = rules.unwrap_or_default();
-        let compiled = !failed && rules.iter().all(|rules| rules.json.is_none());
+        let compiled = rules.iter().filter(|rules| rules.json.is_none()).count();
         let mut installation = Self {
             blocker: blocker.clone(),
             proxy: proxy.clone(),
+            allowed_sites,
             version,
             names: rules.iter().map(|rules| rules.name.clone()).collect(),
             compiled,
@@ -300,7 +348,10 @@ impl Installation {
 
     pub fn add(&mut self, name: &str, result: Result<RuleSet, String>) {
         match result {
-            Ok(set) => self.rules.push(Rules { set, hiding: name.starts_with(HIDING) }),
+            Ok(set) => {
+                let (hiding, shared) = (name.starts_with(HIDING), name.contains(SHARED));
+                self.rules.push(Rules { set, hiding, shared });
+            }
             Err(error) => {
                 eprintln!("alp: WebKit cannot use the filter lists: {error}");
                 self.failed = true;
@@ -317,16 +368,15 @@ impl Installation {
         if !self.failed {
             if let Some(filter) = &mut *self.blocker.filter.borrow_mut() {
                 filter.rules = std::mem::take(&mut self.rules);
+                filter.allowed_sites = std::mem::take(&mut self.allowed_sites);
             }
-            if !self.compiled {
-                remove_rules(&save_compiled(&self.version, &self.names));
-            }
-        } else if self.compiled {
+            remove_rules(&save_compiled(&self.version, &self.names));
+        } else if self.compiled > 0 {
             // The compiled rules are gone or damaged, so make new ones.
             forget_compiled(&self.version);
             self.blocker.reload_list();
         }
-        let failed = self.failed && !self.compiled;
+        let failed = self.failed && self.compiled == 0;
         let _ = self.proxy.send_event(UserEvent::FilterChanged { failed });
     }
 }
@@ -338,7 +388,9 @@ fn save_compiled(version: &str, names: &[String]) -> Vec<String> {
     let content = [&[version.to_owned()], names].concat().join("\n");
     let saved = lock(&file).and_then(|_lock| {
         let before = fs::read_to_string(&file).unwrap_or_default();
-        replace_file(&file, content.as_bytes())?;
+        if before != content {
+            replace_file(&file, content.as_bytes())?;
+        }
         let before = before.lines().skip(1).map(str::to_owned);
         Ok(before.filter(|name| !names.contains(name)).collect())
     });
@@ -387,9 +439,11 @@ impl Scripted {
         self.pages.values().cloned().collect()
     }
 
+    /// Forgets a tab. Returns the pages of the others.
     #[cfg(target_os = "linux")]
-    pub fn close(&mut self, tab: TabId) {
+    pub fn close(&mut self, tab: TabId) -> Vec<String> {
         self.pages.remove(&tab);
+        self.pages.values().cloned().collect()
     }
 }
 
@@ -429,13 +483,38 @@ mod tests {
     #[test]
     fn converts_blocking_and_hiding_apart() {
         let lists = [("||ads.test^$third-party\n@@||ads.test/fine.js\n##.ad\nnews.test#@#.ad".to_owned(), false)];
-        let blocking = convert(&lists, RuleTypes::NetworkOnly, "blocking", MAX_RULES).unwrap();
+        let blocking = convert(&lists, &[], RuleTypes::NetworkOnly, "blocking", MAX_RULES).unwrap();
         let blocking = kinds(&blocking[0]);
         assert!(blocking.iter().any(|kind| kind == "block"), "{blocking:?}");
         assert!(blocking.iter().any(|kind| kind == "ignore-previous-rules"), "{blocking:?}");
-        let hiding = convert(&lists, RuleTypes::CosmeticOnly, HIDING, MAX_RULES).unwrap();
+        let hiding = convert(&lists, &[], RuleTypes::CosmeticOnly, HIDING, MAX_RULES).unwrap();
         assert!(kinds(&hiding[0]).iter().all(|kind| kind != "block"));
-        assert!(convert(&lists[..0], RuleTypes::NetworkOnly, "blocking", MAX_RULES).unwrap().is_empty());
+        assert!(convert(&lists[..0], &[], RuleTypes::NetworkOnly, "blocking", MAX_RULES).unwrap().is_empty());
+    }
+
+    #[test]
+    fn keeps_compiled_rules_when_the_user_allows_another_site() {
+        let lists = [("||ads.test^\n##.ad\n@@||a.test^$generichide".to_owned(), false)];
+        let names = |rules: &[NamedRules]| rules.iter().map(|rules| rules.name.clone()).collect::<Vec<_>>();
+        let own = named_rules(&lists, &[], "-1", "").unwrap();
+        let allowed = ["b.test".to_owned(), "[::1]".to_owned()];
+        let shared = named_rules(&lists, &allowed, &format!("{SHARED}2"), "").unwrap();
+        assert_eq!(names(&shared), ["blocking-shared-2-0", "hiding-shared-2-0"]);
+        for (rules, sites) in shared.iter().zip([r#"["*b.test"]"#, r#"["*a.test","*b.test"]"#]) {
+            // The exception must be the last rule, as it only works on those before.
+            assert_eq!(kinds(rules).last().unwrap(), "ignore-previous-rules");
+            assert!(rules.json.as_ref().unwrap().contains(&format!(r#""if-domain":{sites}"#)));
+        }
+
+        let compiled = [&["1".to_owned()], &*names(&own), &*names(&shared)].concat().join("\n");
+        let is_known = |version: &str, expected: &[NamedRules]| {
+            let rules = named_rules(&lists, &allowed, version, &compiled).unwrap();
+            assert_eq!(names(&rules), names(expected));
+            rules.iter().all(|rules| rules.json.is_none())
+        };
+        assert!(is_known("-1", &own) && is_known(&format!("{SHARED}2"), &shared));
+        let changed = named_rules(&lists, &allowed, &format!("{SHARED}3"), &compiled).unwrap();
+        assert!(changed.iter().all(|rules| rules.json.is_some()));
     }
 
     #[test]
@@ -443,7 +522,7 @@ mod tests {
         let rules = "##.ad\nnews.test#@#.ad\nnews.test#@#.banner\nshop.test##.shop\nshop.test#@#.shop\n\
                      a.test##.part\nx.a.test#@#.part\nb.test##.part\n~c.test##.keep";
         let lists = [(rules.to_owned(), false)];
-        let hiding = convert(&lists, RuleTypes::CosmeticOnly, HIDING, MAX_RULES).unwrap();
+        let hiding = convert(&lists, &[], RuleTypes::CosmeticOnly, HIDING, MAX_RULES).unwrap();
         let rules: Vec<serde_json::Value> = serde_json::from_str(hiding[0].json.as_ref().unwrap()).unwrap();
         let mut rules: Vec<String> = rules
             .iter()
@@ -468,7 +547,7 @@ mod tests {
     fn leaves_rules_for_a_method_to_alp() {
         let rules = "||a.test^$xhr,method=post\n@@||b.test^$xhr,method=get\n||c.test^$xhr";
         let lists = [(rules.to_owned(), false)];
-        let blocking = convert(&lists, RuleTypes::NetworkOnly, "blocking", MAX_RULES).unwrap();
+        let blocking = convert(&lists, &[], RuleTypes::NetworkOnly, "blocking", MAX_RULES).unwrap();
         let kinds = kinds(&blocking[0]);
         assert_eq!(kinds.iter().filter(|kind| *kind == "block").count(), 1, "{kinds:?}");
         assert!(!blocking[0].json.as_ref().unwrap().contains("a\\\\.test"));
@@ -481,7 +560,7 @@ mod tests {
                      @@||i.test^$generichide\n@@||i.test^$generichide,badfilter";
         let lists = [(rules.to_owned(), false)];
         assert_eq!(generic_hiding_exceptions(&lists), ["*a.test", "*b.test"]);
-        let hiding = convert(&lists, RuleTypes::CosmeticOnly, HIDING, MAX_RULES).unwrap();
+        let hiding = convert(&lists, &[], RuleTypes::CosmeticOnly, HIDING, MAX_RULES).unwrap();
         assert_eq!(kinds(&hiding[0]), ["css-display-none", "ignore-previous-rules"]);
         assert!(hiding[0].json.as_ref().unwrap().contains(r#""if-domain":["*a.test","*b.test"]"#));
     }
@@ -497,7 +576,7 @@ mod tests {
         let rules = "||ads.test^$third-party\n||bad.test^$document\n||shop.test^$removeparam=utm\n\
                      ||form.test^$document,method=get";
         let engine = engine::build(&[(rules.to_owned(), false)]);
-        *blocker.filter.borrow_mut() = Some(Filter { rules: Vec::new(), engine });
+        *blocker.filter.borrow_mut() = Some(Filter { rules: Vec::new(), allowed_sites: Vec::new(), engine });
         assert_eq!(judge_page(&blocker, bad), Verdict::Block);
         assert_eq!(judge_page(&blocker, "https://form.test/"), Verdict::Block);
         assert_eq!(super::judge_page(&blocker, "https://form.test/", "POST"), Verdict::Show);
@@ -527,9 +606,9 @@ mod tests {
     fn repeats_exceptions_in_every_part() {
         let rules: String = (0..20).map(|index| format!("||ads{index}.test^$script,third-party\n")).collect();
         let lists = [(format!("{rules}@@||ads1.test/fine.js$script\n"), false)];
-        let parts = convert(&lists, RuleTypes::NetworkOnly, "blocking", 10).unwrap();
+        let parts = convert(&lists, &[], RuleTypes::NetworkOnly, "blocking", 10).unwrap();
         assert!(parts.len() > 2);
-        assert!(convert(&lists, RuleTypes::NetworkOnly, "blocking", 1).is_none(), "nothing fits");
+        assert!(convert(&lists, &[], RuleTypes::NetworkOnly, "blocking", 1).is_none(), "nothing fits");
         for part in &parts {
             let kinds = kinds(part);
             assert!(kinds.len() <= 10 && kinds.last().unwrap() == "ignore-previous-rules", "{kinds:?}");
