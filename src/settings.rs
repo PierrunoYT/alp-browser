@@ -22,19 +22,29 @@ pub enum SearchEngine {
     Brave,
     Ecosia,
     Google,
+    Kagi,
+    Mojeek,
+    Perplexity,
     Qwant,
     Startpage,
+    Swisscows,
+    Yahoo,
 }
 
 impl SearchEngine {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 12] = [
         Self::DuckDuckGo,
         Self::Bing,
         Self::Brave,
         Self::Ecosia,
         Self::Google,
+        Self::Kagi,
+        Self::Mojeek,
+        Self::Perplexity,
         Self::Qwant,
         Self::Startpage,
+        Self::Swisscows,
+        Self::Yahoo,
     ];
 
     pub fn name(self) -> &'static str {
@@ -44,8 +54,13 @@ impl SearchEngine {
             Self::Brave => "Brave Search",
             Self::Ecosia => "Ecosia",
             Self::Google => "Google",
+            Self::Kagi => "Kagi",
+            Self::Mojeek => "Mojeek",
+            Self::Perplexity => "Perplexity",
             Self::Qwant => "Qwant",
             Self::Startpage => "Startpage",
+            Self::Swisscows => "Swisscows",
+            Self::Yahoo => "Yahoo",
         }
     }
 
@@ -66,8 +81,13 @@ impl SearchEngine {
             Self::Brave => ("https://search.brave.com/search", "q"),
             Self::Ecosia => ("https://www.ecosia.org/search", "q"),
             Self::Google => ("https://www.google.com/search", "q"),
+            Self::Kagi => ("https://kagi.com/search", "q"),
+            Self::Mojeek => ("https://www.mojeek.com/search", "q"),
+            Self::Perplexity => ("https://www.perplexity.ai/search", "q"),
             Self::Qwant => ("https://www.qwant.com/", "q"),
             Self::Startpage => ("https://www.startpage.com/do/search", "query"),
+            Self::Swisscows => ("https://swisscows.com/en/web", "query"),
+            Self::Yahoo => ("https://search.yahoo.com/search", "p"),
         }
     }
 }
