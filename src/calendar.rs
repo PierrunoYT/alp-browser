@@ -141,8 +141,10 @@ impl App {
 
     fn use_calendar(&mut self, address: Option<String>) -> wry::Result<()> {
         let calendar = &mut self.calendar;
+        let is_other = calendar.address != address;
         (calendar.address, calendar.due, calendar.problem) = (address, Instant::now(), None);
-        if self.calendar.address.is_none() {
+        if is_other {
+            // The events on screen are those of the calendar before.
             self.call_shell("showCalendar", &"")?;
         }
         self.show_calendar_state()
