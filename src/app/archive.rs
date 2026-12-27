@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::{
     App, UserEvent,
     archive::{ArchivedTab, OpenTabs},
+    launch::Kind,
     platform,
     session::SavedTab,
     tab::{Tab, TabId},
@@ -43,9 +44,14 @@ impl App {
         saved.inspect_err(|error| eprintln!("alp: cannot archive tabs: {error}")).is_ok()
     }
 
+    /// Whether the tabs of this window go to the archive when it closes, as nothing else keeps them.
+    fn archives_when_closing(&self) -> bool {
+        matches!(self.kind(), Kind::Another | Kind::Small)
+    }
+
     /// Notes the tabs of a window that archives them when it closes, in case it cannot do that.
     pub fn save_open_tabs(&mut self) {
-        if !self.is_another() {
+        if !self.archives_when_closing() {
             return;
         }
         let tabs = archived(self.tabs.iter());
@@ -69,7 +75,7 @@ impl App {
             return;
         }
         let tabs: Vec<TabId> = self.tabs.iter().map(|tab| tab.id).collect();
-        if self.is_another()
+        if self.archives_when_closing()
             && self.archive(&tabs)
             && let Some(open) = self.open_tabs.take()
         {

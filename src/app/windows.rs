@@ -34,7 +34,7 @@ pub struct Moving {
 }
 
 impl App {
-    /// Whether this is a further window next to the main one, whose tabs go to the archive when it closes.
+    /// Whether this is a further window next to the main one, but not a small one.
     pub fn is_another(&self) -> bool {
         self.kind() == Kind::Another
     }
