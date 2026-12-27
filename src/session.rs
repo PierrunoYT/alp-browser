@@ -82,6 +82,11 @@ pub struct Space {
     pub had_logins: bool,
 }
 
+/// The spaces whose websites have kept logins apart, also if the user has turned that off again.
+pub fn logins_in(spaces: &[Space]) -> Vec<SpaceId> {
+    spaces.iter().filter(|space| space.own_logins || space.had_logins).map(|space| space.id).collect()
+}
+
 fn usual_strength() -> u8 {
     50
 }
@@ -293,9 +298,11 @@ impl SessionFile {
         lock.is_ok_and(|lock| matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)))
     }
 
-    /// The spaces of the window that keeps its tabs, for the others.
-    pub fn spaces(folder: &Path) -> io::Result<Vec<Space>> {
-        Ok(read_json::<Session>(&folder.join("session.json"))?.unwrap_or_default().spaces)
+    /// The logins of the window that keeps its tabs, for the others. Undoing something there can bring those of deleted
+    /// spaces back.
+    pub fn logins(folder: &Path) -> io::Result<Vec<SpaceId>> {
+        let session: Session = read_json(&folder.join("session.json"))?.unwrap_or_default();
+        Ok([logins_in(&session.spaces), session.deleted_spaces].concat())
     }
 
     pub fn saved(&self) -> &Session {
@@ -407,6 +414,22 @@ mod tests {
         file.save(pinned, false).unwrap();
         drop(file);
         assert!(SessionFile::open(&folder).unwrap().unwrap().saved().tabs[0].pinned);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn tells_other_windows_all_logins() {
+        let folder = std::env::temp_dir().join(format!("alp-session-logins-{}", std::process::id()));
+        assert!(SessionFile::logins(&folder).unwrap().is_empty());
+        let mut file = SessionFile::open(&folder).unwrap().unwrap();
+        let mut kept = session("https://example.com/", "");
+        kept.spaces.push(Space { own_logins: true, ..Space::new(1, "Work".into()) });
+        kept.spaces.push(Space { had_logins: true, ..Space::new(2, "Trip".into()) });
+        // The third has become a folder.
+        kept.deleted_spaces = vec![3];
+        file.save(kept, false).unwrap();
+        assert_eq!(SessionFile::logins(&folder).unwrap(), [1, 2, 3]);
+        drop(file);
         fs::remove_dir_all(folder).unwrap();
     }
 
