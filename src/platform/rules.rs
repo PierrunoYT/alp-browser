@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn judges_pages_unless_the_site_is_allowed() {
-        let folder = std::env::temp_dir().join(format!("alp-rules-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("alp-judge-{}", std::process::id()));
         let blocker = Blocker::open(&folder);
         let judge_page = |blocker: &Blocker, url: &str| super::judge_page(blocker, url, "GET");
         let bad = "https://bad.test/";
