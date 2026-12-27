@@ -82,6 +82,11 @@ impl App {
         self.show_calendar_state()
     }
 
+    /// Shows the settings as they are now, if they are on screen.
+    pub fn refresh_settings(&self) -> wry::Result<()> {
+        if self.panel == Some(Panel::Settings) { self.show_settings() } else { Ok(()) }
+    }
+
     /// Shows the look of the site in the active tab.
     pub fn show_boost(&self) -> wry::Result<()> {
         let page = self.tabs[self.active].lasting_url().filter(|url| url.starts_with("http"));

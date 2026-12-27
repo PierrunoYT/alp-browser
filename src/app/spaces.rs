@@ -84,7 +84,8 @@ impl App {
                 }
             }
         }
-        self.render()
+        self.render()?;
+        self.refresh_settings()
     }
 
     /// Closes the tabs of a space for the user, except for the last space.
@@ -126,6 +127,7 @@ impl App {
             self.use_logins_of_space(index)?;
         }
         self.render()?;
+        self.refresh_settings()?;
         let Some(logins) = logins else { return Ok(()) };
         self.save_session(false);
         // WebKit does not delete a store that it has used since the start, but empties it.

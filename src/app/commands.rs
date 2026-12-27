@@ -230,6 +230,7 @@ impl App {
             #[cfg(not(target_os = "macos"))]
             Command::UseSmallWindows(small) => {
                 self.change_settings(|settings| settings.small_windows = small)?;
+                self.refresh_settings()?;
             }
             #[cfg(not(target_os = "macos"))]
             Command::CloseSmallWindowsAfter(hours) => {
@@ -793,9 +794,7 @@ impl App {
                 let show = !self.settings.get().bookmarks_bar;
                 self.change_settings(|settings| settings.bookmarks_bar = show)?;
                 self.fill_bookmarks_bar()?;
-                if self.panel == Some(Panel::Settings) {
-                    self.show_settings()?;
-                }
+                self.refresh_settings()?;
             }
             Command::ShowSidebar(show) => {
                 self.sidebar_hidden = false;
@@ -803,6 +802,7 @@ impl App {
                 self.show_right_tabs()?;
                 self.apply_fullscreen()?;
                 self.render()?;
+                self.refresh_settings()?;
             }
             Command::ToggleSidebar if self.small => {}
             Command::ToggleSidebar => {
@@ -816,6 +816,7 @@ impl App {
                     self.focus_page()?;
                 }
                 self.render()?;
+                self.refresh_settings()?;
             }
             Command::ResizeSidebar { width, done: false } => {
                 self.dragged_width = Some(width);
