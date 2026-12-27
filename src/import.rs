@@ -389,6 +389,8 @@ impl App {
             self.show_sidebar()?;
         }
         self.render()?;
+        // No event follows that would do this.
+        self.save_session(false);
         self.notify(&format!("Added from Arc: spaces: {spaces}, tabs: {count}"))
     }
 }
