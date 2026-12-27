@@ -100,28 +100,38 @@ function isOnDay(rule, first, day) {
   const days = Math.round((day - first) / DAY);
   if (days < 0) return false;
   const byDay = rule.BYDAY?.split(",");
-  const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
-  if (rule.BYMONTH && !rule.BYMONTH.split(",").map(Number).includes(b.getUTCMonth() + 1)) return false;
+  const [year, month] = [b.getUTCFullYear(), b.getUTCMonth()];
+  const years = year - a.getUTCFullYear();
+  const months = years * 12 + month - a.getUTCMonth();
+  const byMonth = rule.BYMONTH?.split(",").map(number => Number(number) - 1);
+  if (byMonth && !byMonth.includes(month)) return false;
   const isWeekday = () => !byDay || byDay.some(name => name.slice(-2) === WEEKDAYS[b.getUTCDay()]);
-  // `2TU` is the second Tuesday of the month, and `-1FR` the last Friday.
-  const isInMonth = () => {
-    const [today, last] = [b.getUTCDate(), new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + 1, 0)).getUTCDate()];
+  // Whether the rule names this day of the months that belong together. `2TU` is the second Tuesday of a month, and
+  // `-1FR` the last Friday.
+  const isIn = together => {
     const listed = rule.BYMONTHDAY?.split(",").map(Number);
-    const fits = date => {
-      if (listed && !listed.some(number => number === date || number + last + 1 === date)) return false;
-      if (!byDay) return listed ? true : date === a.getUTCDate();
-      const weekday = WEEKDAYS[(b.getUTCDay() + date - today + 35) % 7];
-      const [fromStart, fromEnd] = [Math.ceil(date / 7), -Math.ceil((last - date + 1) / 7)];
-      return byDay.some(name => {
-        const number = Number(name.slice(0, -2)) || null;
-        return name.slice(-2) === weekday && (!number || number === fromStart || number === fromEnd);
-      });
+    const datesOf = month => {
+      const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const fits = date => {
+        if (listed && !listed.some(number => number === date || number + last + 1 === date)) return false;
+        if (!byDay) return listed ? true : date === a.getUTCDate();
+        const weekday = WEEKDAYS[new Date(Date.UTC(year, month, date)).getUTCDay()];
+        const [fromStart, fromEnd] = [Math.ceil(date / 7), -Math.ceil((last - date + 1) / 7)];
+        return byDay.some(name => {
+          const number = Number(name.slice(0, -2)) || null;
+          return name.slice(-2) === weekday && (!number || number === fromStart || number === fromEnd);
+        });
+      };
+      return { last, fits };
     };
-    if (!fits(today)) return false;
+    if (!together.includes(month) || !datesOf(month).fits(b.getUTCDate())) return false;
     if (!rule.BYSETPOS) return true;
-    // Only some of all days in this month, such as the last one that is no weekend.
-    const dates = Array.from({ length: last }, (_, index) => index + 1).filter(fits);
-    const place = dates.indexOf(today);
+    // Only some of all these days, such as the last one that is no weekend.
+    const dates = together.flatMap(month => {
+      const { last, fits } = datesOf(month);
+      return Array.from({ length: last }, (_, index) => index + 1).filter(fits).map(date => Date.UTC(year, month, date));
+    });
+    const place = dates.indexOf(Date.UTC(year, month, b.getUTCDate()));
     return rule.BYSETPOS.split(",").map(Number).some(number => number === place + 1 || number === place - dates.length);
   };
   switch (rule.FREQ) {
@@ -132,8 +142,8 @@ function isOnDay(rule, first, day) {
       const isRight = byDay ? isWeekday() : a.getUTCDay() === b.getUTCDay();
       return isRight && Math.round(weekOf(day) - weekOf(first)) % interval === 0;
     }
-    case "MONTHLY": return months % interval === 0 && isInMonth();
-    case "YEARLY": return months % (12 * interval) === 0 && isInMonth();
+    case "MONTHLY": return months % interval === 0 && isIn([month]);
+    case "YEARLY": return years % interval === 0 && isIn(byMonth?.sort((a, b) => a - b) ?? [a.getUTCMonth()]);
     default: return false;
   }
 }
