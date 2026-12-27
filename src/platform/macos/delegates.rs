@@ -8,18 +8,19 @@ use std::{cell::RefCell, ptr, rc::Rc};
 
 use block2::Block;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, ffi, msg_send, sel,
     rc::Retained,
     runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
 };
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSEventModifierFlags, NSTextField};
 use objc2_foundation::{
-    NSError, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
-    NSURLErrorFailingURLErrorKey, NSURLRequest, ns_string,
+    NSData, NSError, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
+    NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLResponse, ns_string,
 };
 use objc2_web_kit::{
-    WKBackForwardListItem, WKContentWorld, WKFrameInfo, WKNavigation, WKNavigationAction,
-    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationType, WKUIDelegate, WKWebView,
+    WKBackForwardListItem, WKContentWorld, WKDownload, WKDownloadDelegate, WKFrameInfo, WKNavigation,
+    WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse, WKNavigationType,
+    WKUIDelegate, WKWebView,
 };
 use tao::event_loop::EventLoopProxy;
 
@@ -160,10 +161,37 @@ define_class!(
             *on_screen.borrow_mut() = unsafe { webview.backForwardList().currentItem() };
             // The notice stands for one blocked request.
             counter.count.set(notice.take().is_some().into());
-            unsafe { inner.webView_didCommitNavigation(webview, navigation) };
+            // WebKit has none for some pages that it had kept in memory, and wry cannot take that.
+            if navigation.is_some() {
+                unsafe { inner.webView_didCommitNavigation(webview, navigation) };
+            }
             if let Some(url) = unsafe { webview.URL() }.and_then(|url| url.absoluteString()) {
                 let _ = proxy.send_event(UserEvent::Committed(*id, url.to_string()));
             }
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn finished(&self, webview: &WKWebView, navigation: Option<&WKNavigation>) {
+            if navigation.is_some() {
+                unsafe { self.ivars().inner.webView_didFinishNavigation(webview, navigation) };
+            }
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn action_became_download(&self, webview: &WKWebView, action: &WKNavigationAction, download: &WKDownload) {
+            unsafe { self.ivars().inner.webView_navigationAction_didBecomeDownload(webview, action, download) };
+            DownloadDelegate::attach(self.mtm(), download);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn response_became_download(
+            &self,
+            webview: &WKWebView,
+            response: &WKNavigationResponse,
+            download: &WKDownload,
+        ) {
+            unsafe { self.ivars().inner.webView_navigationResponse_didBecomeDownload(webview, response, download) };
+            DownloadDelegate::attach(self.mtm(), download);
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -262,6 +290,78 @@ impl NavigationDelegate {
                 }
                 replaces
             }
+        }
+    }
+}
+
+pub struct DownloadDelegateIvars {
+    inner: Retained<ProtocolObject<dyn WKDownloadDelegate>>,
+}
+
+define_class!(
+    /// Tells wry's delegate about failed downloads in the way that it needs. The rest goes there as it is.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DownloadDelegateIvars]
+    pub struct DownloadDelegate;
+
+    unsafe impl NSObjectProtocol for DownloadDelegate {}
+
+    impl DownloadDelegate {
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            own || self.ivars().inner.respondsToSelector(selector)
+        }
+
+        #[unsafe(method(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _selector: Sel) -> *const AnyObject {
+            Retained::as_ptr(&self.ivars().inner).cast()
+        }
+    }
+
+    unsafe impl WKDownloadDelegate for DownloadDelegate {
+        #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
+        fn decide_destination(
+            &self,
+            download: &WKDownload,
+            response: &NSURLResponse,
+            name: &NSString,
+            decide: &Block<dyn Fn(*mut NSURL)>,
+        ) {
+            unsafe {
+                self.ivars().inner.download_decideDestinationUsingResponse_suggestedFilename_completionHandler(
+                    download, response, name, decide,
+                );
+            }
+        }
+
+        #[unsafe(method(download:didFailWithError:resumeData:))]
+        fn failed(&self, download: &WKDownload, error: &NSError, resume_data: Option<&NSData>) {
+            // Most failed downloads cannot go on later, and wry cannot take that.
+            let none = NSData::new();
+            let resume_data = Some(resume_data.unwrap_or(&none));
+            unsafe { self.ivars().inner.download_didFailWithError_resumeData(download, error, resume_data) };
+        }
+    }
+);
+
+impl DownloadDelegate {
+    /// Takes the place of wry's delegate. WebKit only refers to it weakly, so the download itself keeps it. It then
+    /// also tells of the end after its tab has closed.
+    fn attach(mtm: MainThreadMarker, download: &WKDownload) {
+        static KEY: u8 = 0;
+        let Some(inner) = (unsafe { download.delegate() }) else { return };
+        let delegate = Self::alloc(mtm).set_ivars(DownloadDelegateIvars { inner });
+        let delegate: Retained<Self> = unsafe { msg_send![super(delegate), init] };
+        unsafe {
+            download.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            ffi::objc_setAssociatedObject(
+                ptr::from_ref(download).cast_mut().cast(),
+                ptr::from_ref(&KEY).cast(),
+                Retained::as_ptr(&delegate).cast_mut().cast(),
+                ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+            );
         }
     }
 }
