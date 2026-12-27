@@ -57,7 +57,7 @@
       const button = spaceButton(icon || [...name][0]?.toUpperCase() || "•", index < 8 ? hint(name, `Alt+${index + 1}`, `⌃${index + 1}`) : name);
       button.ariaPressed = String(id === next.space);
       button.onclick = () => send("selectSpace", id);
-      button.oncontextmenu = () => { send("selectSpace", id); window.editSpace(id); };
+      button.oncontextmenu = () => send("askForSpace", id);
       return button;
     }), Object.assign(spaceButton("+", "New space"), { onclick: () => send("addSpace") }), archived);
     if (focused >= 0) $("spaces").children[focused]?.focus();

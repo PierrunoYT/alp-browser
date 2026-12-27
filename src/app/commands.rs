@@ -405,6 +405,7 @@ impl App {
                 }
             }
             Command::AddSpace => self.add_space()?,
+            Command::AskForSpace(id) => self.ask_for_space(id)?,
             Command::EditSpace(space) => self.edit_space(space)?,
             Command::RemoveSpace(id) => self.remove_space(id)?,
             Command::MoveToSpace { id, space } => {
@@ -488,9 +489,7 @@ impl App {
                 if let Some(index) = id.map_or(Some(main), |id| self.position(id))
                     && self.has_spaces()
                 {
-                    self.reveal_sidebar()?;
-                    self.shell_focused.set(true);
-                    self.focus_webview(&self.factory.shell)?;
+                    self.focus_shell()?;
                     let Tab { id, name, icon, title, .. } = &self.tabs[index];
                     self.call_shell("editTab", &EditedTab { id: *id, name, icon, title })?;
                 }
@@ -509,11 +508,7 @@ impl App {
             Command::ShareSpace => self.share_space()?,
             Command::ShareFolder(id) => self.share_folder(id)?,
             Command::ShareSplit => self.share_split()?,
-            Command::AskForFolderName(id) => {
-                self.shell_focused.set(true);
-                self.focus_webview(&self.factory.shell)?;
-                self.call_shell("renameFolder", &id)?;
-            }
+            Command::AskForFolderName(id) => self.ask_for_folder_name(id)?,
             Command::RenameFolder { id, name } => self.change_folder(id, |folder| folder.name = name)?,
             Command::RemoveFolder(id) => {
                 if let Some(index) = self.folders.iter().position(|folder| folder.id == id) {
@@ -878,9 +873,7 @@ impl App {
                 self.close_command_bar()?;
                 self.hide_panel()?;
                 self.show_shell()?;
-                self.reveal_sidebar()?;
-                self.shell_focused.set(true);
-                self.focus_webview(&self.factory.shell)?;
+                self.focus_shell()?;
                 self.call_shell("showFind", &())?;
             }
             #[cfg(not(windows))]

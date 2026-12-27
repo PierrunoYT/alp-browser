@@ -111,6 +111,8 @@ pub enum Command {
     MuteAll(bool),
     /// Makes a space and shows it.
     AddSpace,
+    /// Shows a space and lets the user change it.
+    AskForSpace(SpaceId),
     EditSpace(Space),
     /// Closes the tabs of a space, too.
     RemoveSpace(SpaceId),

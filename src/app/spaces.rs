@@ -48,9 +48,18 @@ impl App {
     }
 
     pub fn add_space(&mut self) -> wry::Result<()> {
+        if !self.require_sidebar()? {
+            return Ok(());
+        }
         let id = self.take_space_number();
         self.spaces.push(Space::new(id, format!("Space {}", self.spaces.len() + 1)));
+        self.ask_for_space(id)
+    }
+
+    /// Shows a space and lets the user change it.
+    pub fn ask_for_space(&mut self, id: SpaceId) -> wry::Result<()> {
         self.select_space(id)?;
+        self.focus_shell()?;
         self.call_shell("editSpace", &id)
     }
 

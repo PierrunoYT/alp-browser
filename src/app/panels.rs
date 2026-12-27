@@ -197,6 +197,19 @@ impl App {
         self.apply_fullscreen()
     }
 
+    /// Shows the sidebar for something that is only there. Returns whether that is possible in this window.
+    pub fn require_sidebar(&mut self) -> wry::Result<bool> {
+        if self.small {
+            self.notify("Do this in a large window")?;
+        } else if self.private && !self.has_spaces() {
+            // This would also change all other windows, and stay after this one is gone.
+            self.notify("Turn on the sidebar first to add this")?;
+        } else if !self.has_spaces() {
+            self.show_sidebar()?;
+        }
+        Ok(self.has_spaces())
+    }
+
     /// Shows the settings as they were if the change cannot be saved.
     pub fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) -> wry::Result<()> {
         if let Err(error) = self.settings.change(change) {

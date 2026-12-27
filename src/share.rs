@@ -148,12 +148,8 @@ impl App {
         let Some(shared) = read(input) else {
             return self.notify("This text is damaged. Copy all of it once more.");
         };
-        if !matches!(shared, Shared::Split { .. }) && !self.settings.get().sidebar {
-            if self.private {
-                // This would also change all other windows, and stay after this one is gone.
-                return self.notify("Turn on the sidebar first to add this");
-            }
-            self.show_sidebar()?;
+        if !matches!(shared, Shared::Split { .. }) && !self.require_sidebar()? {
+            return Ok(());
         }
         match shared {
             Shared::Space { look, items } => {

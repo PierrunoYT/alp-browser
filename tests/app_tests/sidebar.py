@@ -95,6 +95,37 @@ def test_sorts_tabs_into_spaces():
     app.start_anew()
 
 
+def test_lets_the_user_type_a_name_right_away():
+    app.start_anew()
+    app.stop()
+    own = {"newSpace": "Cmd+E" if MAC else "Ctrl+E"}
+    (app.profile / "shortcuts.json").write_text(json.dumps(own))
+    app.start()
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    # This also shows the sidebar, as spaces are only there.
+    app.press("own")
+    wait_title("New tab")
+    time.sleep(0.5)
+    app.enter("Work")
+    session = lambda: json.loads(saved("session.json"))
+    spaces = lambda: [space["name"] for space in session()["spaces"]]
+    wait_for("there is no new space", lambda: spaces() == ["Main", "Work"])
+    left, top, _, height = app.bounds()
+    app.right_click(left + 24, top + height - 24)
+    wait_title("home")
+    time.sleep(1)
+    app.screenshot("space_editor")
+    app.enter("Private")
+    wait_for("the space has no other name", lambda: spaces() == ["Private", "Work"])
+    app.open_with_command_bar("new folder with", suggestion=True)
+    time.sleep(1)
+    app.enter("Reading")
+    wait_for("the folder has no name", lambda: [folder["name"] for folder in session()["folders"]] == ["Reading"])
+    app.start_anew()
+
+
 def test_undoes_closing_and_moving():
     app.start_anew()
     app.press("sidebar")

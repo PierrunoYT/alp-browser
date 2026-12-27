@@ -66,11 +66,16 @@ impl App {
 
     pub fn focus_address(&mut self) -> wry::Result<()> {
         self.close_command_bar()?;
-        self.reveal_sidebar()?;
-        self.shell_focused.set(true);
-        self.focus_webview(&self.factory.shell)?;
+        self.focus_shell()?;
         // The page may still be loading; it asks again through `Command::Ready`.
         self.factory.shell.evaluate_script("window.focusAddress?.()")
+    }
+
+    /// Gives the toolbar the keyboard. If it is in the sidebar, that has to be there.
+    pub fn focus_shell(&mut self) -> wry::Result<()> {
+        self.reveal_sidebar()?;
+        self.shell_focused.set(true);
+        self.focus_webview(&self.factory.shell)
     }
 
     pub fn focus_webview(&self, webview: &WebView) -> wry::Result<()> {

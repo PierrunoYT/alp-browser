@@ -21,6 +21,12 @@ impl App {
         self.folders.push(Folder::new(id, space, "New folder".into(), None));
         self.bring_into(index, space)?;
         self.pin(index, false, Some(id))?;
+        // Without the sidebar, no folder is there to name.
+        if self.has_spaces() { self.ask_for_folder_name(id) } else { Ok(()) }
+    }
+
+    pub fn ask_for_folder_name(&mut self, id: FolderId) -> wry::Result<()> {
+        self.focus_shell()?;
         self.call_shell("renameFolder", &id)
     }
 
@@ -55,9 +61,7 @@ impl App {
         self.folders.push(Folder::new(id, space, "New folder".into(), Some(parent)));
         session::arrange_folders(&mut self.folders);
         self.render()?;
-        self.shell_focused.set(true);
-        self.focus_webview(&self.factory.shell)?;
-        self.call_shell("renameFolder", &id)
+        self.ask_for_folder_name(id)
     }
 
     pub fn move_folder(&mut self, id: FolderId, parent: Option<FolderId>) -> wry::Result<()> {

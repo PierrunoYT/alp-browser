@@ -384,13 +384,16 @@ class App:
         x = 44 * place + 22 if place < pinned else 44 * pinned + 220 * (place - pinned) + 80
         self.choose_in_menu_at(left + 6 + x, top + TITLE_BAR + 22, name, wait)
 
-    def choose_in_menu_at(self, x, y, name, wait=0, menu=TAB_MENU):
+    def right_click(self, x, y):
         if MAC:
             output("cliclick", f"m:{x},{y}", "w:300", f"rc:{x},{y}")
         elif WINDOWS:
             self.click_on_windows(x, y, "right")
         else:
             output("xdotool", "mousemove", str(x), str(y), "sleep", "0.3", "click", "3")
+
+    def choose_in_menu_at(self, x, y, name, wait=0, menu=TAB_MENU):
+        self.right_click(x, y)
         time.sleep(1)
         self.screenshot("tab_menu")
         time.sleep(wait)
