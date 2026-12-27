@@ -210,20 +210,17 @@ def test_cleans_the_address_of_a_new_tab():
 
 
 def test_cleans_the_address_of_a_background_tab():
-    if not WINDOWS:
-        # Only WebView2 opens these like popups.
-        return
-    app.go(url("a", "opener", link=url("shop", "behind", utm=1)))
-    wait_title("opener")
-    send_key(KEYS["ctrl"])
-    try:
-        app.click_page()
-    finally:
-        send_key(KEYS["ctrl"], RELEASED)
-    wait_title("behind")
-    check_no("shop", "utm")
-    app.press("close tab")
-    wait_title("opener")
+    link = url("shop", "behind", utm=1)
+    for click in (app.click_with_command, app.click_with_middle):
+        # In a frame, too, the link gets a tab.
+        for name, content in (("opener", {"link": link}), ("outer", {"frame": url("b", "inner", link=link)})):
+            app.go(url("a", name, **content))
+            wait_title(name)
+            app.click_page(click)
+            wait_title("behind")
+            check_no("shop", "utm")
+            app.press("close tab")
+            wait_title(name)
 
 
 def test_keeps_popups_connected():

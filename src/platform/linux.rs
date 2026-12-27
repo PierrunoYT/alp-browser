@@ -77,6 +77,8 @@ const CONTENT: &str = "alp-content";
 /// Where scripts run that the page must not change.
 const WORLD: &str = "alp";
 
+const MIDDLE_BUTTON: u32 = 2;
+
 /// What the ad blocker adds to the pages of a tab.
 pub struct Hooks {
     id: TabId,
@@ -693,18 +695,24 @@ pub fn attach_tab(
             let page = webview.uri().or_else(|| is_opening.get().then(|| url.clone()));
             let Some(page) = page else { return false };
             let held = gdk::ModifierType::from_bits_truncate(action.modifiers());
+            let has_ctrl = held.contains(gdk::ModifierType::CONTROL_MASK);
             // WebKit decides about other addresses, such as those of files, which websites must not open.
-            let can_peek = action.navigation_type() == NavigationType::LinkClicked
-                && (url.starts_with("https://") || url.starts_with("http://"))
-                && !held.contains(gdk::ModifierType::CONTROL_MASK);
-            if can_peek && held.contains(gdk::ModifierType::SHIFT_MASK) {
+            let is_link = action.navigation_type() == NavigationType::LinkClicked
+                && (url.starts_with("https://") || url.starts_with("http://"));
+            if is_link && !has_ctrl && held.contains(gdk::ModifierType::SHIFT_MASK) {
                 decision.ignore();
                 let _ = events.send_event(UserEvent::PeekAt(id, url.into()));
                 return true;
             }
+            if is_link && (has_ctrl || action.mouse_button() == MIDDLE_BUTTON) {
+                // WebKit tells no keys and buttons of clicks that a page only pretends.
+                decision.ignore();
+                let _ = events.send_event(UserEvent::OpenFrom(id, url.into()));
+                return true;
+            }
             // Also called for the page itself, which starts over with its own script.
             add_scripts(&frame_content, &frame_blocker, &page, &url);
-            if can_peek && frame_blocker.leaves_pinned(id, &url) {
+            if is_link && frame_blocker.leaves_pinned(id, &url) {
                 let events = events.clone();
                 peek_unless_in_frame(webview, decision, move || {
                     let _ = events.send_event(UserEvent::PeekAt(id, url.into()));

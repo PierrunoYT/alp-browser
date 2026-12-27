@@ -34,6 +34,9 @@ use super::{
 };
 use crate::{TabId, UserEvent, blocker::Blocker, engine};
 
+/// What WebKit calls the middle button.
+const MIDDLE_BUTTON: isize = 4;
+
 pub struct NavigationDelegateIvars {
     pub inner: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     pub id: TabId,
@@ -106,16 +109,19 @@ define_class!(
             let url = unsafe { action.request() }.URL().and_then(|url| url.absoluteString());
             let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
             let held = unsafe { action.modifierFlags() };
+            let has_command = held.contains(NSEventModifierFlags::Command);
+            let has_shift = held.contains(NSEventModifierFlags::Shift) && !has_command;
+            let opens_tab = has_command || unsafe { action.buttonNumber() } == MIDDLE_BUTTON;
             if is_link
-                && !held.contains(NSEventModifierFlags::Command)
                 && let Some(url) = url.as_ref().map(|url| url.to_string())
-                && (held.contains(NSEventModifierFlags::Shift)
-                    || is_page == Some(true) && blocker.leaves_pinned(*id, &url))
+                && (has_shift || opens_tab || is_page == Some(true) && blocker.leaves_pinned(*id, &url))
                 // WebKit decides about other addresses, such as those of files, which websites must not open.
                 && (url.starts_with("https://") || url.starts_with("http://"))
             {
                 decide.call((WKNavigationActionPolicy::Cancel,));
-                let _ = proxy.send_event(UserEvent::PeekAt(*id, url));
+                // WebKit tells no keys and buttons of clicks that a page only pretends.
+                let event = if opens_tab && !has_shift { UserEvent::OpenFrom } else { UserEvent::PeekAt };
+                let _ = proxy.send_event(event(*id, url));
                 return;
             }
             match (is_page, url.map(|url| url.to_string())) {

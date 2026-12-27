@@ -216,6 +216,9 @@ enum UserEvent {
     },
     /// The user wants to have a look at the page of a link in this tab.
     PeekAt(TabId, String),
+    /// The user wants a new tab for a link in this one. WebView2 opens it like a popup.
+    #[cfg(not(windows))]
+    OpenFrom(TabId, String),
     /// Nobody has used this small window for long, and its pages are in the archive.
     Expired,
 }

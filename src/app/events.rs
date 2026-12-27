@@ -307,6 +307,15 @@ impl App {
             UserEvent::Opened { tab, peek: true } => self.peek(*tab)?,
             #[cfg(not(windows))]
             UserEvent::Opened { tab, peek: false } => self.add(*tab)?,
+            #[cfg(not(windows))]
+            UserEvent::OpenFrom(id, url) => {
+                if let Some(index) = self.position(id)
+                    && !self.factory.blocker.blocks_popup(&self.tabs[index].url, &url)
+                {
+                    let tab = self.factory.build(Some(&url), None, self.tabs[index].logins)?;
+                    self.add(tab)?;
+                }
+            }
             UserEvent::Expired => return Ok(false),
             UserEvent::PeekAt(id, url) => {
                 let Some(index) = self.position(id).filter(|index| self.on_screen().contains(index)) else {

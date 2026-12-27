@@ -378,19 +378,36 @@ class App:
         else:
             output("xdotool", "mousemove", str(x), str(y), "sleep", "0.3", "click", "1")
 
-    def click_to_peek(self, x, y):
-        """Clicks while Shift is pressed."""
+    def click_to_peek(self, x, y, key="shift"):
+        """Clicks while Shift or another key is pressed."""
         if MAC:
-            output("cliclick", f"m:{x},{y}", "w:300", "kd:shift", f"c:{x},{y}", "w:300", "ku:shift")
+            output("cliclick", f"m:{x},{y}", "w:300", f"kd:{key}", f"c:{x},{y}", "w:300", f"ku:{key}")
         elif WINDOWS:
             self.check_keyboard()
-            send_key(KEYS["shift"])
+            send_key(KEYS[key])
             self.click_on_windows(x, y, "left")
             time.sleep(0.3)
-            send_key(KEYS["shift"], RELEASED)
+            send_key(KEYS[key], RELEASED)
         else:
-            output("xdotool", "mousemove", str(x), str(y), "sleep", "0.3", "keydown", "shift", "click", "1",
-                   "sleep", "0.3", "keyup", "shift")
+            output("xdotool", "mousemove", str(x), str(y), "sleep", "0.3", "keydown", key, "click", "1",
+                   "sleep", "0.3", "keyup", key)
+
+    def click_with_command(self, x, y):
+        """Clicks while the Command key is pressed, or Ctrl on the other systems."""
+        self.click_to_peek(x, y, "cmd" if MAC else "ctrl")
+
+    def click_with_middle(self, x, y):
+        """Clicks with the middle button."""
+        if MAC:
+            # `cliclick` cannot do this.
+            output("osascript", "-l", "JavaScript", "-e", f"""ObjC.import("CoreGraphics");
+                for (const kind of [$.kCGEventMouseMoved, $.kCGEventOtherMouseDown, $.kCGEventOtherMouseUp]) {{
+                  $.CGEventPost($.kCGHIDEventTap,
+                    $.CGEventCreateMouseEvent($(), kind, {{ x: {x}, y: {y} }}, $.kCGMouseButtonCenter));
+                  delay(0.2);
+                }}""")
+        else:
+            self.click_for_new_tab(x, y)
 
     def click_for_new_tab(self, x, y):
         """Clicks with the middle button, or with the Command key on macOS."""
@@ -468,12 +485,12 @@ class App:
         # There is a line above the tabs that are not pinned.
         return left + 80, top + TITLE_BAR + 198 + 38 * (rows + place) - (32 if place < 0 else 0)
 
-    def click_page(self):
-        """Clicks what fills the top of the page."""
+    def click_page(self, click=None):
+        """Clicks what fills the top of the page. `click` can be another way to do that."""
         # The page may still have to paint.
         time.sleep(0.5)
         left, top, *_ = self.bounds()
-        self.click(left + 200, top + TITLE_BAR + TOOLBAR + 150)
+        (click or self.click)(left + 200, top + TITLE_BAR + TOOLBAR + 150)
 
     def click_shield(self):
         left, top, width, _ = self.bounds()

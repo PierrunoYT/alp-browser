@@ -396,6 +396,13 @@ def test_keeps_pinned_tabs_on_their_site():
     check(width_of("other") < full - 80, "the page is not in front of the pinned one")
     app.press("close tab")
     wait_title("list")
+    for click in (app.click_with_command, app.click_with_middle):
+        requests.clear()
+        click(left + width - 200, top + TITLE_BAR + 150)
+        wait_title("other")
+        check(abs(width_of("other") - full) < 3, "the new tab is in front of the pinned one")
+        app.press("close tab")
+        wait_title("list")
     # A link in a frame stays there.
     app.go(url("a", "outer", size=1, frame=url("b", "inner", link=url("shop", "framed"))))
     wait_title("outer")
@@ -532,14 +539,24 @@ def test_keeps_the_logins_of_spaces_apart():
     app.press("second space")
     wait_title("second")
     visit("fourth", "second")
+    # A new tab for a link has them, too.
+    app.go(url("a", "links", link=url("a", "linked", keep=1)))
+    wait_title("links")
+    left, top, width, _ = app.bounds()
+    app.click_with_command(left + width - 200, top + TITLE_BAR + 150)
+    wait_title("linked")
+    told = wait_for("the page told nothing", lambda: seen("a", "/stored?by=linked&"))
+    check(told[0][2].endswith("&had=fourth"), "the new tab has other logins")
+    app.press("close tab")
+    wait_title("links")
     # They are still there after a restart.
     time.sleep(2)
     app.stop()
     app.start()
-    wait_title("fourth")
+    wait_title("links")
     # On macOS, the toolbar misses the first letters right after the start.
     time.sleep(1)
-    visit("fifth", "fourth")
+    visit("fifth", "linked")
     # Its data goes with the space.
     space = session()["spaces"][1]["id"]
     click_in_editor(60, 99)
