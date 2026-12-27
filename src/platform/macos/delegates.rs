@@ -4,11 +4,17 @@
 
 //! What WebKit asks and tells about the pages of a tab.
 
-use std::{cell::RefCell, ptr, rc::Rc};
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    ptr,
+    rc::Rc,
+};
 
-use block2::Block;
+use block2::{Block, RcBlock};
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, ffi, msg_send, sel,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, ffi, msg_send, sel,
     rc::Retained,
     runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
 };
@@ -36,6 +42,11 @@ use crate::{TabId, UserEvent, blocker::Blocker, engine};
 
 /// What WebKit calls the middle button.
 const MIDDLE_BUTTON: isize = 4;
+
+thread_local! {
+    /// The files of the downloads that have not ended.
+    static DOWNLOADS: RefCell<Vec<(PathBuf, Retained<WKDownload>)>> = const { RefCell::new(Vec::new()) };
+}
 
 pub struct NavigationDelegateIvars {
     pub inner: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
@@ -300,6 +311,31 @@ impl NavigationDelegate {
     }
 }
 
+/// Ends the download to this file, if there is one. WebKit neither tells its delegate of the end nor deletes what is
+/// there already.
+pub fn cancel_download(file: &Path, proxy: &EventLoopProxy<UserEvent>) {
+    let found = DOWNLOADS.with_borrow_mut(|downloads| {
+        let place = downloads.iter().position(|(path, _)| path == file)?;
+        Some(downloads.swap_remove(place))
+    });
+    let Some((path, download)) = found else { return };
+    let url = unsafe { download.originalRequest() }.and_then(|request| request.URL()?.absoluteString());
+    let url = url.map(|url| url.to_string()).unwrap_or_default();
+    let proxy = proxy.clone();
+    let done = RcBlock::new(move |_: *mut NSData| {
+        if let Err(error) = fs::remove_file(&path) {
+            eprintln!("alp: cannot delete an unfinished download: {error}");
+        }
+        let (url, path) = (url.clone(), Some(path.clone()));
+        let _ = proxy.send_event(UserEvent::Downloaded { url, path, success: false });
+    });
+    unsafe { download.cancel(Some(&done)) };
+}
+
+fn forget_download(ended: &WKDownload) {
+    DOWNLOADS.with_borrow_mut(|downloads| downloads.retain(|(_, download)| !ptr::eq(&**download, ended)));
+}
+
 pub struct DownloadDelegateIvars {
     inner: Retained<ProtocolObject<dyn WKDownloadDelegate>>,
 }
@@ -335,15 +371,30 @@ define_class!(
             name: &NSString,
             decide: &Block<dyn Fn(*mut NSURL)>,
         ) {
+            let (known, decide) = (download.retain(), decide.copy());
+            let decide = RcBlock::new(move |file: *mut NSURL| {
+                if let Some(path) = unsafe { file.as_ref() }.and_then(|file| file.path()) {
+                    let download = (PathBuf::from(path.to_string()), known.clone());
+                    DOWNLOADS.with_borrow_mut(|downloads| downloads.push(download));
+                }
+                decide.call((file,));
+            });
             unsafe {
                 self.ivars().inner.download_decideDestinationUsingResponse_suggestedFilename_completionHandler(
-                    download, response, name, decide,
+                    download, response, name, &decide,
                 );
             }
         }
 
+        #[unsafe(method(downloadDidFinish:))]
+        fn finished(&self, download: &WKDownload) {
+            forget_download(download);
+            unsafe { self.ivars().inner.downloadDidFinish(download) };
+        }
+
         #[unsafe(method(download:didFailWithError:resumeData:))]
         fn failed(&self, download: &WKDownload, error: &NSError, resume_data: Option<&NSData>) {
+            forget_download(download);
             // Most failed downloads cannot go on later, and wry cannot take that.
             let none = NSData::new();
             let resume_data = Some(resume_data.unwrap_or(&none));

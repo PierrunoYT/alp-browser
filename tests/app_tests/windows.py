@@ -291,9 +291,6 @@ def test_finishes_a_slow_download_from_a_new_tab():
 
 
 def test_stops_a_download_that_the_user_removes():
-    if not WINDOWS:
-        # WebKit has no way to stop one that wry has started.
-        return
     app.go(url("a", "before"))
     wait_title("before")
     file = app.downloads / f"{app.home.name}-removed.bin"
@@ -307,6 +304,7 @@ def test_stops_a_download_that_the_user_removes():
         wait_for("the file is still there", lambda: not file.exists(), 3)
         time.sleep(6)
         check(not file.exists(), "the download went on")
+        app.screenshot("removed_download")
         app.press("downloads")
     finally:
         file.unlink(missing_ok=True)

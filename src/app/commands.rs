@@ -688,6 +688,8 @@ impl App {
                         let pages = self.tabs.iter().filter_map(|tab| tab.page.as_ref()).chain(&self.closed_pages);
                         pages.for_each(|page| platform::cancel_download(&page.hooks, path));
                     }
+                    #[cfg(not(windows))]
+                    platform::cancel_download(path, &self.factory.proxy);
                 }
                 Some(Panel::Boost | Panel::Ask | Panel::Settings | Panel::Captures | Panel::AllTabs | Panel::Notes)
                 | None => {}

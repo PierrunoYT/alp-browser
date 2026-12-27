@@ -33,8 +33,8 @@ use tao::{
     window::{Icon, Window, WindowBuilder},
 };
 use webkit2gtk::{
-    BackForwardListExt, FindControllerExt, FindOptions, GeolocationPermissionRequest, LoadEvent, NavigationPolicyDecision,
-    NetworkError, PluginError, PolicyError,
+    BackForwardListExt, Download, DownloadExt, FindControllerExt, FindOptions, GeolocationPermissionRequest, LoadEvent,
+    NavigationPolicyDecision, NetworkError, PluginError, PolicyError,
     NavigationPolicyDecisionExt, NavigationType, NotificationPermissionRequest, PermissionRequest,
     PermissionRequestExt, PolicyDecision, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
     URIRequestExt, URIResponseExt, UserContentInjectedFrames, UserContentManager, UserContentManagerExt,
@@ -78,6 +78,11 @@ const CONTENT: &str = "alp-content";
 const WORLD: &str = "alp";
 
 const MIDDLE_BUTTON: u32 = 2;
+
+thread_local! {
+    /// The downloads that have not ended.
+    static DOWNLOADS: RefCell<Vec<Download>> = const { RefCell::new(Vec::new()) };
+}
 
 /// What the ad blocker adds to the pages of a tab.
 pub struct Hooks {
@@ -194,7 +199,24 @@ pub fn prepare_context(builder: WebViewBuilder, keeps_passwords: bool) -> Result
         let data = context.website_data_manager().ok_or("the context has no data")?;
         data.set_persistent_credential_storage_enabled(false);
     }
+    context.connect_download_started(|_, download| {
+        DOWNLOADS.with_borrow_mut(|downloads| downloads.push(download.clone()));
+        // Also follows a failure.
+        download.connect_finished(|ended| {
+            DOWNLOADS.with_borrow_mut(|downloads| downloads.retain(|download| download != ended));
+        });
+    });
     Ok(())
+}
+
+/// Ends the download to this file, if there is one. WebKitGTK deletes what is there already, and tells of the end.
+pub fn cancel_download(file: &Path, _proxy: &EventLoopProxy<UserEvent>) {
+    let is_for_it = |download: &&Download| download.destination().is_some_and(|path| Path::new(&*path) == file);
+    let found = DOWNLOADS.with_borrow(|downloads| downloads.iter().find(is_for_it).cloned());
+    // Its end changes the list.
+    if let Some(download) = found {
+        download.cancel();
+    }
 }
 
 /// The container for the toolbar, and what it shares with those of the pages. The toolbar is in front, as its

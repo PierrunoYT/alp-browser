@@ -16,7 +16,9 @@ use crate::start;
 use crate::tab::Page;
 #[cfg(windows)]
 use crate::tab::Tab;
-use crate::{App, UserEvent, command::Panel, factory::COMMAND_BAR_PAGE, platform, shell::SHELL_PAGE};
+use crate::{
+    App, UserEvent, command::Panel, downloads::Ended, factory::COMMAND_BAR_PAGE, platform, shell::SHELL_PAGE,
+};
 
 /// How long new titles wait, so that a page that changes its title all the time cannot keep Alp busy.
 const TITLE_REST: Duration = Duration::from_millis(100);
@@ -245,7 +247,7 @@ impl App {
                 self.notify(&format!("Downloading {name}"))?;
             }
             UserEvent::Downloaded { url, path, success } => {
-                let name = self.downloads.finish(&url, path.as_deref(), success);
+                let ended = self.downloads.finish(&url, path.as_deref(), success);
                 #[cfg(windows)]
                 {
                     self.keep_requests.retain(|request| Some(&request.path) != path.as_ref());
@@ -254,16 +256,17 @@ impl App {
                         running.retain(|download| Some(&download.path) != path.as_ref());
                         !running.is_empty()
                     });
-                    // Both the page and its file may tell, or the user has removed the download from the list.
-                    if name.is_none() {
+                    // Both the page and its file may tell.
+                    if ended == Ended::Unknown {
                         return Ok(true);
                     }
                 }
                 self.refresh_downloads()?;
-                self.notify(&match name {
+                self.notify(&match ended {
+                    Ended::Removed => return Ok(true),
                     _ if !success => "Download failed".to_owned(),
-                    Some(name) => format!("Downloaded {name}"),
-                    None => "Downloaded file".to_owned(),
+                    Ended::Named(name) => format!("Downloaded {name}"),
+                    Ended::Unknown => "Downloaded file".to_owned(),
                 })?;
             }
             #[cfg(windows)]

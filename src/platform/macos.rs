@@ -55,6 +55,7 @@ use crate::{
     session::SpaceId,
     shortcuts,
 };
+pub use delegates::cancel_download;
 use delegates::{NavigationDelegate, NavigationDelegateIvars, UiDelegate};
 use filter::address;
 pub use filter::{RuleSet, apply_filter, install_list, remove_rules, restore_filter};

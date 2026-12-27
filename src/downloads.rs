@@ -15,6 +15,17 @@ pub enum State {
     Unclear,
 }
 
+/// Which download has ended.
+#[derive(Debug, PartialEq)]
+pub enum Ended {
+    /// The one to the file with this name.
+    Named(String),
+    /// One that the user has removed from the list.
+    Removed,
+    /// One that is not in the list, or one of several from the same address.
+    Unknown,
+}
+
 #[derive(Debug)]
 pub struct Download {
     url: String,
@@ -52,26 +63,30 @@ impl Downloads {
         self.list.push(Download { url, path, state: State::Running, removed: false });
     }
 
-    /// Records the end of a download. WebKit often only names it by its address. Returns the name of the file,
-    /// unless the user has removed it, or several from this address were running and nobody can tell which one it was.
-    pub fn finish(&mut self, url: &str, path: Option<&Path>, success: bool) -> Option<String> {
-        let is_running = |download: &&mut Download| {
+    /// Records the end of a download. WebKit often only names it by its address.
+    pub fn finish(&mut self, url: &str, path: Option<&Path>, success: bool) -> Ended {
+        let is_running = |download: &Download| {
             let is_same = path.map_or(download.url == url, |path| download.path == path);
             download.state == State::Running && is_same
         };
-        let mut running = self.list.iter_mut().filter(is_running);
-        let first = running.next()?;
-        let is_known = path.is_some() || running.next().is_none() && !self.ended.iter().any(|(ended, _)| ended == url);
-        let name = if is_known {
-            first.state = if success { State::Done } else { State::Failed };
-            (!first.removed).then(|| first.name())
+        // Alp stops the ones that the user removes, so these are the first to fail.
+        let stopped = self.list.iter().position(|download| !success && download.removed && is_running(download));
+        let mut running = (0..self.list.len()).filter(|index| is_running(&self.list[*index]));
+        let Some(first) = stopped.or_else(|| running.next()) else { return Ended::Unknown };
+        let is_known = path.is_some()
+            || stopped.is_some()
+            || running.next().is_none() && !self.ended.iter().any(|(ended, _)| ended == url);
+        let ended = if is_known {
+            let download = &mut self.list[first];
+            download.state = if success { State::Done } else { State::Failed };
+            if download.removed { Ended::Removed } else { Ended::Named(download.name()) }
         } else {
             self.ended.push((url.to_owned(), success));
-            None
+            Ended::Unknown
         };
         self.settle(url);
         self.list.retain(|download| !download.removed || download.state == State::Running);
-        name
+        ended
     }
 
     /// Records how the downloads from this address have ended once none of them is running anymore.
@@ -113,17 +128,17 @@ mod tests {
         for (url, path) in [("a", "/d/1.pdf"), ("b", "/d/2.pdf"), ("a", "/d/3.pdf")] {
             downloads.start(url.into(), path.into());
         }
-        assert_eq!(downloads.finish("b", None, false).as_deref(), Some("2.pdf"));
-        assert_eq!(downloads.finish("a", None, true), None);
+        assert_eq!(downloads.finish("b", None, false), named("2.pdf"));
+        assert_eq!(downloads.finish("a", None, true), Ended::Unknown);
         assert_eq!(states(&downloads), [State::Running, State::Failed, State::Running]);
-        assert_eq!(downloads.finish("a", None, true), None);
-        assert_eq!(downloads.finish("a", None, true), None);
+        assert_eq!(downloads.finish("a", None, true), Ended::Unknown);
+        assert_eq!(downloads.finish("a", None, true), Ended::Unknown);
         assert_eq!(states(&downloads), [State::Done, State::Failed, State::Done]);
 
         downloads.start("c".into(), "/d/1.pdf".into());
         assert_eq!(downloads.list().count(), 3);
         downloads.start("c".into(), "/d/4.pdf".into());
-        assert_eq!(downloads.finish("c", Some(Path::new("/d/4.pdf")), true).as_deref(), Some("4.pdf"));
+        assert_eq!(downloads.finish("c", Some(Path::new("/d/4.pdf")), true), named("4.pdf"));
         downloads.remove(Path::new("/d/4.pdf"));
         downloads.remove(Path::new("/d/1.pdf"));
         assert_eq!(downloads.list().count(), 2);
@@ -134,22 +149,26 @@ mod tests {
         let mut downloads = Downloads::default();
         downloads.start("a".into(), "/d/1.pdf".into());
         downloads.start("a".into(), "/d/2.pdf".into());
-        assert_eq!(downloads.finish("a", None, true), None);
-        assert_eq!(downloads.finish("a", None, false), None);
+        assert_eq!(downloads.finish("a", None, true), Ended::Unknown);
+        assert_eq!(downloads.finish("a", None, false), Ended::Unknown);
         assert_eq!(states(&downloads), [State::Unclear, State::Unclear]);
 
         // The next ones have nothing to do with those.
         downloads.start("a".into(), "/d/3.pdf".into());
-        assert_eq!(downloads.finish("a", None, true).as_deref(), Some("3.pdf"));
+        assert_eq!(downloads.finish("a", None, true), named("3.pdf"));
+    }
 
-        // The one that has ended may be the one that the user has removed.
-        downloads.start("a".into(), "/d/4.pdf".into());
-        downloads.start("a".into(), "/d/5.pdf".into());
-        downloads.remove(Path::new("/d/4.pdf"));
-        assert_eq!(downloads.finish("a", None, true), None);
-        assert_eq!(states(&downloads)[..2], [State::Running, State::Done]);
-        assert_eq!(downloads.finish("a", None, false), None);
-        assert_eq!(states(&downloads)[..2], [State::Unclear, State::Done]);
+    #[test]
+    fn stops_the_download_that_the_user_has_removed() {
+        for ends in [[true, false], [false, true]] {
+            let mut downloads = Downloads::default();
+            downloads.start("a".into(), "/d/1.pdf".into());
+            downloads.start("a".into(), "/d/2.pdf".into());
+            downloads.remove(Path::new("/d/2.pdf"));
+            let ended = ends.map(|success| downloads.finish("a", None, success));
+            assert_eq!(ended[usize::from(ends[0])], Ended::Removed);
+            assert_eq!(states(&downloads), [State::Done]);
+        }
     }
 
     #[test]
@@ -158,16 +177,20 @@ mod tests {
         downloads.start("a".into(), "/d/1.pdf".into());
         downloads.start("a".into(), "/d/2.pdf".into());
         // WebKitGTK only names those that succeed.
-        assert_eq!(downloads.finish("a", None, false), None);
-        assert_eq!(downloads.finish("a", Some(Path::new("/d/1.pdf")), true).as_deref(), Some("1.pdf"));
+        assert_eq!(downloads.finish("a", None, false), Ended::Unknown);
+        assert_eq!(downloads.finish("a", Some(Path::new("/d/1.pdf")), true), named("1.pdf"));
         assert_eq!(states(&downloads), [State::Failed, State::Done]);
 
         // A removed one is gone for good once it has ended.
         downloads.start("b".into(), "/d/3.pdf".into());
         downloads.remove(Path::new("/d/3.pdf"));
-        assert_eq!(downloads.finish("b", Some(Path::new("/d/3.pdf")), true), None);
-        assert_eq!(downloads.finish("b", None, true), None);
+        assert_eq!(downloads.finish("b", Some(Path::new("/d/3.pdf")), true), Ended::Removed);
+        assert_eq!(downloads.finish("b", None, true), Ended::Unknown);
         assert_eq!(downloads.list().count(), 2);
+    }
+
+    fn named(name: &str) -> Ended {
+        Ended::Named(name.to_owned())
     }
 
     fn states(downloads: &Downloads) -> Vec<State> {
