@@ -225,6 +225,8 @@ struct App {
     tabs: Vec<Tab>,
     /// What the current command has closed.
     closed_now: Vec<ClosedTab>,
+    /// The last tab, if closing it closes the window.
+    closing_tab: Option<TabId>,
     steps: Steps,
     /// There is at least one.
     spaces: Vec<Space>,
@@ -434,6 +436,7 @@ impl App {
             keep_requests: Vec::new(),
             tabs: Vec::new(),
             closed_now: Vec::new(),
+            closing_tab: None,
             steps: Steps::default(),
             spaces: vec![Space::new(0, "Main".into())],
             space: 0,
@@ -664,6 +667,7 @@ fn main() {
                 }
             }
             Ok(false) => {
+                browser.forget_closing_tab();
                 browser.note_last_changes();
                 browser.save_session(true);
                 browser.save_placement();

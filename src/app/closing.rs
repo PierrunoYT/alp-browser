@@ -124,13 +124,24 @@ impl App {
         others.map(|(_, index)| self.tabs[index].id).collect()
     }
 
+    /// Removes the last tab if closing it has closed the window, so that it does not come back at the next start.
+    pub fn forget_closing_tab(&mut self) {
+        if let Some(index) = self.closing_tab.and_then(|id| self.position(id)) {
+            self.tabs.remove(index);
+            if index < self.active {
+                self.active -= 1;
+            }
+        }
+    }
+
     /// Closes a tab. Returns `false` once none are left.
     pub fn close(&mut self, index: usize) -> wry::Result<bool> {
         let id = self.tabs[index].id;
         // The active tab must have a page, so go to another one before this one is gone.
         if index == self.active && !self.leave(index)? {
-            self.tabs.clear();
-            return Ok(false);
+            // It stays until the toolbar has sent the end of a note.
+            self.closing_tab = Some(id);
+            return Ok(self.waits_for_note());
         }
         // Leaving closes a page that the user only had a look at.
         let Some(index) = self.position(id) else { return Ok(true) };

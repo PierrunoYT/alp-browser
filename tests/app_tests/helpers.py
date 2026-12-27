@@ -50,6 +50,17 @@ def test_keeps_notes():
     wait_for("there is no second note", lambda: len(notes()) == 2)
     [other] = [note for title, note in notes().items() if title != "Ferrets"]
     check([item.get("url") for item in other["items"]] == [url("a", "home")], f"the note has {other['items']}")
+    # Closing the last tab closes the window, but not before the note is saved.
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar("new note", suggestion=True)
+    wait_for("there is no new note", notes)
+    time.sleep(1)
+    app.script('keystroke "Last"') if MAC else app.type("Last")
+    app.press("close tab")
+    wait_for("Alp is still running", lambda: app.process.poll() is not None)
+    check("Last" in notes(), f"the end of the note is lost: {list(notes())}")
+    check(json.loads(saved("session.json"))["tabs"] == [], "the closed tab would come back")
     app.start_anew()
 
 
