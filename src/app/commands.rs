@@ -630,14 +630,31 @@ impl App {
             }
             Command::Back => page.go_back()?,
             Command::Forward => page.go_forward()?,
-            Command::Reload => page.reload()?,
+            Command::Reload => {
+                let tab = &self.tabs[self.active];
+                match &tab.pending {
+                    // WebKit does not know the address if the user has stopped it before it has loaded.
+                    Some(url) if cfg!(not(windows)) && tab.url.is_empty() => self.factory.load(tab.id, page, url)?,
+                    _ => page.reload()?,
+                }
+            }
             Command::ReloadWithoutCache => {
                 let tab = &self.tabs[self.active];
                 if let Some(Page { webview, hooks, .. }) = &tab.page {
                     platform::reload_without_cache(webview, hooks, &tab.url)?;
                 }
             }
-            Command::Stop => platform::stop(page)?,
+            Command::Stop => {
+                platform::stop(page)?;
+                #[cfg(not(windows))]
+                if self.factory.drop_held(self.tabs[self.active].id) {
+                    let tab = &mut self.tabs[self.active];
+                    tab.loading = false;
+                    // A restored tab without a page keeps its address.
+                    tab.pending.take_if(|_| !tab.url.is_empty());
+                    self.render()?;
+                }
+            }
             Command::Print => page.print()?,
             Command::ZoomIn => self.zoom(zoom::larger)?,
             Command::ZoomOut => self.zoom(zoom::smaller)?,

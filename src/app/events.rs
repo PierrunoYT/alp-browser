@@ -11,9 +11,7 @@ use tao::event::{ElementState, MouseButton, WindowEvent};
 #[cfg(not(target_os = "macos"))]
 use crate::handover;
 #[cfg(not(windows))]
-use crate::start;
-#[cfg(not(windows))]
-use crate::tab::Page;
+use crate::{blocker::site, start, tab::Page};
 #[cfg(windows)]
 use crate::tab::Tab;
 use crate::{
@@ -127,6 +125,10 @@ impl App {
                     // A new tab has no page yet that could pose as the next one.
                     if !tab.url.is_empty() {
                         tab.pending.take_if(|pending| Some(&*pending) != reported.as_ref());
+                    }
+                    // The user has gone on from the start page, which itself may still be loading.
+                    if reported.is_some_and(|url| site(&url).is_some()) {
+                        self.factory.drop_held(id);
                     }
                     self.render()?;
                 }

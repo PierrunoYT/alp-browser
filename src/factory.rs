@@ -115,13 +115,25 @@ impl TabFactory {
         Ok((self.command_bar.get_or_init(|| bar), true))
     }
 
+    /// Drops the address that still waits for the ad blocker in this tab. Returns whether there was one.
+    #[cfg(not(windows))]
+    pub fn drop_held(&self, id: TabId) -> bool {
+        let mut held = self.held.borrow_mut();
+        let Some(Held { pages, .. }) = &mut *held else { return false };
+        let count = pages.len();
+        pages.retain(|(other, _)| *other != id);
+        pages.len() < count
+    }
+
     /// Loads an address in the page of this tab. Right after the start, that may have to wait.
     #[cfg_attr(windows, expect(unused_variables))]
     pub fn load(&self, id: TabId, webview: &WebView, url: &str) -> wry::Result<()> {
         #[cfg(not(windows))]
-        if let Some(held) = &mut *self.held.borrow_mut() {
-            held.pages.retain(|(other, _)| *other != id);
-            if site(url).is_some() {
+        {
+            self.drop_held(id);
+            if let Some(held) = &mut *self.held.borrow_mut()
+                && site(url).is_some()
+            {
                 held.pages.push((id, url.to_owned()));
                 return Ok(());
             }
