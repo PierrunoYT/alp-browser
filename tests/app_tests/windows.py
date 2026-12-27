@@ -2,9 +2,128 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
-"""Small, maximized and private windows, the mouse wheel, fullscreen and downloads."""
+"""Several, small, maximized and private windows, the mouse wheel, fullscreen and downloads."""
 
 from .driver import *
+
+
+def tabs_in(name):
+    """The addresses in the file with the tabs of the main window, or in the archive."""
+    kept = json.loads(saved(name) or "[]")
+    return [tab["url"] for tab in (kept["tabs"] if isinstance(kept, dict) else kept)]
+
+
+def test_opens_another_window():
+    open_tabs("first")
+    if WINDOWS:
+        app.place(60, 60, 800, 500)
+    left, top, *_ = app.bounds()
+    # The other window opens next to where this one is by then.
+    time.sleep(1.5)
+    app.press("new window")
+    with app.using(app.opened("--window")):
+        wait_title("New tab")
+        if WINDOWS:
+            check(app.bounds()[:2] == [left + 32, top + 32], f"the window is at {app.bounds()}, not next to {left, top}")
+        elif MAC:
+            check(app.script("get frontmost") == "true", "the new window is not in front")
+            check(app.bounds()[0] == left + 32, f"the window is at {app.bounds()}, not next to {left, top}")
+        app.go(url("a", "second"))
+        wait_title("second")
+        app.screenshot("another_window")
+        check(tabs_in("session.json") == [url("a", "first")], "the main window has the tab of the other one")
+        app.close()
+    check(tabs_in("archive.json") == [url("a", "second")], "the tab of the closed window is lost")
+    wait_title("first")
+    app.start_anew()
+
+
+def test_keeps_the_tabs_of_a_window_that_crashes():
+    app.start_anew()
+    app.press("new window")
+    other = app.opened("--window")
+    with app.using(other):
+        wait_title("New tab")
+        app.go(url("a", "second"))
+        wait_title("second")
+    other.kill()
+    other.wait(15)
+    check(not tabs_in("archive.json"), "the test did not kill the window in time")
+    app.stop()
+    app.start()
+    wait_title("home")
+    wait_for("the tab is lost", lambda: tabs_in("archive.json") == [url("a", "second")])
+    app.start_anew()
+
+
+def test_moves_tabs_between_windows():
+    app.start_anew()
+    app.stop()
+    (app.profile / "shortcuts.json").write_text(json.dumps({"moveToMain": "Cmd+E" if MAC else "Ctrl+E"}))
+    app.start()
+    wait_title("home")
+    app.focus()
+    for name in ("two", "three"):
+        app.press("new tab")
+        wait_title("New tab")
+        app.go(url("a", name, keep=1))
+        wait_title(name)
+    requests.clear()
+    app.choose_in_tab_menu(1, "Move to a new window", menu=[
+        *TAB_MENU[:TAB_MENU.index("Add to favorites")], "Move to a new window"])
+    with app.using(app.opened("--window")):
+        wait_title("two")
+        app.screenshot("moved_tab")
+        check("kept=" in seen("a", "/two")[-1][4], "the other window has other cookies")
+        wait_for("the tab is still in the main window", lambda: len(tabs_in("session.json")) == 2)
+        check(not any("/two" in tab for tab in tabs_in("session.json")), "another tab has gone")
+        # It is the only one there, so the window closes.
+        app.press("own")
+        app.process.wait(30)
+    wait_title("two")
+    wait_for("the tab is not back", lambda: any("/two" in tab for tab in tabs_in("session.json")))
+    check(not tabs_in("archive.json"), "the tab is in the archive, too")
+    app.start_anew()
+
+
+def test_brings_the_main_window_back():
+    open_tabs("first")
+    app.press("new window")
+    other = app.opened("--window")
+    with app.using(other):
+        wait_title("New tab")
+        app.go(url("a", "second"))
+        wait_title("second")
+    app.close()
+    check(other.poll() is None, "the other window has closed, too")
+    try:
+        with app.using(other):
+            app.press("new window")
+            main = app.opened("--window")
+        app.process = main
+        wait_title("first", 60)
+        app.focus()
+        # A link of another program goes there, and not to the window that was in front last.
+        with app.using(other):
+            if MAC:
+                output("open", "-a", str(Path(app.binary).parents[2]), url("a", "link"))
+            else:
+                subprocess.run([app.binary, url("a", "link")], env=app.environment(), timeout=30)
+            wait_for("the link did not open", lambda: seen("a", "/link"), 30)
+            check(app.title().startswith("second"), "the link has opened in the other window")
+        wait_title("link")
+        wait_for("the link is not in the main window", lambda: url("a", "link") in tabs_in("session.json"))
+        app.close()
+        # Without a main window, a link brings it back.
+        app.process = subprocess.Popen([app.binary, url("a", "last")], env=app.environment())
+        wait_title("last", 60)
+        expected = [url("a", name) for name in ("first", "link", "last")]
+        wait_for("the tabs are not back", lambda: tabs_in("session.json") == expected)
+    finally:
+        with app.using(other):
+            app.close()
+    app.focus()
+    app.start_anew()
 
 
 def test_opens_links_of_other_programs_in_a_small_window():

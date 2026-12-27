@@ -5,9 +5,11 @@
 //! WKWebView, and the parts of it that wry does not expose.
 
 mod delegates;
+mod dock_menu;
 mod filter;
 mod menu_bar;
 mod observers;
+mod watch;
 
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -63,6 +65,7 @@ pub use menu_bar::usual_keys;
 use menu_bar::{hide_second_zoom_in, menu};
 pub use observers::has_focus;
 use observers::{FocusObserver, Observer};
+pub use watch::{FolderWatch, watch_folder};
 
 pub const START_HINT: &str = "It needs macOS 12 or later.";
 /// Without the Safari part, many sites call the browser unsupported.
@@ -125,6 +128,8 @@ pub fn with_icon(
 pub struct Host {
     menu: RefCell<Menu>,
     commands: RefCell<Vec<(MenuId, Command)>>,
+    /// Those of the icon in the Dock.
+    dock_commands: Vec<(MenuId, Command)>,
     /// Those of the last menu that was shown at the mouse.
     popup_commands: RefCell<Vec<(MenuId, Command)>>,
     proxy: EventLoopProxy<UserEvent>,
@@ -153,6 +158,7 @@ impl Host {
         Ok(Self {
             menu: menu.into(),
             commands: commands.into(),
+            dock_commands: dock_menu::offer_dock_menu(mtm)?,
             popup_commands: RefCell::default(),
             proxy: proxy.clone(),
             shell_focused: shell_focused.clone(),
@@ -283,7 +289,7 @@ impl Host {
         MenuEvent::receiver()
             .try_iter()
             .filter_map(|event| {
-                let mut commands = bar_commands.iter().chain(&*popup_commands);
+                let mut commands = bar_commands.iter().chain(&self.dock_commands).chain(&*popup_commands);
                 commands.find(|(id, _)| *id == event.id).map(|(_, command)| command.clone())
             })
             .collect()

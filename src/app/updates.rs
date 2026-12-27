@@ -113,6 +113,10 @@ impl App {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
         }
+        match self.update_moving() {
+            Ok(check) => next = check.map_or(next, |check| check.min(next)),
+            Err(error) => eprintln!("alp: {error}"),
+        }
         match self.update_devices() {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),

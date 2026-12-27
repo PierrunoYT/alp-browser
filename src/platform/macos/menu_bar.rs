@@ -131,6 +131,7 @@ pub fn menu(commands: &mut Vec<(MenuId, Command)>) -> muda::Result<Menu> {
         true,
         &[
             &item("New Tab", cmd, Code::KeyT, Command::NewTab),
+            &item("New Window", cmd, Code::KeyN, Command::NewWindow),
             &item("New Private Window", cmd | Modifiers::SHIFT, Code::KeyN, Command::NewPrivateWindow),
             &item("Open Location…", cmd, Code::KeyL, Command::FocusAddress),
             &item(

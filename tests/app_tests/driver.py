@@ -26,10 +26,41 @@ def wait_for(what, check, seconds=15):
     raise AssertionError(f"{what}; the title is {app.title()!r}{focus}")
 
 
+class OtherWindow:
+    """The process of a window that Alp has opened itself, with the methods of `Popen`."""
+
+    def __init__(self, process):
+        self.pid = process
+
+    def poll(self):
+        if WINDOWS:
+            return None if is_running(self.pid) else 0
+        try:
+            os.kill(self.pid, 0)
+        except ProcessLookupError:
+            return 0
+
+    def wait(self, timeout):
+        end = time.monotonic() + timeout
+        while self.poll() is None:
+            if time.monotonic() > end:
+                raise subprocess.TimeoutExpired("alp", timeout)
+            time.sleep(0.1)
+
+    def terminate(self):
+        os.kill(self.pid, signal.SIGTERM)
+
+    def kill(self):
+        # On Windows, this is all that there is.
+        os.kill(self.pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
+
+
 class App:
     def __init__(self, binary):
         self.binary = str(Path(binary).resolve())
         self.process = None
+        # Windows that Alp has opened itself.
+        self.others = []
         self.home = Path(tempfile.mkdtemp(prefix="alp-app-test-"))
         name = "alp"
         info = Path(self.binary).parent.parent / "Info.plist"
@@ -53,7 +84,40 @@ class App:
     def window(self):
         if WINDOWS:
             return window_of(self.process.pid)
-        return output("xdotool", "search", "--onlyvisible", "--name", "Alp$").split("\n")[-1]
+        # Menus have the name of the program.
+        search = ("xdotool", "search", "--all", "--onlyvisible", "--pid", str(self.process.pid), "--name", "- Alp$")
+        return output(*search).split("\n")[-1]
+
+    def opened(self, option):
+        """The window that this one has opened with an option."""
+        if WINDOWS:
+            find = lambda: children(self.process.pid, option)
+        else:
+            find = lambda: output("pgrep", "-P", str(self.process.pid), "-f", "--", option)
+        self.others.append(OtherWindow(int(wait_for("no other window opened", find, 30).split()[0])))
+        return self.others[-1]
+
+    @contextmanager
+    def using(self, window):
+        """Uses another window for a while."""
+        before, self.process = self.process, window
+        try:
+            wait_for("the window did not open", self.title, 60)
+            self.focus()
+            yield
+        finally:
+            self.process = before
+
+    def close(self):
+        """Closes the window like a person. Alp then does what it does at the end."""
+        if MAC:
+            self.focus()
+            self.press("quit")
+        elif WINDOWS:
+            close_window(self.process.pid)
+        else:
+            ask_to_close(int(self.window()))
+        wait_for("the window did not close", lambda: self.process.poll() is not None)
 
     def scale(self):
         """How many pixels of the screen are one of the window. Only used on Windows."""
@@ -94,6 +158,7 @@ class App:
 
     def start_anew(self):
         self.stop()
+        self.end_others()
         if WINDOWS:
             # The processes of WebView2 end a little later than Alp, and keep their files until then.
             wait_for("the profile is still in use", self.delete_profile, 30)
@@ -134,6 +199,14 @@ class App:
                 self.process.kill()
                 self.process.wait()
         self.process = None
+
+    def end_others(self):
+        """Ends the windows that a failed test has left."""
+        for window in self.others:
+            if window.poll() is None:
+                window.kill()
+                window.wait(15)
+        self.others.clear()
 
     def title(self):
         if self.process is None or self.process.poll() is not None:
@@ -177,7 +250,7 @@ class App:
                    "reload": 'keystroke "r"', "close tab": 'keystroke "w"', "quit": 'keystroke "q"',
                    "new tab": 'keystroke "t"', "first tab": 'keystroke "1"', "second tab": 'keystroke "2"',
                    "last tab": 'keystroke "9"', "settings": 'keystroke ","', "move left": "key code 116", "move right": "key code 121",
-                   "mute": 'keystroke "m"', "private window": 'keystroke "n"',
+                   "mute": 'keystroke "m"', "new window": 'keystroke "n"', "private window": 'keystroke "n"',
                    "downloads": 'keystroke "l"', "duplicate": 'keystroke "k"', "reopen": 'keystroke "t"',
                    "zoom in": 'keystroke "="', "zoom reset": 'keystroke "0"', "bookmark": 'keystroke "d"',
                    "bookmarks": 'keystroke "b"', "reload without cache": 'keystroke "r"',
@@ -209,7 +282,7 @@ class App:
                       "reload": "F5", "close tab": "ctrl+w", "new tab": "ctrl+t",
                       "first tab": "ctrl+1", "second tab": "ctrl+2", "last tab": "ctrl+9",
                       "settings": "ctrl+comma", "move left": "ctrl+shift+Prior", "move right": "ctrl+shift+Next",
-                      "mute": "ctrl+m", "private window": "ctrl+shift+n",
+                      "mute": "ctrl+m", "new window": "ctrl+n", "private window": "ctrl+shift+n",
                       "downloads": "ctrl+j", "duplicate": "ctrl+shift+k",
                       "reopen": "ctrl+shift+t", "zoom in": "ctrl+equal",
                       "zoom reset": "ctrl+0", "bookmark": "ctrl+d",
@@ -418,12 +491,12 @@ class App:
         else:
             output("xdotool", "mousemove", str(x), str(y), "sleep", "0.3", "click", "2")
 
-    def choose_in_tab_menu(self, place, name, pinned=0, wait=0):
+    def choose_in_tab_menu(self, place, name, pinned=0, wait=0, menu=TAB_MENU):
         """Right-clicks the tab at this place, counted from zero, and chooses an entry after some seconds.
         `pinned` tells how many tabs are."""
         left, top, *_ = self.bounds()
         x = 44 * place + 22 if place < pinned else 44 * pinned + 220 * (place - pinned) + 80
-        self.choose_in_menu_at(left + 6 + x, top + TITLE_BAR + 22, name, wait)
+        self.choose_in_menu_at(left + 6 + x, top + TITLE_BAR + 22, name, wait, menu)
 
     def right_click(self, x, y):
         if MAC:

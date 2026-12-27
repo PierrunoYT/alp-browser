@@ -42,6 +42,7 @@ fn usual(key: Key, modifiers: Modifiers) -> Option<Command> {
         (true, true, false, Char('t')) => Command::ReopenTab,
         (true, true, false, Char('k')) => Command::DuplicateTab(None),
         (true, true, false, Char('d')) => Command::AddToSplit(Side::Right),
+        (true, false, false, Char('n')) => Command::NewWindow,
         (true, true, false, Char('n')) => Command::NewPrivateWindow,
         (true, false, false, Char('w') | Function(4)) => Command::CloseActiveTab,
         (true, false, false, Char('m')) => Command::ToggleMute(None),

@@ -5,6 +5,7 @@
 //! The tabs that Alp has closed because the user did not need them, kept in the browser profile.
 
 use std::{
+    fs::{self, File},
     io,
     path::{Path, PathBuf},
 };
@@ -12,7 +13,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    profile::{lock, read_json, replace_file},
+    profile::{lock, random_name, read_json, replace_file, replace_file_often, with_suffix},
     session::SpaceId,
 };
 
@@ -65,6 +66,64 @@ impl Archive {
     pub fn clear_since(&self, time: u64) -> io::Result<()> {
         self.change(|tabs| tabs.retain(|tab| tab.time < time))
     }
+
+    /// Adds the tabs of windows that could not close properly.
+    pub fn add_left(&self, profile: &Path) -> io::Result<()> {
+        let files = fs::read_dir(profile.join(OPEN_TABS)).into_iter().flatten().flatten().map(|file| file.path());
+        for file in files.filter(|file| file.extension().is_some_and(|extension| extension == "json")) {
+            let lock_file = with_suffix(&file, ".lock");
+            let lock = File::create(&lock_file)?;
+            // The window is still open.
+            if lock.try_lock().is_err() {
+                continue;
+            }
+            if let Some(tabs) = read_json(&file)? {
+                self.add(tabs)?;
+            }
+            fs::remove_file(file)?;
+            fs::remove_file(lock_file)?;
+        }
+        Ok(())
+    }
+}
+
+/// The folder for the files of `OpenTabs`.
+const OPEN_TABS: &str = "windows";
+
+/// The tabs of a window that does not keep them for the next start, but puts them into the archive when it closes. If it
+/// cannot do that, such as after a crash, the next start finds them here.
+pub struct OpenTabs {
+    file: PathBuf,
+    saved: Vec<ArchivedTab>,
+    /// Locked as long as the window is open.
+    _lock: File,
+}
+
+impl OpenTabs {
+    pub fn new(profile: &Path) -> io::Result<Self> {
+        let file = profile.join(OPEN_TABS).join(format!("{}.json", random_name()?));
+        Ok(Self { _lock: lock(&file)?, file, saved: Vec::new() })
+    }
+
+    /// Titles and times alone are not worth a write.
+    pub fn save(&mut self, tabs: Vec<ArchivedTab>) -> io::Result<()> {
+        if !tabs.iter().map(|tab| &tab.url).eq(self.saved.iter().map(|tab| &tab.url)) {
+            replace_file_often(&self.file, &serde_json::to_vec(&tabs)?)?;
+            self.saved = tabs;
+        }
+        Ok(())
+    }
+
+    /// Forgets the tabs, which are in the archive now.
+    pub fn delete(self) {
+        for file in [&self.file, &with_suffix(&self.file, ".lock")] {
+            if let Err(error) = fs::remove_file(file)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                eprintln!("alp: cannot delete {}: {error}", file.display());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -85,5 +144,25 @@ mod tests {
         archive.remove("b").unwrap();
         assert!(archive.tabs().unwrap().is_empty());
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn finds_the_tabs_of_windows_that_did_not_close() {
+        let folder = std::env::temp_dir().join(format!("alp-archive-left-{}", std::process::id()));
+        let archive = Archive::new(&folder);
+        archive.add_left(&folder).unwrap();
+        let tab = |url: &str| ArchivedTab { url: url.into(), title: String::new(), space: 0, time: 10 };
+        let (mut crashed, mut closed) = (OpenTabs::new(&folder).unwrap(), OpenTabs::new(&folder).unwrap());
+        crashed.save(vec![tab("a")]).unwrap();
+        crashed.save(vec![tab("a"), tab("b")]).unwrap();
+        closed.save(vec![tab("c")]).unwrap();
+        archive.add_left(&folder).unwrap();
+        assert!(archive.tabs().unwrap().is_empty(), "the windows are still open");
+        drop(crashed);
+        closed.delete();
+        archive.add_left(&folder).unwrap();
+        assert_eq!(archive.tabs().unwrap(), [tab("a"), tab("b")]);
+        assert_eq!(fs::read_dir(folder.join(OPEN_TABS)).unwrap().count(), 0);
+        fs::remove_dir_all(folder).unwrap();
     }
 }

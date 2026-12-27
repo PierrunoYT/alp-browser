@@ -30,6 +30,35 @@ pub struct Place {
     pub size: (f64, f64),
 }
 
+/// How far a new window is from the one that opens it, in logical pixels.
+const OFFSET: f64 = 32.0;
+
+/// Where to open a window of this size next to another one, so that the user sees both. It stays on the same screen.
+/// Each screen comes with its scale.
+pub fn beside(
+    other: Place,
+    size: LogicalSize<f64>,
+    screens: impl IntoIterator<Item = (PhysicalPosition<i32>, PhysicalSize<u32>, f64)>,
+) -> Option<PhysicalPosition<i32>> {
+    let (x, y) = other.position?;
+    let ((left, width), (top, height), scale) = screens.into_iter().find_map(|(corner, size, scale)| {
+        let sides = [(x, corner.x, size.width, other.size.0), (y, corner.y, size.height, other.size.1)];
+        // The middle of the window decides, as a maximized one is a little larger than its screen.
+        let is_on = |(place, start, length, window): (i32, i32, u32, f64)| {
+            (0.0..f64::from(length)).contains(&(f64::from(place) + window * scale / 2.0 - f64::from(start)))
+        };
+        sides.into_iter().all(is_on).then_some(((corner.x, size.width), (corner.y, size.height), scale))
+    })?;
+    let place = |other: i32, start: i32, screen: u32, length: f64| {
+        let next = f64::from(other) + OFFSET * scale;
+        let end = f64::from(start) + f64::from(screen);
+        // Without enough room, it goes on at the other end of the screen.
+        let fits = next + length * scale <= end;
+        (if fits { next } else { f64::from(start) + OFFSET * scale }).round() as i32
+    };
+    Some(PhysicalPosition::new(place(x, left, width, size.width), place(y, top, height, size.height)))
+}
+
 /// Finds where the window was before it got maximized. Some systems report steps in between as normal places, or
 /// move the window before they tell that it is maximized.
 #[derive(Default)]
@@ -142,6 +171,24 @@ mod tests {
         // Twice as wide in the pixels of this screen, so that half of it shows.
         assert!(!found(-1280, 100, &[main]));
         assert!(found(-1280, 100, &[(main.0, main.1, 2.0)]));
+    }
+
+    #[test]
+    fn opens_a_window_next_to_another_one() {
+        let screen = |x, scale| (PhysicalPosition::new(x, 0), PhysicalSize::new(1920, 1080), scale);
+        let at = |x, y, screens: &[_]| {
+            let other = Place { position: Some((x, y)), size: (900.0, 700.0) };
+            beside(other, LogicalSize::new(900.0, 700.0), screens.iter().copied()).map(|place| (place.x, place.y))
+        };
+        let (main, left) = (screen(0, 1.0), screen(-1920, 1.0));
+        assert_eq!(at(100, 100, &[main, left]), Some((132, 132)));
+        assert_eq!(at(-1500, 100, &[main, left]), Some((-1468, 132)));
+        // There is no more room on the right, and then none at the bottom.
+        assert_eq!(at(1000, 100, &[main]), Some((32, 132)));
+        assert_eq!(at(-900, 370, &[main, left]), Some((-1888, 32)));
+        // Twice as many pixels.
+        assert_eq!(at(10, 10, &[screen(0, 2.0)]), Some((74, 64)));
+        assert_eq!(at(5000, 100, &[main]), None);
     }
 
     #[test]

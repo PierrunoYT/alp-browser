@@ -58,6 +58,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Previews.** Shift+click a link to look at its page in front of the one you are on.
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
+- **Several windows.** Move a tab to a new window, and back to the main one. The main window keeps its tabs for the next
+  start. When you close another one, its tabs go to the archive.
 
 ### Pages your way
 
@@ -114,6 +116,7 @@ You can change most of these in the settings.
 | --- | --- | --- |
 | Ctrl+T | ⌘T | New tab, or the command bar if the sidebar is on |
 | Shift+click | ⇧+click | Look at the page of a link |
+| Ctrl+N | ⌘N | New window, or the main one if that is closed |
 | Ctrl+Shift+N | ⇧⌘N | New private window |
 | Ctrl+W, Ctrl+F4 | ⌘W | Close tab |
 | Ctrl+Shift+T | ⇧⌘T | Reopen closed tab |
@@ -198,7 +201,7 @@ You need [Rust](https://rustup.rs/) 1.92 or later, and:
 cargo run --release
 ```
 
-Addresses after `--` open at the start, and `--private` opens a private window:
+Addresses after `--` open at the start, `--window` opens another window, and `--private` a private one:
 
 ```sh
 cargo run --release -- example.com https://www.rust-lang.org

@@ -52,6 +52,7 @@ def main():
                 app.start_anew()
     finally:
         app.stop()
+        app.end_others()
         if WINDOWS:
             wait_for("the profile is still in use", app.delete_profile, 30)
         shutil.rmtree(app.home, ignore_errors=True)

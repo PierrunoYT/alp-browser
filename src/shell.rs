@@ -143,6 +143,8 @@ pub struct ShellState<'a> {
     pub peek: bool,
     /// Whether this is a small window for a link of another program.
     pub small: bool,
+    /// Whether this is a further window, whose tabs go to the archive when it closes.
+    pub another: bool,
     /// Whether spaces can have their own logins.
     pub has_own_logins: bool,
     pub url: Cow<'a, str>,

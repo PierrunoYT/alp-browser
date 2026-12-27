@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use crate::{
     App, UserEvent,
-    archive::ArchivedTab,
+    archive::{ArchivedTab, OpenTabs},
+    platform,
     session::SavedTab,
     tab::{Tab, TabId},
     unix_time,
@@ -17,19 +18,57 @@ use crate::{
 /// How often to look for tabs that the user does not need anymore.
 const ARCHIVE_CHECK: Duration = Duration::from_secs(60);
 
+/// What the archive keeps of these tabs. It leaves out empty ones.
+fn archived<'a>(tabs: impl Iterator<Item = &'a Tab>) -> Vec<ArchivedTab> {
+    tabs.filter_map(Tab::save)
+        .filter(|tab| !tab.url.is_empty())
+        .map(|SavedTab { url, title, space, used, .. }| ArchivedTab { url, title, space, time: used })
+        .collect()
+}
+
 impl App {
     /// Puts tabs into the archive. Returns whether they are there, so that they can be closed.
     pub fn archive(&self, tabs: &[TabId]) -> bool {
         if self.private {
             return true;
         }
-        let tabs = tabs.iter().filter_map(|id| self.tabs[self.position(*id)?].save());
-        let tabs: Vec<ArchivedTab> = tabs
-            .filter(|tab| !tab.url.is_empty())
-            .map(|SavedTab { url, title, space, used, .. }| ArchivedTab { url, title, space, time: used })
-            .collect();
+        let tabs = archived(tabs.iter().filter_map(|id| self.position(*id)).map(|index| &self.tabs[index]));
         let saved = if tabs.is_empty() { Ok(()) } else { self.archive.add(tabs) };
         saved.inspect_err(|error| eprintln!("alp: cannot archive tabs: {error}")).is_ok()
+    }
+
+    /// Notes the tabs of a window that archives them when it closes, in case it cannot do that.
+    pub fn save_open_tabs(&mut self) {
+        if !self.is_another() {
+            return;
+        }
+        let tabs = archived(self.tabs.iter());
+        if self.open_tabs.is_none() && !tabs.is_empty() {
+            let new = platform::profile_dir().map(|profile| OpenTabs::new(&profile)).transpose();
+            self.open_tabs = new.unwrap_or_else(|error| {
+                eprintln!("alp: cannot save the open tabs: {error}");
+                None
+            });
+        }
+        if let Some(Err(error)) = self.open_tabs.as_mut().map(|open| open.save(tabs)) {
+            eprintln!("alp: cannot save the open tabs: {error}");
+        }
+    }
+
+    /// Puts the tabs into the archive if this window does not keep them.
+    pub fn archive_when_closing(&mut self) {
+        #[cfg(windows)]
+        if self.crashed {
+            // The next window opens them again.
+            return;
+        }
+        let tabs: Vec<TabId> = self.tabs.iter().map(|tab| tab.id).collect();
+        if self.is_another()
+            && self.archive(&tabs)
+            && let Some(open) = self.open_tabs.take()
+        {
+            open.delete();
+        }
     }
 
     /// Archives the tabs that the user has not looked at for long, if the settings say so.

@@ -142,6 +142,11 @@ impl App {
                 named(format!("Move to \"{}\"", space.name), Command::MoveToSpace { id, space: space.id })
             }));
         }
+        entries.push(None);
+        entries.push(entry("Move to a new window", self.can_move_to_new(index), Command::MoveToNewWindow(Some(id))));
+        if self.can_move_to_main() {
+            entries.push(entry("Move to the main window", self.can_move(index), Command::MoveToMain(Some(id))));
+        }
         self.factory.host.show_menu(&self.factory.window, entries);
     }
 }

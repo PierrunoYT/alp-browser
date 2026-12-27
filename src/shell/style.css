@@ -44,7 +44,7 @@
 
   #strip { display: flex; align-items: end; height: 38px; padding: 0 6px; background: var(--strip); }
   #tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  #private { flex: none; margin-left: auto; padding: 0 10px; line-height: 32px; font-weight: 600; }
+  #private, #another { flex: none; margin-left: auto; padding: 0 10px; line-height: 32px; font-weight: 600; }
   .tab {
     flex: 0 1 auto; display: flex; align-items: center; gap: 6px; width: 220px; min-width: 72px; height: 32px;
     padding: 0 4px 0 12px; border-radius: 8px 8px 0 0; color: var(--muted);
@@ -142,7 +142,7 @@
   :root.sidebar #strip { order: 3; flex: 1; flex-direction: column; align-items: stretch; height: auto; min-height: 0; padding: 0 8px 8px; }
   :root.sidebar #new { order: -1; flex: none; display: flex; justify-content: start; gap: 8px; width: 100%; margin-bottom: 4px; padding: 0 12px; border-radius: 8px; color: var(--muted); }
   :root.sidebar #new::after { content: "New tab"; }
-  :root.sidebar #private { margin: auto 0 0; }
+  :root.sidebar #private, :root.sidebar #another { margin: auto 0 0; }
   :root.sidebar #tabs { flex-wrap: wrap; align-content: start; gap: 2px; overflow: hidden auto; }
   :root.sidebar .tab { flex: 1 0 100%; width: 100%; height: 36px; border-radius: 8px; }
   :root.sidebar .tab.small { flex: 1 0 44px; width: 44px; background: var(--hover); }

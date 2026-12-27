@@ -203,7 +203,14 @@ impl App {
     pub fn require_sidebar(&mut self) -> wry::Result<bool> {
         if self.small {
             self.notify("Do this in a large window")?;
-        } else if self.private && !self.has_spaces() {
+            return Ok(false);
+        }
+        if self.is_another() {
+            // Spaces and folders would go with this one.
+            self.notify("Do this in the window that keeps your tabs")?;
+            return Ok(false);
+        }
+        if self.private && !self.has_spaces() {
             // This would also change all other windows, and stay after this one is gone.
             self.notify("Turn on the sidebar first to add this")?;
         } else if !self.has_spaces() {

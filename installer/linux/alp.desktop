@@ -14,7 +14,12 @@ Icon=alp
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 StartupWMClass=alp
-Actions=private-window;
+Actions=new-window;private-window;
+
+[Desktop Action new-window]
+Name=New Window
+Name[de]=Neues Fenster
+Exec=alp --window
 
 [Desktop Action private-window]
 Name=New Private Window

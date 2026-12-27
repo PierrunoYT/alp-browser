@@ -8,14 +8,13 @@ use std::time::{Duration, Instant};
 
 use tao::event::{ElementState, MouseButton, WindowEvent};
 
-#[cfg(not(target_os = "macos"))]
-use crate::handover;
 #[cfg(not(windows))]
 use crate::{blocker::site, start, tab::Page};
 #[cfg(windows)]
 use crate::tab::Tab;
 use crate::{
-    App, UserEvent, command::Panel, downloads::Ended, factory::COMMAND_BAR_PAGE, platform, shell::SHELL_PAGE,
+    App, UserEvent, command::Panel, downloads::Ended, factory::COMMAND_BAR_PAGE, handover, platform,
+    shell::SHELL_PAGE,
 };
 
 /// How long new titles wait, so that a page that changes its title all the time cannot keep Alp busy.
@@ -284,7 +283,6 @@ impl App {
                     self.show_panel(Panel::Downloads)?;
                 }
             }
-            #[cfg(not(target_os = "macos"))]
             UserEvent::HandedOver => {
                 if let Some(folder) = platform::profile_dir() {
                     self.open_from_others(handover::receive(&folder))?;

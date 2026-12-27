@@ -30,8 +30,14 @@ pub enum Command {
     PressNewTab,
     /// The user has clicked it, which closes the command bar if that was open.
     ClickNewTab,
+    /// Opens a window next to the main one, or the main one if that is closed.
+    NewWindow,
     /// Opens a window that forgets everything when it is closed.
     NewPrivateWindow,
+    /// Moves a tab to a window of its own, or the active one without an ID.
+    MoveToNewWindow(Option<TabId>),
+    /// Moves a tab of another window to the main one, or the active one without an ID.
+    MoveToMain(Option<TabId>),
     SelectTab(TabId),
     /// Selects a tab instead of opening its page here, and closes this tab if it is a new one.
     SwitchToTab(TabId),
@@ -256,9 +262,6 @@ pub enum Command {
     ResetShortcut(String),
     /// Whether links to other sites open as a preview in pinned tabs.
     PeekFromPinned(bool),
-    /// Moves the page of a small window to the main one.
-    #[cfg(not(target_os = "macos"))]
-    MoveToMain,
     /// Shows a tab alone again.
     LeaveSplit(TabId),
     /// Puts the tabs of a split above each other, or side by side again.

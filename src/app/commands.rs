@@ -9,15 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(not(target_os = "macos"))]
-use crate::launch::open_in_main;
 use crate::{
     App, address,
     bookmarks::Bookmark,
     boosts,
     command::{Command, Panel},
     history::{self, History},
-    launch::open_private_window,
+    launch::Kind,
     links, notes, platform,
     session::{self, SavedTab},
     share,
@@ -309,15 +307,6 @@ impl App {
                 self.change_settings(|settings| settings.peek_from_pinned = peek)?;
                 self.render()?;
             }
-            #[cfg(not(target_os = "macos"))]
-            Command::MoveToMain => {
-                if let Some(url) = self.tabs[self.active].lasting_url().map(Cow::into_owned) {
-                    if open_in_main(&url) {
-                        return self.close(self.active);
-                    }
-                    self.notify("Could not open the page in the main window")?;
-                }
-            }
             Command::LeaveSplit(id) => {
                 self.leave_split(id);
                 if let Some(index) = self.position(id) {
@@ -331,10 +320,16 @@ impl App {
                 }
             }
             Command::AskCommandBar(_) | Command::ResizeCommandBar(_) => {}
-            Command::NewPrivateWindow => {
-                if let Err(error) = open_private_window() {
-                    eprintln!("alp: cannot open a private window: {error}");
-                    self.notify("Could not open a private window")?;
+            Command::NewWindow => self.open_window(Kind::Another)?,
+            Command::NewPrivateWindow => self.open_window(Kind::Private)?,
+            Command::MoveToNewWindow(id) => {
+                if let Some(index) = id.map_or(Some(main), |id| self.position(id)) {
+                    self.move_to_new_window(index)?;
+                }
+            }
+            Command::MoveToMain(id) => {
+                if let Some(index) = id.map_or(Some(main), |id| self.position(id)) {
+                    self.move_to_main(index);
                 }
             }
             Command::SelectTab(id) => {
