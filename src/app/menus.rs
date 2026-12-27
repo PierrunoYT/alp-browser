@@ -114,9 +114,12 @@ impl App {
         let has_spaces = self.has_spaces();
         // Only the window that keeps its tabs could bring a pinned one back.
         let can_pin = self.session.is_some() && (tab.pinned || tab.save().is_some());
-        // With the sidebar, there is an archive at hand.
-        let other = if has_spaces { "Archive other tabs" } else { "Close other tabs" };
-        let right = if has_spaces { "Archive tabs below" } else { "Close tabs to the right" };
+        let other = if self.can_archive() { "Archive other tabs" } else { "Close other tabs" };
+        let right = match (self.can_archive(), has_spaces) {
+            (true, _) => "Archive tabs below",
+            (false, true) => "Close tabs below",
+            (false, false) => "Close tabs to the right",
+        };
         let mut entries = vec![
             entry(pin, can_pin, Command::TogglePin(id)),
             entry("Duplicate tab", tab.save().is_some(), Command::DuplicateTab(Some(id))),

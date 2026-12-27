@@ -103,7 +103,7 @@ impl App {
         // The tab may have closed itself while its menu was open. Then it is unclear what the others are.
         let Some(index) = self.position(id) else { return Ok(()) };
         let others = self.others(index, only_right);
-        if self.has_spaces() && !self.archive(&others) {
+        if self.can_archive() && !self.archive(&others) {
             return self.notify("Could not archive the tabs");
         }
         if others.contains(&self.split_base()) {

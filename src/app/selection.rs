@@ -86,8 +86,7 @@ impl App {
         groups.push(first);
 
         let mut close = vec![(format!("Close {count} tabs"), Command::CloseTabs(ids.clone()))];
-        // With the sidebar, there is an archive at hand.
-        if has_spaces {
+        if self.can_archive() {
             close.push((format!("Archive {count} tabs"), Command::ArchiveTabs(ids.clone())));
         }
         groups.push(close);

@@ -27,6 +27,12 @@ fn archived<'a>(tabs: impl Iterator<Item = &'a Tab>) -> Vec<ArchivedTab> {
 }
 
 impl App {
+    /// Whether the user can archive tabs by hand. With the sidebar, there is an archive at hand, but nothing from a
+    /// private window may get there.
+    pub fn can_archive(&self) -> bool {
+        self.has_spaces() && !self.private
+    }
+
     /// Puts tabs into the archive. Returns whether they are there, so that they can be closed.
     pub fn archive(&self, tabs: &[TabId]) -> bool {
         if self.private {
