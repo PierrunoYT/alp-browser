@@ -49,13 +49,19 @@
     $("title").textContent = space.name;
     if (edited !== null && edited !== next.space) closeSpaceEditor();
     // New buttons would take the keyboard away from the old ones.
-    const listed = JSON.stringify([next.spaces, next.space]);
+    const recording = next.recording_spaces ?? [];
+    const listed = JSON.stringify([next.spaces, next.space, recording]);
     if (listed === listedSpaces) return;
     listedSpaces = listed;
     const focused = [...$("spaces").children].indexOf(document.activeElement);
     $("spaces").replaceChildren(...next.spaces.map(({ id, name, icon }, index) => {
       const button = spaceButton(icon || [...name][0]?.toUpperCase() || "•", index < 8 ? hint(name, `Alt+${index + 1}`, `⌃${index + 1}`) : name);
       button.ariaPressed = String(id === next.space);
+      if (recording.includes(id)) {
+        button.classList.add("records");
+        button.title += "\nA tab in it uses your camera or microphone";
+        button.ariaLabel = button.title;
+      }
       button.onclick = () => send("selectSpace", id);
       button.oncontextmenu = () => send("askForSpace", id);
       return button;

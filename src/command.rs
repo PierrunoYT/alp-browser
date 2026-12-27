@@ -98,6 +98,10 @@ pub enum Command {
     },
     /// Mutes a tab, or the active one without an ID. Does the opposite if it is muted.
     ToggleMute(Option<TabId>),
+    /// Pauses the camera and microphone of a tab, or of the active one without an ID. Lets the page use them again if
+    /// they are paused.
+    #[cfg(not(windows))]
+    ToggleRecording(Option<TabId>),
     CloseTab(TabId),
     CloseTabs(Vec<TabId>),
     /// Puts tabs into the archive and closes them.
@@ -394,6 +398,8 @@ pub enum Command {
         width: f64,
         done: bool,
     },
+    /// Whether the toolbar takes the color that a website names for it.
+    ColorToolbar(bool),
     /// Has the system open links with Alp.
     BecomeDefaultBrowser,
     /// Keeps a download that could harm the computer.

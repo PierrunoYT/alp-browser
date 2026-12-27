@@ -33,7 +33,7 @@ struct Use {
     on_screen: bool,
     is_website: bool,
     loading: bool,
-    /// Whether it plays something, or has a player in the sidebar.
+    /// Whether it plays something, has a player in the sidebar, or uses the camera or microphone.
     plays: bool,
     /// Whether it may tell of new messages.
     tells: bool,
@@ -58,7 +58,7 @@ impl App {
             on_screen: on_screen.contains(&index),
             is_website: tab.lasting_url().is_some_and(|url| url.starts_with("http")),
             loading: tab.loading || tab.pending.is_some(),
-            plays: tab.playing || self.has_player(tab.id),
+            plays: tab.playing || tab.is_recording() || self.has_player(tab.id),
             // Favorites are for mail and chats, which could not tell of the first new message either.
             tells: tab.favorite || tab.pinned && unread(&tab.title).is_some(),
         }

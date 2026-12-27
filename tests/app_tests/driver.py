@@ -61,6 +61,8 @@ class App:
         self.process = None
         # Windows that Alp has opened itself.
         self.others = []
+        # More environment variables for the next start.
+        self.variables = {}
         self.home = Path(tempfile.mkdtemp(prefix="alp-app-test-"))
         name = "alp"
         info = Path(self.binary).parent.parent / "Info.plist"
@@ -152,7 +154,7 @@ class App:
         # On macOS, this only moves the profile. WebKit keeps its data apart from the installed app itself.
         folders = ({"HOME": self.home} if MAC else {"LOCALAPPDATA": self.home} if WINDOWS
                    else {"XDG_DATA_HOME": self.home / "data", "XDG_CONFIG_HOME": self.home / "config"})
-        return {**os.environ, **{name: str(folder) for name, folder in folders.items()}}
+        return {**os.environ, **{name: str(folder) for name, folder in folders.items()}, **self.variables}
 
     def start(self, *addresses):
         # Windows gives a program without a console nothing to write to.
@@ -641,6 +643,16 @@ class App:
         assert pixels, "there is no picture of the screen"
         return pixels, depth
 
+    def color(self, x, y):
+        """How much red, green and blue there is at a place on the screen."""
+        pixels, _ = self.pixels(x, y, 1)
+        red, green, blue = pixels[:3] if not MAC and not WINDOWS else pixels[2::-1]
+        return red, green, blue
+
+    def has_color(self, x, y, wanted):
+        """Whether a place on the screen has this color, such as `ff0000`. Screens change colors a little."""
+        return all(abs(is_ - to_be) < 60 for is_, to_be in zip(self.color(x, y), bytes.fromhex(wanted)))
+
     def screenshot(self, name):
         SHOTS.mkdir(parents=True, exist_ok=True)
         file = str(SHOTS / f"{name}.png")
@@ -690,11 +702,35 @@ def saved(name):
 
 def write_large_picture(file, width, height):
     """Writes a PNG file with random columns."""
-    rows = (b"\0" + os.urandom(width * 3)) * height
-    parts = [(b"IHDR", struct.pack(">LLBBBBB", width, height, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(rows, 1)),
-             (b"IEND", b"")]
-    file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(
-        struct.pack(">L", len(data)) + kind + data + struct.pack(">L", zlib.crc32(kind + data)) for kind, data in parts))
+    file.write_bytes(png_file(width, height, (b"\0" + os.urandom(width * 3)) * height))
+
+
+def clear_history(period):
+    """Clears a part of the history: 0 for the last hour, 1 for the last day and 2 for everything."""
+    app.press("history")
+    time.sleep(1)
+    left, top, width, _ = app.bounds()
+    # On macOS, the button is at the left of the second line. "Everything" is at the right of it, with "Last day"
+    # to its left.
+    margin, y = max(24, (width - 800) // 2), top + TITLE_BAR + TOOLBAR + 80
+    if MAC:
+        # The keyboard only goes to text fields there, until the first choice gets it.
+        app.click(left + margin + 48, y)
+    else:
+        app.key("shift+Tab")
+        time.sleep(0.2)
+        app.key("space")
+    time.sleep(0.5)
+    app.screenshot("clear_history")
+    if MAC and period:
+        app.click(left + width - margin - 84 - 96 * (2 - period), y)
+    else:
+        for _ in range(period):
+            app.key("Tab")
+            time.sleep(0.2)
+        app.script("key code 49") if MAC else app.key("space")
+    time.sleep(0.5)
+    app.press("history")
 
 
 def widths_of(name):

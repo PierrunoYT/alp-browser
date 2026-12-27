@@ -12,6 +12,7 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 ### Tabs and windows
 
 - Tabs that you can move, duplicate, pin, mute, rename and reopen. They come back at the next start.
+- Tabs show the icons of their websites, also before their page has loaded again.
 - A sidebar in place of the bars at the top, with favorites, folders inside folders, and spaces with their own name,
   icon and colors. A space can have its own cookies and logins.
 - A command bar that finds tabs, bookmarks, visited pages and everything that Alp can do.
@@ -29,6 +30,7 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 - A shortcut that opens a small window from any program. This is off until you turn it on in the settings. On Linux with
   Wayland, your desktop has to start `alp --small` instead.
 - Undo for closing and moving tabs.
+- A toolbar in the color of the website, if you turn that on.
 
 ### Pages
 
@@ -70,6 +72,7 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 
 - Pages loaded over plain HTTP are marked "Not secure".
 - Websites have to ask before they use the camera, microphone or location.
+- On macOS and Linux, a sign on the tab tells that its page uses the camera or microphone. Click it to pause them.
 - On Windows, Microsoft Defender SmartScreen stays on, and Alp asks before it keeps a downloaded program.
 - On Linux, websites run in a sandbox that keeps them away from your files.
 

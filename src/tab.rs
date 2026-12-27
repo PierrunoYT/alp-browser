@@ -11,7 +11,9 @@ use std::cell::Cell;
 use wry::WebView;
 
 use crate::{
-    address, platform,
+    address,
+    app::Look,
+    platform,
     session::{FolderId, SavedTab, SpaceId},
     split::Split,
     start::{self, START},
@@ -34,6 +36,7 @@ pub struct Tab {
     pub title: String,
     /// Whether the title is not in the toolbar and in the history yet.
     pub title_changed: bool,
+    pub look: Look,
     /// The address of the page, or `START`. After a crash, the webview no longer knows it.
     pub url: String,
     /// The address the user asked for, until its page is there or the tab does anything else.
@@ -172,6 +175,14 @@ impl Tab {
     /// What the user calls the tab, or else the title of its page.
     pub fn shown_name(&self) -> &str {
         if self.name.is_empty() { &self.title } else { &self.name }
+    }
+
+    /// Whether the page uses the camera or microphone, as far as the web engine tells.
+    pub fn is_recording(&self) -> bool {
+        #[cfg(not(windows))]
+        return self.look.recording.sign().is_some();
+        #[cfg(windows)]
+        false
     }
 
     /// The icon of a pinned tab, or else a letter from the name of the site.

@@ -3,6 +3,50 @@
   // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
   // The tabs, with folders and what is in live ones.
+
+  // The icons of websites by their number, as addresses of PNG files.
+  const siteIcons = new Map();
+  window.addIcons = ({ icons, anew }) => {
+    if (anew) siteIcons.clear();
+    for (const [id, content] of icons) siteIcons.set(id, `data:image/png;base64,${content}`);
+  };
+  // Shows an icon, or none. The title next to it says the same to screen readers.
+  function showSiteIcon(image, id) {
+    if (image.shownIcon === id) return;
+    image.shownIcon = id;
+    const address = siteIcons.get(id);
+    image.hidden = !address;
+    if (address) image.src = address; else image.removeAttribute("src");
+  }
+  function createSiteIcon() {
+    const image = document.createElement("img");
+    image.className = "site-icon";
+    image.alt = "";
+    image.draggable = false;
+    image.hidden = true;
+    return image;
+  }
+
+  const recordingIcons = {
+    camera: '<path d="M2 4.500h8v7H2zM10 7.500l4-2.500v6l-4-2.500"/>',
+    microphone: '<path d="M8 2a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0V4a2 2 0 0 1 2-2zM4 7.500a4 4 0 0 0 8 0M8 11.500V14"/>',
+    paused: '<path d="M2.500 2.500l11 11"/>',
+  };
+  // Shows the sign of a tab that uses the camera or microphone. Not every web engine tells.
+  function showRecording(sign, recording) {
+    sign.hidden = !recording;
+    const shown = JSON.stringify(recording);
+    if (!recording || sign.dataset.shown === shown) return;
+    sign.dataset.shown = shown;
+    const { camera, microphone, paused } = recording;
+    const both = camera && microphone;
+    const used = both ? "camera and microphone" : camera ? "camera" : "microphone";
+    sign.title = paused ? `Your ${used} ${both ? "are" : "is"} paused in this tab. Click to go on.`
+      : `This tab uses your ${used}. Click to pause.`;
+    sign.ariaLabel = sign.title;
+    sign.innerHTML = `<svg viewBox="0 0 16 16">${recordingIcons[camera ? "camera" : "microphone"]}${paused ? recordingIcons.paused : ""}</svg>`;
+  }
+
   function createTab(id) {
     const tab = document.createElement("div");
     tab.className = "tab";
@@ -18,6 +62,10 @@
     sound.className = "sound";
     sound.innerHTML = '<svg viewBox="0 0 16 16"><path d="M2 6v4h2.500L8.500 13V3l-4 3z"/><path/></svg>';
     sound.onclick = () => send("toggleMute", id);
+    const recording = document.createElement("button");
+    recording.className = "recording";
+    recording.hidden = true;
+    recording.onclick = () => send("toggleRecording", id);
     const isButton = event => event.target.closest("button") !== null;
     tab.onmousedown = event => { if (event.button === 1) event.preventDefault(); };
     tab.onmouseup = event => {
@@ -40,7 +88,7 @@
       const adds = mac ? event.metaKey : event.ctrlKey;
       send(event.shiftKey ? "selectUpTo" : adds ? "toggleSelected" : "selectTab", id);
     };
-    tab.append(title, sound, close);
+    tab.append(createSiteIcon(), title, recording, sound, close);
     tabs.set(id, tab);
     return tab;
   }
@@ -217,7 +265,7 @@
         folder.style.setProperty("--depth", depth);
         wanted.push(folder);
         for (const tab of inside(id)) {
-          element(tab).hidden = !shown && tab.id !== next.active;
+          element(tab).hidden = !shown && tab.id !== next.active && !tab.recording;
           element(tab).style.setProperty("--depth", depth + 1);
           wanted.push(element(tab));
         }

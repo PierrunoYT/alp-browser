@@ -56,6 +56,8 @@ impl App {
 
     pub fn show_titles(&mut self) -> wry::Result<()> {
         self.titles_due = None;
+        // The page may have named another color together with its title.
+        self.ask_for_color(self.active)?;
         for index in 0..self.tabs.len() {
             // Sites that change the page without loading a new one give it a new title. Those that only keep the
             // address up to date, such as maps, would flood the history.

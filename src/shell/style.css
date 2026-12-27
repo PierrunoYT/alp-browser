@@ -13,6 +13,7 @@
     --muted: #525c76;
     --accent: #1f4fe0;
     --selected: #1f4fe038;
+    --recording: #b3182f;
   }
   /* A space can be dark while the system is light, and the other way around. */
   :root.dark {
@@ -25,6 +26,7 @@
     --muted: #a4adc8;
     --accent: #8aa4ff;
     --selected: #8aa4ff4d;
+    --recording: #ff96a3;
   }
   :root:has(#favorites:not([hidden])) { --toolbar: 116px; }
   :root.private { --strip: #ded7f3; }
@@ -56,13 +58,16 @@
   /* On screen together with the active tab. */
   .tab.beside { box-shadow: inset 0 -2px var(--accent); color: var(--text); }
   .tab.dragged { box-shadow: inset 0 2px var(--accent); }
-  .tab.sleeping > span { opacity: .65; }
+  .tab.sleeping > span, .tab.sleeping > .site-icon { opacity: .65; }
   /* Selected together with others. The active tab keeps its own color below this. */
   .tab.selected { background-image: linear-gradient(var(--selected), var(--selected)) !important; color: var(--text); }
   .tab.selected:not(:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; }
   /* Only tells screen readers. */
   #selected { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tab span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-icon { flex: none; width: 16px; height: 16px; object-fit: contain; }
+  /* The circle takes its place. */
+  .tab.loading .site-icon { display: none; }
   .tab button { width: 22px; height: 22px; }
   .tab button svg { width: 12px; height: 12px; }
   .tab:has(.sound:not([hidden])) { min-width: 96px; }
@@ -71,7 +76,12 @@
   .tab.small span { flex: none; }
   .tab.pinned .close, .tab.small.loading span { display: none; }
   .tab.small:has(.sound:not([hidden])) { width: 64px; min-width: 64px; }
-  .tab .sound svg { width: 14px; height: 14px; }
+  .tab:has(.recording:not([hidden])) { min-width: 96px; }
+  .tab:has(.recording:not([hidden])):has(.sound:not([hidden])) { min-width: 118px; }
+  .tab.small:has(.recording:not([hidden])) { width: 64px; min-width: 64px; }
+  .tab.small:has(.recording:not([hidden])):has(.sound:not([hidden])) { width: 86px; min-width: 86px; }
+  .tab .recording { margin-right: -4px; color: var(--recording); }
+  .tab .sound svg, .tab .recording svg { width: 14px; height: 14px; }
   .tab.loading::before {
     content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%;
     border: 2px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite;
@@ -143,7 +153,8 @@
   :root.sidebar #find { order: 4; width: 100%; max-width: none; background: var(--bar); }
   :root.sidebar #notice { order: 5; flex: 1 0 100%; max-width: 100%; padding: 4px 6px; white-space: normal; }
   :root.sidebar #suggestions { order: 1; flex: none; max-height: 60vh; padding: 0 8px 8px; box-shadow: none; }
-  :root.sidebar #suggestions li { display: block; height: 46px; padding: 6px 10px; border-radius: 8px; line-height: 17px; }
+  :root.sidebar #suggestions li { display: block; position: relative; height: 46px; padding: 6px 10px 6px 36px; border-radius: 8px; line-height: 17px; }
+  :root.sidebar #suggestions .site-icon { position: absolute; top: 15px; left: 10px; }
   :root.sidebar #suggestions span { display: block; }
   :root.sidebar #suggestions strong { display: none; }
   :root.sidebar #favorites { order: 2; flex: none; flex-wrap: wrap; height: auto; max-height: 30vh; padding: 0 8px 8px; overflow-y: auto; }
@@ -187,6 +198,10 @@
   .player div { display: flex; align-items: center; }
   .player .name { display: block; place-items: normal; flex: 1; width: auto; min-width: 0; padding: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   #spaces button[aria-pressed=true] { opacity: 1; background: var(--hover); }
+  #spaces .records { position: relative; opacity: 1; }
+  #spaces .records::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--recording); }
+  /* Without any icon, a list needs no room for them. */
+  :root.sidebar #suggestions:not(:has(img[src])) li { padding-left: 10px; }
   :root.sidebar :is(#space, #tab-form) { display: flex; order: -2; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; padding: 10px; border-radius: 10px; background: var(--bar); }
   :is(#space, #tab-form) input[type=text] { flex: 1; min-width: 0; outline: 0; }
   :is(#space, #tab-form) input[type=text]:focus { outline: 2px solid var(--accent); }
@@ -213,6 +228,16 @@
   }
   :root.sidebar.colored body { background: linear-gradient(170deg, var(--strip), var(--end)); }
   :root.sidebar.colored #strip { background: none; }
+  /* The colors of the website, which Alp has checked for readable text. Lists and settings keep the usual ones. */
+  :root.tinted :is(#strip, #bar, #favorites), :root.sidebar.tinted #suggestions {
+    color-scheme: light;
+    --strip: var(--tint-strip); --bar: var(--tint-bar); --field: var(--tint-field); --hover: var(--tint-hover);
+    --text: var(--tint-text); --muted: var(--tint-muted); --accent: var(--tint-text); --recording: var(--tint-text);
+    color: var(--text);
+  }
+  :root.tinted.light-text :is(#strip, #bar, #favorites), :root.sidebar.tinted.light-text #suggestions { color-scheme: dark; }
+  :root.tinted:not(.sidebar) :is(#bar, #favorites) { background: var(--bar); }
+  :root.sidebar.tinted body { background: var(--tint-strip); }
   :root.sidebar .tab.beside { box-shadow: inset -3px 0 var(--accent); }
   :root.sidebar .tab.dragged { box-shadow: inset 2px 0 var(--accent); }
   :root.sidebar #panel { position: fixed; inset: 0 0 0 var(--sidebar); height: 100vh; background: var(--bar); }
@@ -228,12 +253,15 @@
     max-height: calc(100vh - var(--toolbar)); margin: 0; padding: 4px 0 8px; overflow-y: auto; list-style: none;
     box-shadow: inset 0 -1px var(--field);
   }
-  #suggestions li { display: flex; gap: 12px; align-items: baseline; height: 34px; padding: 0 22px 0 130px; line-height: 34px; }
+  #suggestions li { display: flex; gap: 12px; align-items: baseline; height: 34px; padding: 0 22px 0 102px; line-height: 34px; }
+  #suggestions .site-icon { align-self: center; }
+  /* Its room stays, so that all titles start at the same place. */
+  #suggestions .site-icon[hidden] { display: block !important; visibility: hidden; }
   #suggestions li:hover, #suggestions li[aria-selected=true] { background: var(--hover); }
   #suggestions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #suggestions span + span { flex: 1; color: var(--muted); font-size: 12px; }
   #suggestions strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
-  #suggestions .hint { color: var(--muted); font-size: 12px; }
+  #suggestions .hint { padding-left: 130px; color: var(--muted); font-size: 12px; }
 
   /* Alp gives the toolbar the whole window while this is shown. */
   #panel { display: flex; flex-direction: column; align-items: center; height: calc(100vh - var(--toolbar)); padding: 0 24px; }

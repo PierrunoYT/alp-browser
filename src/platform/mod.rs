@@ -44,6 +44,14 @@ pub use windows::*;
 
 #[cfg(not(target_os = "linux"))]
 pub use bounds::layout;
+#[cfg(windows)]
+pub use ask_page_for_color as ask_for_color;
+
+#[cfg(not(target_os = "macos"))]
+use tao::event_loop::EventLoopProxy;
+
+#[cfg(not(target_os = "macos"))]
+use crate::{TabId, UserEvent, tint::Color};
 
 /// Sends events from other threads.
 pub struct Sender(pub tao::event_loop::EventLoopProxy<crate::UserEvent>);
@@ -88,6 +96,17 @@ pub fn reload(tab: &wry::WebView, _hooks: &Hooks, _page: &str) -> wry::Result<()
 #[cfg(not(windows))]
 pub fn clear_site_data(tab: &wry::WebView) -> wry::Result<()> {
     tab.clear_all_browsing_data()
+}
+
+/// Asks the page itself for the color that it names for the toolbar, which arrives as `UserEvent::ThemeColor`.
+#[cfg(not(target_os = "macos"))]
+pub fn ask_page_for_color(tab: &wry::WebView, id: TabId, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    let proxy = proxy.clone();
+    run_script(tab, include_str!("color.js"), false, move |answer| {
+        // The page may answer anything.
+        let color = serde_json::from_str::<String>(&answer).ok();
+        let _ = proxy.send_event(UserEvent::ThemeColor(id, color.as_deref().and_then(Color::read)));
+    })
 }
 
 /// Places the webviews by coordinates. On Linux, GTK containers do this.

@@ -70,6 +70,20 @@ AUDIO = """
   audio.play().catch(error => fetch("audio?is=" + error.name));
 """
 
+# Asks for the camera and microphone, and tells what the page gets from them, or stops using them.
+RECORD = """
+  if (window.stream) {
+    for (const track of stream.getTracks()) track.stop();
+    document.title = "over";
+  } else navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(stream => {
+    window.stream = stream;
+    const [track] = stream.getVideoTracks();
+    const tell = () => { document.title = track.muted ? "paused" : "recording"; };
+    track.onmute = track.onunmute = tell;
+    tell();
+  }, error => { document.title = error.name; });
+"""
+
 # Alp asks for calendars and models itself. It only does so without encryption on this computer, and knows by this
 # address that it is there.
 LOCAL = f"http://127.0.0.1:{PORT}"
@@ -81,6 +95,14 @@ requests = []
 sent = []
 # How long the language model takes for the next answer, in seconds. Empty once it has answered.
 delays = []
+
+
+def png_file(width, height, rows):
+    """A PNG file. Each row starts with a zero, and each pixel has three bytes."""
+    parts = [(b"IHDR", struct.pack(">LLBBBBB", width, height, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(rows, 1)),
+             (b"IEND", b"")]
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">L", len(data)) + kind + data + struct.pack(">L", zlib.crc32(kind + data)) for kind, data in parts)
 
 
 def url(host, path, **query):
@@ -107,6 +129,10 @@ class Server(BaseHTTPRequestHandler):
                      "DURATION:PT1H", "SUMMARY:Feed the ferrets", f"LOCATION:{MEETING}", "END:VEVENT", "END:VCALENDAR"]
             self.answer("text/calendar", "\r\n".join(lines))
             return
+        if name == "icon.png":
+            row = b"\0" + bytes.fromhex(query["color"]) * 32
+            self.answer("image/png", png_file(32, 32, row * 32))
+            return
         if name == "file":
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -127,6 +153,10 @@ class Server(BaseHTTPRequestHandler):
         if "link" in query:
             target = f' target="{query["target"]}"' if "target" in query else ""
             content += f'<a href="{query["link"].replace("&", "&amp;")}"{target}>link</a>'
+        if "theme" in query:
+            content += f'<meta name="theme-color" content="{query["theme"]}">'
+        if "icon" in query:
+            content += f'<link rel="icon" href="icon.png?color={query["icon"]}">'
         if "frame" in query:
             content += f'<iframe src="{query["frame"].replace("&", "&amp;")}"></iframe>'
         if "form" in query:
@@ -178,6 +208,8 @@ class Server(BaseHTTPRequestHandler):
                         'addEventListener("resize", tell); addEventListener("load", tell); tell();</script>')
         if "tone" in query:
             content += f"<button onclick='{TONE}'>play</button>"
+        if "record" in query:
+            content += f"<button onclick='{RECORD}'>record</button>"
         if "audio" in query:
             content += f"<button onclick='{AUDIO}'>play</button>"
         if "more" in query:
@@ -216,7 +248,7 @@ class Server(BaseHTTPRequestHandler):
         self.do_GET()
 
     def answer(self, kind, text):
-        body = text.encode()
+        body = text if isinstance(text, bytes) else text.encode()
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))

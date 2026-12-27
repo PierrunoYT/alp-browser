@@ -111,11 +111,12 @@
   $("floatVideos").onchange = event => send("floatVideos", event.target.checked);
   $("developerMode").onchange = event => send("setDeveloperMode", event.target.checked);
   $("recentTabs").onchange = event => send("useRecentTabs", event.target.checked);
+  $("colorToolbar").onchange = event => send("colorToolbar", event.target.checked);
   $("peekFromPinned").onchange = event => send("peekFromPinned", event.target.checked);
   $("copyWithoutTrackers").onchange = event => send("copyWithoutTrackers", event.target.checked);
   $("sleepAfter").onchange = event => send("sleepAfter", Number(event.target.value) || null);
   $("smallWindowsAfter").onchange = event => send("closeSmallWindowsAfter", event.target.value ? Number(event.target.value) : null);
-  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, sleep_after, sleep_reloads, small_windows, small_windows_after, anywhere, peek_from_pinned, copy_without_trackers, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
+  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, color_toolbar, archive_after, sleep_after, sleep_reloads, small_windows, small_windows_after, anywhere, peek_from_pinned, copy_without_trackers, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
     $("floatVideos").checked = !!float_videos;
     $("float-videos").hidden = !sidebar || float_videos === null;
     $("developerMode").checked = developer_mode;
@@ -134,6 +135,7 @@
     const chosen = $("route-space").value;
     $("route-space").replaceChildren(...state.spaces.map(({ id, name }) => new Option(name, id, false, String(id) === chosen)));
     $("sidebar").checked = sidebar;
+    $("colorToolbar").checked = color_toolbar;
     $("archiveAfter").value = archive_after ?? "";
     $("sleepAfter").value = sleep_after ?? "";
     $("sleep-reloads").hidden = !sleep_reloads;

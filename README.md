@@ -62,6 +62,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
 - **Sleeping tabs.** Tabs that you do not use for some hours give back their memory and wake up when you select them. On
   macOS and Linux, their pages load again then.
+- **Colors.** The toolbar can take the color that a website names for it. This is off at first.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
 - **Several windows.** Move a tab to a new window, and back to the main one. The main window keeps its tabs for the next
   start. When you close another one, its tabs go to the archive.
@@ -81,6 +82,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Clean links.** Addresses that you copy or share leave out what only tracks, such as `utm_source`.
 - **Links to a quote.** Select some text, and "Copy link to the selected text" makes a link that goes right there.
 - **Zoom.** Alp keeps the size that you choose for a site.
+- **Camera sign.** On macOS and Linux, a tab shows when its page uses your camera or microphone. Click the sign to pause
+  them. On Windows, there is no such sign, as WebView2 does not tell which page uses them.
 - **Captures.** Save an area of a page, what you see of it, or the whole page.
 
 ### More than pages
@@ -194,6 +197,7 @@ Besides the websites that you open:
 | Who | When | Turn it off |
 | --- | --- | --- |
 | Your search engine, at first DuckDuckGo | You search | |
+| The server that a website names for its icon, often its own | You open the website | |
 | Microsoft SmartScreen, on Windows | It checks sites and downloads for known threats | |
 | ublockorigin.github.io, malware-filter.gitlab.io, pgl.yoyo.org and the lists you add | Once a day, for new filter lists | Turn off ad blocking |
 | github.com | Once a day, for the number of the latest version | "Updates" in the settings |

@@ -400,34 +400,6 @@ def test_shows_a_bookmarks_bar():
     app.start_anew()
 
 
-def clear_history(period):
-    """Clears a part of the history: 0 for the last hour, 1 for the last day and 2 for everything."""
-    app.press("history")
-    time.sleep(1)
-    left, top, width, _ = app.bounds()
-    # On macOS, the button is at the left of the second line. "Everything" is at the right of it, with "Last day"
-    # to its left.
-    margin, y = max(24, (width - 800) // 2), top + TITLE_BAR + TOOLBAR + 80
-    if MAC:
-        # The keyboard only goes to text fields there, until the first choice gets it.
-        app.click(left + margin + 48, y)
-    else:
-        app.key("shift+Tab")
-        time.sleep(0.2)
-        app.key("space")
-    time.sleep(0.5)
-    app.screenshot("clear_history")
-    if MAC and period:
-        app.click(left + width - margin - 84 - 96 * (2 - period), y)
-    else:
-        for _ in range(period):
-            app.key("Tab")
-            time.sleep(0.2)
-        app.script("key code 49") if MAC else app.key("space")
-    time.sleep(0.5)
-    app.press("history")
-
-
 def test_clears_parts_of_the_history():
     app.start_anew()
     app.stop()

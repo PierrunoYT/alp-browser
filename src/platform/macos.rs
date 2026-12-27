@@ -22,6 +22,7 @@ use std::{
     sync::mpsc::Sender,
 };
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use block2::RcBlock;
 use muda::{ContextMenu, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use objc2::{
@@ -30,12 +31,13 @@ use objc2::{
     runtime::{AnyObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
+    NSAlert, NSAlertStyle, NSColorSpace, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
     NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSAutoreleasePool, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
 use objc2_web_kit::{
-    WKContentWorld, WKFindConfiguration, WKFindResult, WKMediaCaptureState, WKUserContentController, WKWebView, WKWebViewConfiguration,
+    WKContentWorld, WKFindConfiguration, WKFindResult, WKMediaCaptureState, WKUserContentController, WKWebView,
+    WKWebViewConfiguration,
     WKWebsiteDataRecord, WKWebsiteDataStore,
 };
 use tao::{
@@ -55,8 +57,11 @@ use super::{
 use crate::{
     Command, FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},
+    icons,
+    recording::{Recording, Use},
     session::SpaceId,
     shortcuts,
+    tint::Color,
 };
 pub use delegates::cancel_download;
 use delegates::{NavigationDelegate, NavigationDelegateIvars, UiDelegate};
@@ -499,6 +504,46 @@ pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     Ok(())
 }
 
+/// The color that the page names for the toolbar.
+fn theme_color(webview: &WKWebView) -> Option<Color> {
+    let color = unsafe { webview.themeColor() }?.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let parts = [color.redComponent(), color.greenComponent(), color.blueComponent(), color.alphaComponent()];
+    Color::of_parts(parts)
+}
+
+/// Tells that color as `UserEvent::ThemeColor`.
+pub fn ask_for_color(tab: &WebView, id: TabId, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    let _ = proxy.send_event(UserEvent::ThemeColor(id, theme_color(&tab.webview())));
+    Ok(())
+}
+
+/// Whether the page uses the camera and microphone.
+pub fn recording(tab: &WebView) -> Recording {
+    let webview = tab.webview();
+    let read = |state| match state {
+        WKMediaCaptureState::Active => Use::On,
+        WKMediaCaptureState::Muted => Use::Paused,
+        _ => Use::Off,
+    };
+    unsafe {
+        Recording { camera: read(webview.cameraCaptureState()), microphone: read(webview.microphoneCaptureState()) }
+    }
+}
+
+/// Pauses what the page uses of these, or lets it go on.
+pub fn pause_recording(tab: &WebView, used: Recording, pause: bool) {
+    let webview = tab.webview();
+    let state = if pause { WKMediaCaptureState::Muted } else { WKMediaCaptureState::Active };
+    unsafe {
+        if used.camera != Use::Off {
+            webview.setCameraCaptureState_completionHandler(state, None);
+        }
+        if used.microphone != Use::Off {
+            webview.setMicrophoneCaptureState_completionHandler(state, None);
+        }
+    }
+}
+
 pub fn stop(tab: &WebView) -> wry::Result<()> {
     unsafe { tab.webview().stopLoading() };
     Ok(())
@@ -523,6 +568,37 @@ pub fn run_script(
             None,
             &WKContentWorld::defaultClientWorld(mtm),
             Some(&finished),
+        );
+    }
+    Ok(())
+}
+
+/// Has the page at this address load its icon, as WebKit does not do so. It arrives as `UserEvent::Icon`.
+///
+/// The page does this itself, so the ad blocker, the proxy and a private window apply as usual, and only the process
+/// of the page reads the file. The website cannot see or change the script, only the addresses and the picture.
+pub fn ask_for_icon(tab: &WebView, id: TabId, url: &str, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    if icons::site(url).is_none() {
+        return Ok(());
+    }
+    let mtm = MainThreadMarker::new().ok_or(wry::Error::NotMainThread)?;
+    let (url, proxy) = (url.to_owned(), proxy.clone());
+    let done = RcBlock::new(move |result: *mut AnyObject, _: *mut NSError| {
+        let address = unsafe { result.as_ref() }.and_then(|result| result.downcast_ref::<NSString>());
+        // Longer answers are no icons. Base64 needs four letters for three bytes.
+        let address = address.filter(|address| address.length() < 2 * icons::MAX_BYTES).map(NSString::to_string);
+        let png = address.as_deref().and_then(|address| address.strip_prefix("data:image/png;base64,"));
+        if let Some(png) = png.and_then(|png| BASE64_STANDARD.decode(png).ok()) {
+            let _ = proxy.send_event(UserEvent::Icon(id, url.clone(), png));
+        }
+    });
+    unsafe {
+        tab.webview().callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(include_str!("macos/icon.js")),
+            None,
+            None,
+            &WKContentWorld::defaultClientWorld(mtm),
+            Some(&done),
         );
     }
     Ok(())

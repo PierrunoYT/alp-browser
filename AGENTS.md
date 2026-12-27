@@ -51,12 +51,14 @@ it, never end the process yourself.
 |`src/boosts.rs`|What the user changed about the look of websites|
 |`src/bookmarks.rs`|Bookmarks|
 |`src/history.rs`|Visited pages, and suggestions for the address bar|
+|`src/icons.rs`|The icons of websites|
 |`src/links.rs`|Links as Markdown|
 |`src/trackers.rs`|Copying addresses without what only tracks|
 |`src/quote.rs`, `src/quote.js`, `src/selection.js`|Links to the selected text of a page|
 |`src/placement.rs`|Keeping the size and place of the window|
 |`src/settings.rs`|Settings, except for those of the ad blocker|
 |`src/version.rs`|Looking for a new version|
+|`src/tint.rs`|The colors of a toolbar that looks like the website|
 |`src/zoom.rs`|Keeping the size of each site|
 |`src/downloads.rs`|The list of downloads|
 |`src/handover.rs`|Handing addresses to the main window|
@@ -66,6 +68,7 @@ it, never end the process yourself.
 |`src/selection.rs`|Which tabs the user has selected together|
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
+|`src/recording.rs`|The sign for the camera and microphone, on macOS and Linux|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
 |`src/sleep.js`|What speaks against letting a page sleep, for `src/app/sleep.rs`|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|

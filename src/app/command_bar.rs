@@ -130,12 +130,14 @@ impl App {
         offers.extend(first_result);
         self.offers = offers;
         let search = self.searches.named_like(input);
-        let offers = serde_json::to_string(&Offers { input, offers: &self.offers, search });
-        let offers = offers.expect("offers are serializable");
-        match self.factory.command_bar.get() {
-            Some(bar) => bar.evaluate_script(&format!("window.offer?.({offers})")),
-            None => Ok(()),
+        let Some(bar) = self.factory.command_bar.get() else { return Ok(()) };
+        let (icons, new_icons) = self.offer_icons(&self.offers);
+        if let Some(script) = new_icons {
+            bar.evaluate_script(&script)?;
         }
+        let offers = serde_json::to_string(&Offers { input, offers: &self.offers, icons, search });
+        let offers = offers.expect("offers are serializable");
+        bar.evaluate_script(&format!("window.offer?.({offers})"))
     }
 
     /// What the command bar can do now, by name.
@@ -177,6 +179,12 @@ impl App {
         add(split.is_some_and(|split| split.stacked), "Put split view side by side", Command::TurnSplit(base));
         add(split.is_some_and(|split| !split.stacked), "Stack split view", Command::TurnSplit(base));
         add(true, if tab.muted { "Unmute tab" } else { "Mute tab" }, Command::ToggleMute(None));
+        #[cfg(not(windows))]
+        if let Some(sign) = tab.look.recording.sign() {
+            let pause = "Pause the camera and microphone of this tab";
+            let go_on = "Let this tab use the camera and microphone again";
+            add(true, if sign.paused { go_on } else { pause }, Command::ToggleRecording(None));
+        }
         add(true, "Mute all tabs", Command::MuteAll(true));
         add(self.tabs.iter().any(|tab| tab.muted), "Unmute all tabs", Command::MuteAll(false));
         let has_address = tab.lasting_url().is_some();
@@ -197,6 +205,9 @@ impl App {
         add(true, "Show or hide sidebar", Command::ToggleSidebar);
         add(true, "New window", Command::NewWindow);
         add(true, "New small window", Command::NewSmallWindow);
+        let is_colored = self.settings.get().color_toolbar;
+        add(!is_colored, "Color the toolbar like the website", Command::ColorToolbar(true));
+        add(is_colored, "Stop coloring the toolbar like the website", Command::ColorToolbar(false));
         add(true, "New private window", Command::NewPrivateWindow);
         let main = self.behind_peek().unwrap_or(self.active);
         add(self.can_move_to_new(main), "Move tab to a new window", Command::MoveToNewWindow(None));

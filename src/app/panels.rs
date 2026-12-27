@@ -58,6 +58,7 @@ impl App {
             restore_tabs,
             bookmarks_bar,
             sidebar,
+            color_toolbar: self.settings.get().color_toolbar,
             archive_after,
             sleep_after: self.settings.get().sleep_after,
             sleep_reloads: cfg!(not(windows)),

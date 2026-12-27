@@ -8,13 +8,17 @@ use std::{borrow::Cow, collections::HashMap};
 
 use serde::Serialize;
 
+#[cfg(not(windows))]
+use crate::recording;
 use crate::{
+    app::OfferIcons,
     bookmarks::Bookmark,
     command::{Command, Panel},
     live, media,
     session::{Folder, FolderId, Space, SpaceId},
     settings::SearchEngine,
     tab::TabId,
+    tint::Tint,
 };
 
 /// The parts of the toolbar are in files of their own.
@@ -62,6 +66,8 @@ pub struct SuggestedPage {
     pub page: Bookmark,
     /// Another tab that shows this page.
     pub tab: Option<TabId>,
+    /// The number of the icon of its site.
+    pub icon: Option<u32>,
 }
 
 /// A line in the command bar.
@@ -80,6 +86,8 @@ pub struct Offers<'a> {
     /// What the user had typed, which may have changed by now.
     pub input: &'a str,
     pub offers: &'a [Offer],
+    /// The icon of each offer.
+    pub icons: OfferIcons,
     /// The search that Tab chooses.
     pub search: Option<&'a str>,
 }
@@ -103,6 +111,7 @@ pub struct ShellSettings<'a> {
     pub restore_tabs: bool,
     pub bookmarks_bar: bool,
     pub sidebar: bool,
+    pub color_toolbar: bool,
     pub archive_after: Option<u32>,
     pub sleep_after: Option<u32>,
     /// Whether the pages of sleeping tabs load again.
@@ -151,6 +160,9 @@ pub struct ShellState<'a> {
     pub active: TabId,
     pub spaces: &'a [Space],
     pub space: SpaceId,
+    /// The other spaces with a tab that uses the camera or microphone.
+    #[cfg(not(windows))]
+    pub recording_spaces: Vec<SpaceId>,
     /// Those of the space on screen.
     pub folders: Vec<&'a Folder>,
     /// What those contain that fill themselves.
@@ -183,6 +195,8 @@ pub struct ShellState<'a> {
     pub panel: Option<Panel>,
     /// The width of the sidebar, if the tabs are there.
     pub sidebar: Option<f64>,
+    /// The colors of the toolbar if it looks like the website.
+    pub tint: Option<Tint>,
     pub private: bool,
     /// The number of a newer version of Alp.
     pub new_version: Option<&'a str>,
@@ -204,11 +218,16 @@ pub struct ShellTab<'a> {
     pub id: TabId,
     pub title: &'a str,
     pub icon: &'a str,
+    /// The number of the icon of the website, unless the user has chosen another one.
+    pub site_icon: Option<u32>,
     pub loading: bool,
     /// Whether the page has stopped to save memory.
     pub sleeping: bool,
     pub playing: bool,
     pub muted: bool,
+    /// Whether the page uses the camera or microphone.
+    #[cfg(not(windows))]
+    pub recording: Option<recording::Sign>,
     pub pinned: bool,
     /// The letter or icon that a small tab shows in place of its title.
     pub letter: Option<Cow<'a, str>>,

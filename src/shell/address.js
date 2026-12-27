@@ -18,11 +18,14 @@
   function showSuggestions(pages, search = null, result = null) {
     offeredSearch = search;
     if (!pages.length && !search && result === null && suggestions.hidden) return;
-    suggestions.replaceChildren(...pages.map(({ title, url, tab }, index) => {
+    suggestions.replaceChildren(...pages.map(({ title, url, tab, icon }, index) => {
       const item = document.createElement("li");
       item.id = `suggestion-${index}`;
       item.role = "option";
       item.dataset.url = url;
+      const image = createSiteIcon();
+      showSiteIcon(image, icon);
+      item.append(image);
       for (const text of [title || url, url]) {
         const part = document.createElement("span");
         part.textContent = text;

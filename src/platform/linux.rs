@@ -24,7 +24,9 @@ use std::{
 };
 
 use gtk::{
-    gdk, gio,
+    gdk,
+    gdk_pixbuf::InterpType,
+    gio,
     glib::{self, Propagation, UserDirectory, thread_guard::ThreadGuard},
     prelude::*,
 };
@@ -48,7 +50,7 @@ use wry::{
 };
 
 use super::{
-    Area, error_page,
+    Area, ask_page_for_color, error_page,
     rules::{TabScripts, Verdict, direction, judge_page, open_from_page},
     shortcuts::{Key, Modifiers, shortcut},
 };
@@ -62,12 +64,16 @@ use crate::{
     blocker::{Blocker, belongs_to, domain},
     engine,
     profile::free_name,
+    recording::{Recording, Use},
     session::SpaceId,
+    tint::Color,
 };
 
 pub const START_HINT: &str = "It needs WebKitGTK 4.1 and user namespaces. See the README.";
 const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba"));
 const ICON_SIZE: u32 = 128;
+/// The longest side of the icon of a website, which is enough for screens with a high resolution.
+const SITE_ICON_SIZE: i32 = 32;
 /// Pages with more matches only say so.
 const MAX_MATCHES: u32 = 1000;
 
@@ -80,6 +86,9 @@ const CONTENT: &str = "alp-content";
 const WORLD: &str = "alp";
 
 const MIDDLE_BUTTON: u32 = 2;
+
+/// WebKitGTK has this property since version 2.50. The bindings would not start with older ones.
+const THEME_COLOR: &str = "theme-color";
 
 thread_local! {
     /// The downloads that have not ended.
@@ -176,7 +185,14 @@ pub fn with_icon(
 ///
 /// Passwords that sites ask for with HTTP go to the keyring of the desktop, which all contexts share, unless
 /// `keeps_passwords` is `false`.
-pub fn prepare_context(builder: WebViewBuilder, keeps_passwords: bool) -> Result<(), Box<dyn Error>> {
+///
+/// WebKitGTK only finds the icons of websites with a folder for them. It writes the addresses of all pages into that,
+/// so this one is in memory. Alp keeps the icons itself.
+pub fn prepare_context(
+    builder: WebViewBuilder,
+    keeps_passwords: bool,
+    icons: Option<&Path>,
+) -> Result<(), Box<dyn Error>> {
     // WebKitGTK ends the process when it cannot set up the sandbox, so try that first.
     let test = Command::new("bwrap")
         .args(["--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"])
@@ -197,6 +213,9 @@ pub fn prepare_context(builder: WebViewBuilder, keeps_passwords: bool) -> Result
         return Err("The sandbox for websites is off.\nAlp does not start with the environment variable \
                     WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS."
             .into());
+    }
+    if let Some(icons) = icons.and_then(Path::to_str) {
+        context.set_favicon_database_directory(Some(icons));
     }
     if !keeps_passwords {
         let data = context.website_data_manager().ok_or("the context has no data")?;
@@ -607,6 +626,24 @@ pub fn attach_tab(
     webview.connect_is_playing_audio_notify(move |webview| {
         let _ = events.send_event(UserEvent::Playing(id, webview.is_playing_audio()));
     });
+    let recording = sender(UserEvent::RecordingChanged);
+    webview.connect_camera_capture_state_notify(move |_| recording());
+    let recording = sender(UserEvent::RecordingChanged);
+    webview.connect_microphone_capture_state_notify(move |_| recording());
+    if webview.has_property(THEME_COLOR) {
+        let events = proxy.clone();
+        webview.connect_notify_local(Some(THEME_COLOR), move |webview, _| {
+            let _ = events.send_event(UserEvent::ThemeColor(id, theme_color(webview)));
+        });
+    }
+    let events = proxy.clone();
+    webview.connect_favicon_notify(move |webview| {
+        if let (Some(url), Some(icon)) = (webview.uri(), webview.favicon())
+            && let Some(png) = to_png(icon)
+        {
+            let _ = events.send_event(UserEvent::Icon(id, url.into(), png));
+        }
+    });
     // Also covers in-page navigation, which never fires a page load.
     let reported = sender(UserEvent::AddressReported);
     webview.connect_uri_notify(move |_| reported());
@@ -827,6 +864,19 @@ pub fn attach_tab(
     Ok(Hooks { id, content, blocker: hooks_blocker, from_form })
 }
 
+/// Makes a small PNG file of an icon.
+fn to_png(icon: gtk::cairo::Surface) -> Option<Vec<u8>> {
+    let icon = gtk::cairo::ImageSurface::try_from(icon).ok()?;
+    let (width, height) = (icon.width(), icon.height());
+    let mut picture = gdk::pixbuf_get_from_surface(&icon, 0, 0, width, height)?;
+    let longest = width.max(height);
+    if longest > SITE_ICON_SIZE {
+        let fit = |side: i32| (i64::from(side) * i64::from(SITE_ICON_SIZE) / i64::from(longest)).max(1) as i32;
+        picture = picture.scale_simple(fit(width), fit(height), InterpType::Bilinear)?;
+    }
+    picture.save_to_bufferv("png", &[]).ok()
+}
+
 /// Whether the page is broken, rather than something that WebKitGTK does not show as a page.
 fn is_failure(error: &glib::Error) -> bool {
     error.kind::<PolicyError>().is_none() && error.kind::<PluginError>().is_none()
@@ -1023,6 +1073,45 @@ pub fn reload_without_cache(tab: &WebView, _hooks: &Hooks, _page: &str) -> wry::
 pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     tab.webview().set_is_muted(muted);
     Ok(())
+}
+
+/// The color that the page names for the toolbar.
+fn theme_color(webview: &webkit2gtk::WebView) -> Option<Color> {
+    let color: gdk::RGBA = webview.property::<Option<gdk::RGBA>>(THEME_COLOR)?;
+    Color::of_parts([color.red(), color.green(), color.blue(), color.alpha()])
+}
+
+/// Tells that color as `UserEvent::ThemeColor`.
+pub fn ask_for_color(tab: &WebView, id: TabId, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    let webview = tab.webview();
+    if !webview.has_property(THEME_COLOR) {
+        return ask_page_for_color(tab, id, proxy);
+    }
+    let _ = proxy.send_event(UserEvent::ThemeColor(id, theme_color(&webview)));
+    Ok(())
+}
+
+/// Whether the page uses the camera and microphone.
+pub fn recording(tab: &WebView) -> Recording {
+    let webview = tab.webview();
+    let read = |state| match state {
+        MediaCaptureState::Active => Use::On,
+        MediaCaptureState::Muted => Use::Paused,
+        _ => Use::Off,
+    };
+    Recording { camera: read(webview.camera_capture_state()), microphone: read(webview.microphone_capture_state()) }
+}
+
+/// Pauses what the page uses of these, or lets it go on.
+pub fn pause_recording(tab: &WebView, used: Recording, pause: bool) {
+    let webview = tab.webview();
+    let state = if pause { MediaCaptureState::Muted } else { MediaCaptureState::Active };
+    if used.camera != Use::Off {
+        webview.set_camera_capture_state(state);
+    }
+    if used.microphone != Use::Off {
+        webview.set_microphone_capture_state(state);
+    }
 }
 
 pub fn stop(tab: &WebView) -> wry::Result<()> {

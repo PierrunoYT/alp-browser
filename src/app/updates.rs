@@ -80,6 +80,15 @@ impl App {
             Some(due) => next = next.min(due),
             None => {}
         }
+        match self.icons_due {
+            Some(due) if due <= Instant::now() => {
+                if let Err(error) = self.show_new_icons() {
+                    eprintln!("alp: {error}");
+                }
+            }
+            Some(due) => next = next.min(due),
+            None => {}
+        }
         match self.fullscreen_note {
             Some(due) if due <= Instant::now() => {
                 if let Err(error) = self.note_fullscreen(None).and_then(|()| self.apply_fullscreen()) {
@@ -226,6 +235,9 @@ impl App {
         }
         if settings.sidebar != before.sidebar {
             self.show_right_tabs()?;
+        }
+        if settings.color_toolbar && !before.color_toolbar {
+            self.ask_for_color(self.active)?;
         }
         if (settings.sidebar, settings.sidebar_width) != (before.sidebar, before.sidebar_width) {
             self.apply_fullscreen()?;

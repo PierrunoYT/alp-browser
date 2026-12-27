@@ -104,6 +104,114 @@ def test_pins_a_tab():
     app.start_anew()
 
 
+def test_shows_the_icons_of_websites():
+    app.start_anew()
+
+    def shows(place, color):
+        # Private windows open at another place.
+        left, top, *_ = app.bounds()
+        # Tabs are 220 wide as long as there is room, and begin with the icon.
+        return lambda: app.has_color(left + 6 + 220 * place + 20, top + TITLE_BAR + 22, color)
+
+    app.go(url("a", "red", icon="e00000"))
+    wait_title("red")
+    wait_for("the tab does not show the icon", shows(0, "e00000"))
+    app.press("new tab")
+    wait_title("New tab")
+    app.go(url("b", "green", icon="00a000"))
+    wait_title("green")
+    wait_for("the other tab does not show its icon", shows(1, "00a000"))
+    check(shows(0, "e00000")(), "the first tab lost its icon")
+    # Another website has none.
+    app.go(url("shop", "plain"))
+    wait_title("plain")
+    wait_for("the icon stayed for another website", lambda: not shows(1, "00a000")())
+    app.press("back")
+    wait_title("green")
+    wait_for("the icon did not come back", shows(1, "00a000"))
+    app.stop()
+    requests.clear()
+    app.start()
+    wait_title("green")
+    wait_for("the icon of a page that has not loaded is gone", shows(0, "e00000"))
+    check(not seen("a", "/red"), "the page has loaded")
+    # Only the site of an open tab keeps its icon.
+    icons = lambda: sorted(file.name.split(".")[0] for file in (app.profile / "icons").glob("*.png"))
+    app.go(url("a", "home"))
+    wait_title("home")
+    app.press("first tab")
+    wait_title("red")
+    check(icons() == ["site-a", "site-b"], f"there are other icons: {icons()}")
+    clear_history(2)
+    wait_for("the icon stayed after clearing the history", lambda: icons() == ["site-a"])
+    app.stop()
+    app.start("--private", url("b", "secret", icon="0000e0"))
+    wait_title("secret")
+    wait_for("the private window does not show the icon", lambda: any(shows(place, "0000e0")() for place in (0, 1)))
+    app.stop()
+    check(icons() == ["site-a"], f"the private window has saved an icon: {icons()}")
+    requests.clear()
+    app.start()
+    # Until the page loads, its title comes from the last time, and Alp may miss the keys.
+    wait_for("the page did not load again", lambda: seen("a", "/red"))
+    wait_title("red")
+    app.focus()
+    time.sleep(0.5)
+    # A favorite shows the icon in place of a letter.
+    app.press("sidebar")
+    app.open_with_command_bar("add tab to fav", suggestion=True)
+    left, top, *_ = app.bounds()
+    # It fills the first line of the sidebar, which is 250 wide.
+    wait_for("the favorite does not show the icon",
+             lambda: app.has_color(left + 125, top + TITLE_BAR + 166, "e00000"))
+    app.screenshot("favorite")
+    app.start_anew()
+
+
+def test_colors_the_toolbar_like_the_website():
+    app.start_anew()
+
+    def is_bar(color, below=41):
+        # Above the address, at the left edge.
+        left, top, *_ = app.bounds()
+        return lambda: app.has_color(left + 3, top + TITLE_BAR + below, color)
+
+    app.go(url("a", "purple", theme="rebeccapurple"))
+    wait_title("purple")
+    time.sleep(1)
+    check(not is_bar("663399")(), "the toolbar has the color without being asked")
+    app.stop()
+    (app.profile / "settings.json").write_text(json.dumps({"color_toolbar": True}))
+    app.start()
+    wait_title("purple")
+    wait_for("the toolbar has another color", is_bar("663399"))
+    app.screenshot("dark_toolbar")
+    app.go(url("b", "yellow", theme="hsl(51 100% 50%)"))
+    wait_title("yellow")
+    wait_for("the toolbar kept the color of the other website", is_bar("ffd900"))
+    app.screenshot("light_toolbar")
+    # This is no color.
+    app.go(url("shop", "plain", theme="url(x)"))
+    wait_title("plain")
+    wait_for("the toolbar kept its color", lambda: not is_bar("ffd900")())
+    app.press("back")
+    wait_title("yellow")
+    wait_for("the color did not come back", is_bar("ffd900"))
+    app.press("sidebar")
+    wait_for("the sidebar has another color", is_bar("ffd900", 400))
+    app.screenshot("light_sidebar")
+    app.open_with_command_bar("stop coloring", suggestion=True)
+    wait_for("the sidebar kept the color", lambda: not is_bar("ffd900", 400)())
+    app.open_with_command_bar("color the toolbar", suggestion=True)
+    wait_for("the sidebar did not take the color again", is_bar("ffd900", 400))
+    app.stop()
+    app.start("--private", url("b", "secret", theme="#ffd900"))
+    wait_title("secret")
+    time.sleep(1)
+    check(not is_bar("ffd900", 400)(), "a private window looks like a website")
+    app.start_anew()
+
+
 def test_mutes_a_tab():
     app.start_anew()
     app.go(url("a", "song", tone=1))
@@ -130,6 +238,89 @@ def test_mutes_a_tab():
     app.click_page()
     wait_title("silent")
     wait_for("the button stayed after the sound", lambda: not app.sound())
+
+
+def test_shows_which_tab_uses_the_camera():
+    if WINDOWS:
+        # WebView2 does not tell.
+        return
+    # WebKit only pretends to have a camera if the program asks for that, which this library does.
+    source, library = app.home / ("camera.m" if MAC else "camera.c"), app.home / "camera.so"
+    if MAC:
+        source.write_text("""
+            #import <WebKit/WebKit.h>
+            #import <objc/runtime.h>
+            @interface WKPreferences (Camera)
+            - (void)_setMockCaptureDevicesEnabled:(BOOL)enabled;
+            @end
+            @implementation WKWebView (Camera)
+            + (void)load {
+              method_exchangeImplementations(class_getInstanceMethod(self, @selector(initWithFrame:configuration:)),
+                class_getInstanceMethod(self, @selector(cameraWithFrame:configuration:)));
+            }
+            - (instancetype)cameraWithFrame:(CGRect)frame configuration:(WKWebViewConfiguration *)configuration {
+              [configuration.preferences _setMockCaptureDevicesEnabled:YES];
+              return [self cameraWithFrame:frame configuration:configuration];
+            }
+            @end
+        """)
+        options = ["-dynamiclib", "-framework", "WebKit", "-framework", "Foundation"]
+        app.variables["DYLD_INSERT_LIBRARIES"] = str(library)
+    else:
+        source.write_text("""
+            #define _GNU_SOURCE
+            #include <dlfcn.h>
+            void webkit_settings_set_enable_mock_capture_devices(void *settings, int enabled);
+            void webkit_settings_set_enable_webaudio(void *settings, int enabled) {
+              ((void (*)(void *, int)) dlsym(RTLD_NEXT, "webkit_settings_set_enable_webaudio"))(settings, enabled);
+              webkit_settings_set_enable_mock_capture_devices(settings, 1);
+            }
+        """)
+        options = ["-shared", "-fPIC", "-ldl"]
+        app.variables["LD_PRELOAD"] = str(library)
+    subprocess.run(["cc", source, "-o", library, *options], check=True)
+    try:
+        app.start_anew()
+        # Only sites with encryption and this computer may ask.
+        app.go(f"{LOCAL}/call?record=1")
+        wait_title("call")
+        window = app.window() if not MAC else None
+        app.click_page()
+        if MAC:
+            time.sleep(2)
+            app.screenshot("asks_for_the_camera")
+            # In the middle of the window, on the right of the button that does not allow it.
+            left, top, width, height = app.bounds()
+            app.click(left + width // 2 + 59, top + height // 2 + 26)
+        else:
+            windows = lambda: set(output("xdotool", "search", "--onlyvisible", "--class", "alp").split()) - {window}
+            dialog = wait_for("Alp did not ask", windows).pop()
+            app.screenshot("asks_for_the_camera")
+            output("xdotool", "windowfocus", "--sync", dialog)
+            # The first button blocks.
+            for key in ("Tab", "space"):
+                time.sleep(0.5)
+                app.key(key)
+            app.focus()
+        wait_title("recording")
+        wait_for("the tab does not show that it uses the camera", app.sound)
+        app.screenshot("camera_sign")
+        app.press("new tab")
+        wait_title("New tab")
+        check(app.sound(), "the sign is gone in another tab")
+        app.click(*app.speaker())
+        time.sleep(1)
+        check(app.title().startswith("New tab"), "the sign switched to its tab")
+        app.press("first tab")
+        wait_title("paused")
+        app.click(*app.speaker())
+        wait_title("recording")
+        app.click_page()
+        wait_title("over")
+        wait_for("the sign stayed after the call", lambda: not app.sound())
+    finally:
+        app.variables.clear()
+    app.start_anew()
 
 
 def test_captures_pages():

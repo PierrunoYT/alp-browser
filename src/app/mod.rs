@@ -11,6 +11,7 @@ mod commands;
 mod events;
 mod folders;
 mod layout;
+mod looks;
 mod menus;
 mod order;
 mod pages;
@@ -25,6 +26,7 @@ mod tabs;
 mod updates;
 mod windows;
 
+pub use looks::{Look, OfferIcons};
 pub use picker::{Picker, Purpose};
 pub use updates::SETTINGS_CHECK;
 pub use windows::Moving;

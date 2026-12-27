@@ -105,6 +105,8 @@ pub struct Settings {
     /// Whether the tabs and the address bar are in a sidebar, and its width in logical pixels.
     pub sidebar: bool,
     pub sidebar_width: u32,
+    /// Whether the toolbar takes the color that a website names for it.
+    pub color_toolbar: bool,
     /// After how many hours Alp archives tabs that the user does not look at.
     pub archive_after: Option<u32>,
     /// After how many minutes tabs sleep that the user does not look at.
@@ -145,6 +147,7 @@ impl Default for Settings {
             bookmarks_bar: false,
             sidebar: false,
             sidebar_width: 250,
+            color_toolbar: false,
             archive_after: None,
             // WebView2 only stops the pages. In WebKit, they load again, so only those of the day before sleep.
             sleep_after: Some(if cfg!(windows) { 2 * 60 } else { 12 * 60 }),
