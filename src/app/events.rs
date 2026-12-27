@@ -315,7 +315,13 @@ impl App {
             }
             UserEvent::HandedOver => {
                 if let Some(folder) = platform::profile_dir() {
-                    self.open_from_others(handover::receive(&folder))?;
+                    for handed in handover::receive(&folder) {
+                        let opened = self.open_from_others(&handed.addresses);
+                        handed.answer(*opened.as_ref().unwrap_or(&false));
+                        if let Err(error) = opened {
+                            eprintln!("alp: cannot open what another window has sent: {error}");
+                        }
+                    }
                 }
             }
             // The user may press these keys to choose them once more.

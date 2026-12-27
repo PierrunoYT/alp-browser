@@ -146,6 +146,6 @@ impl App {
                 Err(error) => eprintln!("alp: cannot open links in another window: {error}"),
             }
         }
-        self.open_from_others(links)
+        self.open_from_others(&links).map(|_| ())
     }
 }
