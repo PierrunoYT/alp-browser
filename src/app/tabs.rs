@@ -17,6 +17,16 @@ use crate::{
 /// How long the user can take to go on through the recent tabs.
 const CYCLE_REST: Duration = Duration::from_millis(1500);
 
+/// What a tab becomes with other logins.
+pub struct OtherLogins {
+    id: TabId,
+    /// The address to load, unless that is the start page.
+    url: Option<String>,
+    logins: Option<SpaceId>,
+    /// `None` for a tab that is not on screen, which loads its page when it is selected.
+    page: Option<Page>,
+}
+
 impl App {
     pub fn position(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == id)
@@ -36,10 +46,18 @@ impl App {
 
     /// Loads the page of a tab again if its space has other logins.
     pub fn use_logins_of_space(&mut self, index: usize) -> wry::Result<()> {
-        let logins = self.logins_of(self.tabs[index].space);
-        let tab = &mut self.tabs[index];
+        match self.prepare_logins(index)? {
+            Some(new) => self.change_logins(index, new),
+            None => Ok(()),
+        }
+    }
+
+    /// Makes the new page if the space of a tab has other logins. The tab stays as it is.
+    pub fn prepare_logins(&self, index: usize) -> wry::Result<Option<OtherLogins>> {
+        let tab = &self.tabs[index];
+        let logins = self.logins_of(tab.space);
         if tab.page.is_none() || tab.logins == logins {
-            return Ok(());
+            return Ok(None);
         }
         let url = match tab.save() {
             Some(SavedTab { url, .. }) => url,
@@ -47,23 +65,32 @@ impl App {
             None if is_lasting(tab.address()) => address::without_password(tab.address()).into(),
             None => String::new(),
         };
-        tab.pending = (!url.is_empty()).then_some(url);
-        tab.url = if tab.pending.is_none() { START.to_owned() } else { String::new() };
+        let url = Some(url).filter(|url| !url.is_empty());
+        // What the old page still reports, such as that it is gone, is not about the new one.
+        let id = self.factory.new_id();
+        let page = if self.on_screen().contains(&index) {
+            Some(self.factory.build_page(id, Some(url.as_deref().unwrap_or(START)), None, logins)?)
+        } else {
+            None
+        };
+        Ok(Some(OtherLogins { id, url, logins, page }))
+    }
+
+    pub fn change_logins(&mut self, index: usize, new: OtherLogins) -> wry::Result<()> {
+        let OtherLogins { id, url, logins, page } = new;
+        self.forget_media(self.tabs[index].id);
+        let tab = &mut self.tabs[index];
+        tab.url = if url.is_none() { START.to_owned() } else { String::new() };
+        tab.pending = url;
         tab.loading = false;
         tab.playing = false;
         tab.failed = None;
-        self.forget_media(self.tabs[index].id);
-        let tab = &mut self.tabs[index];
-        // The old page stays until there is a new one, as the active tab must have one.
+        // It stays until the new one is on screen.
+        #[cfg_attr(not(windows), expect(unused_variables))]
         let old = tab.page.take();
-        // What the old page still reports, such as that it is gone, is not about the new one.
-        let old_id = self.rename_tab(index, self.factory.new_id());
-        if self.on_screen().contains(&index) {
-            if let Err(error) = self.wake(index) {
-                self.tabs[index].page = old;
-                self.rename_tab(index, old_id);
-                return Err(error);
-            }
+        self.rename_tab(index, id);
+        if let Some(page) = page {
+            self.put_page(index, page, logins);
             self.layout()?;
             self.show_pages()?;
             if index == self.active && !self.shell_focused.get() {
@@ -79,15 +106,14 @@ impl App {
         Ok(())
     }
 
-    /// Gives a tab another ID, and returns the one it had.
-    fn rename_tab(&mut self, index: usize, id: TabId) -> TabId {
+    /// Gives a tab another ID.
+    fn rename_tab(&mut self, index: usize, id: TabId) {
         let old = std::mem::replace(&mut self.tabs[index].id, id);
         let splits = self.splits.iter_mut().flat_map(|split| &mut split.tabs);
         let behind = self.tabs.iter_mut().filter_map(|tab| tab.peek_of.as_mut());
         let known = splits.chain(self.last_tabs.values_mut()).chain(behind).chain(&mut self.recent);
         known.filter(|tab| **tab == old).for_each(|tab| *tab = id);
         self.steps.rename_tab(old, id);
-        old
     }
 
     /// Opens addresses that come from other programs, and shows the window.
@@ -152,18 +178,23 @@ impl App {
 
     /// Loads the page of a restored tab, unless that has happened.
     pub fn wake(&mut self, index: usize) -> wry::Result<()> {
-        let logins = self.logins_of(self.tabs[index].space);
-        let tab = &mut self.tabs[index];
+        let tab = &self.tabs[index];
         if tab.page.is_none() {
+            let logins = self.logins_of(tab.space);
             let page = self.factory.build_page(tab.id, Some(tab.address()), None, logins)?;
-            if tab.muted && platform::set_muted(&page.webview, true).is_err() {
-                tab.muted = false;
-            }
-            tab.page = Some(page);
-            tab.logins = logins;
-            tab.loading = true;
+            self.put_page(index, page, logins);
         }
         Ok(())
+    }
+
+    fn put_page(&mut self, index: usize, page: Page, logins: Option<SpaceId>) {
+        let tab = &mut self.tabs[index];
+        if tab.muted && platform::set_muted(&page.webview, true).is_err() {
+            tab.muted = false;
+        }
+        tab.page = Some(page);
+        tab.logins = logins;
+        tab.loading = true;
     }
 
     pub fn select(&mut self, index: usize) -> wry::Result<()> {

@@ -54,6 +54,39 @@ impl App {
         self.call_shell("editSpace", &id)
     }
 
+    pub fn edit_space(&mut self, mut changed: Space) -> wry::Result<()> {
+        let Some(space) = self.spaces.iter_mut().find(|space| space.id == changed.id) else { return Ok(()) };
+        if !self.has_own_logins {
+            changed.own_logins = space.own_logins;
+        }
+        changed.had_logins = space.had_logins || space.own_logins || changed.own_logins;
+        changed.logins = space.logins;
+        let (id, own_logins) = (space.id, space.own_logins);
+        let has_other_logins = own_logins != changed.own_logins;
+        *space = changed;
+        if has_other_logins {
+            // All pages at once, as some with the old logins and some with the new ones would mix them up.
+            let prepare = |index| self.prepare_logins(index).map(|new| Some((index, new?))).transpose();
+            let prepared: wry::Result<Vec<_>> = (0..self.tabs.len()).filter_map(prepare).collect();
+            match prepared {
+                Ok(prepared) => {
+                    for (index, new) in prepared {
+                        self.change_logins(index, new)?;
+                    }
+                }
+                Err(error) => {
+                    eprintln!("alp: cannot change the logins of a space: {error}");
+                    self.spaces.iter_mut().filter(|space| space.id == id).for_each(|space| space.own_logins = own_logins);
+                    self.render()?;
+                    // The form still shows what the user wanted.
+                    self.call_shell("editSpace", &id)?;
+                    return self.notify("Could not change the logins of this space");
+                }
+            }
+        }
+        self.render()
+    }
+
     /// Closes the tabs of a space for the user, except for the last space.
     pub fn remove_space(&mut self, id: SpaceId) -> wry::Result<()> {
         let Some(place) = self.spaces.iter().position(|space| space.id == id) else { return Ok(()) };

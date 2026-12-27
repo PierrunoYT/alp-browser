@@ -400,23 +400,7 @@ impl App {
                 }
             }
             Command::AddSpace => self.add_space()?,
-            Command::EditSpace(mut changed) => {
-                if let Some(space) = self.spaces.iter_mut().find(|space| space.id == changed.id) {
-                    if !self.has_own_logins {
-                        changed.own_logins = space.own_logins;
-                    }
-                    changed.had_logins = space.had_logins || space.own_logins || changed.own_logins;
-                    changed.logins = space.logins;
-                    let has_other_logins = space.own_logins != changed.own_logins;
-                    *space = changed;
-                    if has_other_logins {
-                        for index in 0..self.tabs.len() {
-                            self.use_logins_of_space(index)?;
-                        }
-                    }
-                    self.render()?;
-                }
-            }
+            Command::EditSpace(space) => self.edit_space(space)?,
             Command::RemoveSpace(id) => self.remove_space(id)?,
             Command::MoveToSpace { id, space } => {
                 if let Some(index) = self.position(id) {
