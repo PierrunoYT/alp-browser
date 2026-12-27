@@ -479,7 +479,8 @@ impl App {
             Command::CopySpaces => self.copy(&self.links_of_spaces(), "the links")?,
             Command::MuteAll(muted) => self.mute_all(muted)?,
             Command::AskForTabName(id) => {
-                if let Some(index) = id.map_or(Some(self.active), |id| self.position(id))
+                // A page that the user only has a look at has no name.
+                if let Some(index) = id.map_or(Some(main), |id| self.position(id))
                     && self.has_spaces()
                 {
                     self.reveal_sidebar()?;

@@ -45,7 +45,8 @@ impl App {
         if !self.archive(&tabs) {
             return self.notify("Could not archive the tabs");
         }
-        if tabs.contains(&self.tabs[self.active].id) {
+        // This also closes a page in front of it, which would become a tab.
+        if tabs.contains(&self.split_base()) {
             self.open_tab(Some(START))?;
         }
         for id in tabs.into_iter().rev() {
@@ -102,7 +103,7 @@ impl App {
         if self.has_spaces() && !self.archive(&others) {
             return self.notify("Could not archive the tabs");
         }
-        if others.contains(&self.tabs[self.active].id) {
+        if others.contains(&self.split_base()) {
             self.select(index)?;
         }
         // Backwards, so that reopening them puts each in its place.
