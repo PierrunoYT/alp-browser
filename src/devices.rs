@@ -9,10 +9,6 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs, io,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime},
 };
@@ -81,8 +77,10 @@ pub struct Devices {
     stamps: Stamps,
     due: Instant,
     worker: Option<JoinHandle<io::Result<Answer>>>,
-    /// Tells the worker that the user has stopped to share.
-    stopped: Arc<AtomicBool>,
+    /// The folder and password that the user has chosen, until a worker knows whether the folder is there.
+    starting: Option<(PathBuf, String, JoinHandle<bool>)>,
+    /// Deletes the file of this device, as the user has stopped to share.
+    stopping: Option<JoinHandle<io::Result<()>>>,
     problem: Option<&'static str>,
 }
 
@@ -113,15 +111,10 @@ impl Kept {
 }
 
 /// Writes the file of this device if it has changed, and reads the new ones of the others.
-fn exchange(kept: &Kept, write: bool, known: &Stamps, stopped: &AtomicBool) -> io::Result<Answer> {
+fn exchange(kept: &Kept, write: bool, known: &Stamps) -> io::Result<Answer> {
     let own = kept.shared_file();
     if write {
         kept.publish()?;
-        // Then nobody else deletes it.
-        if stopped.load(Ordering::SeqCst) {
-            fs::remove_file(&own)?;
-            return Ok(Answer::default());
-        }
     }
     let mut answer = Answer::default();
     for entry in fs::read_dir(&kept.folder)? {
@@ -174,9 +167,31 @@ impl Devices {
             stamps: Stamps::new(),
             due: Instant::now(),
             worker: None,
-            stopped: Arc::default(),
+            starting: None,
+            stopping: None,
             problem: None,
         }
+    }
+
+    /// Forgets what the devices share, and deletes the file of this one. The folder can be on another computer that
+    /// does not answer.
+    fn stop(&mut self) {
+        let worker = self.worker.take();
+        self.stopping = self.kept.take().map(|kept| {
+            thread::spawn(move || {
+                // It could write the file once more.
+                worker.map(join);
+                match fs::remove_file(kept.shared_file()) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        eprintln!("alp: cannot delete the shared file of this device: {error}");
+                        Err(error)
+                    }
+                    _ => Ok(()),
+                }
+            })
+        });
+        (self.starting, self.problem, self.dirty) = (None, None, false);
+        self.due_names.clear();
     }
 
     /// What the user should know, if something is wrong.
@@ -245,11 +260,25 @@ impl App {
             return self.notify("This window has nothing that devices share");
         }
         let folder = PathBuf::from(folder.trim().trim_matches('"'));
-        if !folder.is_absolute() || !folder.is_dir() {
+        if !folder.is_absolute() {
             return self.notify("This folder does not exist");
         }
         if password.chars().count() < MIN_PASSWORD {
             return self.notify("The password needs at least 8 characters");
+        }
+        // It can be on another computer that does not answer.
+        let chosen = folder.clone();
+        self.devices.starting = Some((folder, password, thread::spawn(move || chosen.is_dir())));
+        self.devices.problem = Some("Looking for the folder…");
+        self.show_devices()
+    }
+
+    /// Starts to share if the chosen folder is there.
+    fn use_folder(&mut self, folder: PathBuf, password: String, exists: bool) -> wry::Result<()> {
+        self.devices.problem = None;
+        self.show_devices()?;
+        if !exists {
+            return self.notify("This folder does not exist");
         }
         let device = match random_name() {
             Ok(device) => device,
@@ -266,9 +295,8 @@ impl App {
             (self.devices.kept, self.devices.dirty) = (None, false);
             return self.notify("Could not start to share");
         }
-        (self.devices.unsaved, self.devices.checked, self.devices.problem) = (true, true, None);
+        (self.devices.unsaved, self.devices.checked) = (true, true);
         self.devices.stamps.clear();
-        self.devices.stopped = Arc::default();
         self.devices.due = Instant::now();
         self.show_devices()
     }
@@ -286,15 +314,7 @@ impl App {
             eprintln!("alp: cannot stop to share: {error}");
             return self.notify("Could not stop sharing. Try again.");
         }
-        self.devices.stopped.store(true, Ordering::SeqCst);
-        if let Some(kept) = self.devices.kept.take()
-            && let Err(error) = fs::remove_file(kept.shared_file())
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            eprintln!("alp: cannot delete the shared file of this device: {error}");
-        }
-        (self.devices.worker, self.devices.problem, self.devices.dirty) = (None, None, false);
-        self.devices.due_names.clear();
+        self.devices.stop();
         self.show_devices()
     }
 
@@ -382,6 +402,10 @@ impl App {
 
     /// Shares the last changes when Alp closes.
     pub fn note_last_changes(&mut self) {
+        if let Some(worker) = self.devices.stopping.take() {
+            // The file would otherwise stay in the folder.
+            wait(worker, Instant::now() + PATIENCE);
+        }
         if !self.has_devices() || !self.devices.checked || self.devices.kept.is_none() {
             return;
         }
@@ -394,6 +418,14 @@ impl App {
 
     /// Shares changes from time to time. Returns when to call this again, unless the user does not share anything.
     pub fn update_devices(&mut self) -> wry::Result<Option<Instant>> {
+        if let Some((folder, password, worker)) =
+            self.devices.starting.take_if(|(.., worker)| worker.is_finished())
+        {
+            self.use_folder(folder, password, worker.join().unwrap_or_default())?;
+        }
+        if self.devices.starting.is_some() {
+            return Ok(Some(Instant::now() + WORKER_CHECK));
+        }
         if !self.has_devices() || self.devices.kept.is_none() {
             return Ok(None);
         }
@@ -430,8 +462,7 @@ impl App {
         let devices = &mut self.devices;
         let (Some(kept), known) = (devices.kept.clone(), devices.stamps.clone()) else { return Ok(None) };
         let write = std::mem::take(&mut devices.unsaved);
-        let stopped = devices.stopped.clone();
-        devices.worker = Some(thread::spawn(move || exchange(&kept, write, &known, &stopped)));
+        devices.worker = Some(thread::spawn(move || exchange(&kept, write, &known)));
         Ok(Some(now + WORKER_CHECK))
     }
 
@@ -667,6 +698,26 @@ mod tests {
     }
 
     #[test]
+    fn deletes_the_file_of_a_device_that_stops() {
+        let folder = std::env::temp_dir().join(format!("alp-devices-stop-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (password, device) = ("ferret 1".to_owned(), "one".to_owned());
+        let kept = Kept { folder: folder.clone(), password, device, records: Records::default(), behind: Behind::new() };
+        let mut devices = Devices { kept: Some(kept.clone()), ..Devices::open(&folder) };
+        // One is still writing.
+        let worker = kept.clone();
+        devices.worker = Some(thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            exchange(&worker, true, &Stamps::new())
+        }));
+        devices.stop();
+        assert!(devices.kept.is_none() && devices.worker.is_none());
+        devices.stopping.take().unwrap().join().unwrap().unwrap();
+        assert!(!kept.shared_file().exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn shares_the_last_changes_before_it_closes() {
         let profile = std::env::temp_dir().join(format!("alp-devices-last-{}", std::process::id()));
         fs::create_dir_all(&profile).unwrap();
@@ -709,8 +760,6 @@ mod tests {
             Kept { folder: folder.clone(), password, device, records, behind: Behind::new() }
         };
         let (one, two) = (device("one", "ferret 1"), device("two", "ferret 1"));
-        let sharing = AtomicBool::new(false);
-        let exchange = |kept: &Kept, write, known: &Stamps| exchange(kept, write, known, &sharing);
         assert!(exchange(&one, true, &Stamps::new()).unwrap().others.is_empty());
         let answer = exchange(&two, true, &Stamps::new()).unwrap();
         assert_eq!(answer.others, std::slice::from_ref(&one.records));
@@ -731,10 +780,6 @@ mod tests {
         fs::create_dir(folder.join("b.alp-sync")).unwrap();
         assert_eq!(exchange(&two, false, &Stamps::new()).unwrap().others, [one.records]);
 
-        // The user has stopped to share while it was writing.
-        sharing.store(true, Ordering::SeqCst);
-        exchange(&two, true, &Stamps::new()).unwrap();
-        assert!(!folder.join("two.alp-sync").exists());
         fs::remove_dir_all(&folder).unwrap();
         assert!(exchange(&two, false, &Stamps::new()).is_err());
     }
