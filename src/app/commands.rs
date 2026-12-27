@@ -235,6 +235,10 @@ impl App {
             Command::CloseSmallWindowsAfter(hours) => {
                 self.change_settings(|settings| settings.small_windows_after = hours)?;
             }
+            // Other windows have spaces of their own, and the rules are for those of the main one.
+            Command::AddRoute { .. } | Command::RemoveRoute(_) if self.session.is_none() => {
+                self.notify("Do this in the window that keeps your tabs")?;
+            }
             Command::AddRoute { site, space } => {
                 match self.routes.add(&site, space) {
                     Ok(true) => {}
