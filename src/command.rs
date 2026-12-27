@@ -108,6 +108,12 @@ pub enum Command {
     CopyAddress {
         markdown: bool,
     },
+    /// Copies a link to the text that is selected on the page.
+    CopyQuote,
+    /// Copies the result of a sum.
+    CopyResult(String),
+    /// Whether to leave out the parts of an address that only track when copying it.
+    CopyWithoutTrackers(bool),
     /// Copies links to the tabs in a folder, or in the space on screen.
     CopyLinks(Option<FolderId>),
     /// Copies links to all tabs, by space and folder.
@@ -236,6 +242,8 @@ pub enum Command {
     OpenArchived(String),
     /// After how many hours to archive tabs, or never.
     ArchiveAfter(Option<u32>),
+    /// After how many minutes to let unused tabs sleep, or never.
+    SleepAfter(Option<u32>),
     /// Whether to open links of other programs in small windows.
     UseSmallWindows(bool),
     /// After how many hours without use small windows close, or never.

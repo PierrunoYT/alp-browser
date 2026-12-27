@@ -9,6 +9,7 @@ use crate::extensions;
 use crate::{
     App, COMMAND_BAR, address,
     bookmarks::Bookmark,
+    calculator,
     capture,
     command::{Command, Panel},
     profile::Search,
@@ -63,6 +64,11 @@ impl App {
     pub fn fill_command_bar(&mut self, input: &str) -> wry::Result<()> {
         let search = Search::new(input);
         let mut offers = Vec::new();
+        // Only a tab can go into a split.
+        if let Some(result) = calculator::calculate(input).filter(|_| self.splitting.is_none()) {
+            let (title, detail) = (format!("= {result}"), "Copy the result".into());
+            offers.push(Offer { title, detail, kind: None, command: Command::CopyResult(result) });
+        }
         if share::is_shared(input) {
             // Only a single tab can go into a split.
             if self.splitting.is_none() {
@@ -174,6 +180,8 @@ impl App {
         let has_address = tab.lasting_url().is_some();
         add(has_address, "Copy address", Command::CopyAddress { markdown: false });
         add(has_address, "Copy address as Markdown", Command::CopyAddress { markdown: true });
+        let is_site = tab.lasting_url().is_some_and(|url| url.starts_with("http"));
+        add(is_site, "Copy link to the selected text", Command::CopyQuote);
         add(true, "Copy links to the tabs of this space", Command::CopyLinks(None));
         add(true, "Copy links to all tabs, by space", Command::CopySpaces);
         add(self.has_spaces(), "Copy this space to share", Command::ShareSpace);
@@ -203,7 +211,6 @@ impl App {
         add(true, "New note", Command::AddNote);
         add(tab.save().is_some(), "New note with this page", Command::AddNoteWithPage);
         add(self.has_spaces(), "Tabs of all spaces", Command::TogglePanel(Panel::AllTabs));
-        let is_site = tab.lasting_url().is_some_and(|url| url.starts_with("http"));
         add(is_site, "Boost: change the look of this site", Command::TogglePanel(Panel::Boost));
         let has_ai = self.ai.is_ready();
         add(is_site, "Ask about this page", Command::TogglePanel(Panel::Ask));

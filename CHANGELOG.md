@@ -19,6 +19,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 - An archive for tabs that you have not looked at for a while.
 - Several windows, and moving tabs between them. The tabs of the main one come back at the next start, and those of the
   others go to the archive when you close them.
+- Tabs that you do not use for some hours sleep, which saves memory, and wake up when you select them. On macOS and Linux,
+  their pages load again then. Favorites, and tabs that play something or that you have typed in, stay awake.
 - Private windows that forget their pages, cookies and logins when you close them.
 - Small windows for links of other programs. You can choose in which space such links open.
 - A shortcut that opens a small window from any program. This is off until you turn it on in the settings. On Linux with
@@ -29,7 +31,11 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 
 - One box for addresses and searches, with twelve search engines. `@wikipedia ferrets` searches on a website right away,
   and you can add your own searches.
+- A calculator in the address bar and the command bar. Type `20% of 50`, and Enter copies the result.
 - Ad blocking with the filter lists and scripts of uBlock Origin. You can also hide any part of a page.
+- Addresses that you copy or share leave out what only tracks, such as `utm_source` or `fbclid`. The settings can turn
+  this off.
+- Links that go to a quote on a page. Select some text, and choose "Copy link to the selected text".
 - Boosts, which change the colors, the font or the look of a website for you.
 - A button for each site, for its size, look, permissions, cookies and data.
 - Captures of an area, of what you see, or of a whole page.

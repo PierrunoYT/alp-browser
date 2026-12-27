@@ -38,6 +38,7 @@ impl App {
             None,
             entry("Copy address", true, Command::CopyAddress { markdown: false }),
             entry("Copy address as Markdown", true, Command::CopyAddress { markdown: true }),
+            entry("Copy link to the selected text", true, Command::CopyQuote),
             None,
             entry("Reload without cache", true, Command::ReloadWithoutCache),
             entry("Developer tools", true, Command::ShowDeveloperTools),

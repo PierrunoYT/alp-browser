@@ -35,12 +35,12 @@ use tao::{
 };
 use webkit2gtk::{
     BackForwardListExt, Download, DownloadExt, FindControllerExt, FindOptions, GeolocationPermissionRequest, LoadEvent,
-    NavigationPolicyDecision, NetworkError, PluginError, PolicyError,
+    MediaCaptureState, NavigationPolicyDecision, NetworkError, PluginError, PolicyError,
     NavigationPolicyDecisionExt, NavigationType, NotificationPermissionRequest, PermissionRequest,
     PermissionRequestExt, PolicyDecision, PolicyDecisionExt, PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt,
     URIRequestExt, URIResponseExt, UserContentInjectedFrames, UserContentManager, UserContentManagerExt,
     UserMediaPermissionRequest, UserMediaPermissionRequestExt, UserScript, UserScriptInjectionTime,
-    WebContextExt, WebViewExt, WebsiteData, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes,
+    WebContextExt, WebViewExt, WebViewSessionState, WebsiteData, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes,
 };
 use wry::{
     NewWindowOpener, NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtUnix,
@@ -91,6 +91,7 @@ pub struct Hooks {
     id: TabId,
     content: Content,
     blocker: Rc<Blocker>,
+    from_form: Rc<Cell<bool>>,
 }
 
 impl Drop for Hooks {
@@ -700,6 +701,8 @@ pub fn attach_tab(
     });
 
     let events = proxy.clone();
+    let from_form = Rc::<Cell<bool>>::default();
+    let sent_form = from_form.clone();
     webview.connect_decide_policy(move |webview, decision, kind| {
         let block = |url: &str| {
             decision.ignore();
@@ -806,6 +809,7 @@ pub fn attach_tab(
         {
             let method = request.http_method();
             let method = method.as_deref().unwrap_or("GET");
+            sent_form.set(method != "GET");
             let is_notice = notice.borrow().as_deref() == Some(&*url);
             if !is_notice && judge_page(&frame_blocker, &url, method) == Verdict::Block {
                 return block(&url);
@@ -820,7 +824,7 @@ pub fn attach_tab(
     webview.connect_permission_request(move |webview, request| {
         ask_permission(webview, request, host.borrow().as_deref())
     });
-    Ok(Hooks { id, content, blocker: hooks_blocker })
+    Ok(Hooks { id, content, blocker: hooks_blocker, from_form })
 }
 
 /// Whether the page is broken, rather than something that WebKitGTK does not show as a page.
@@ -982,6 +986,33 @@ fn ask_permission(
 
 pub fn is_loading(tab: &WebView) -> bool {
     tab.webview().is_loading()
+}
+
+/// The history of a tab, with where the user has scrolled to on each page.
+pub type PageState = WebViewSessionState;
+
+pub fn page_state(tab: &WebView) -> Option<PageState> {
+    tab.webview().session_state()
+}
+
+/// Loads the page that a tab has shown, with its history. Returns whether there is one.
+pub fn restore_page(tab: &WebView, state: &PageState) -> bool {
+    let webview = tab.webview();
+    webview.restore_session_state(state);
+    let Some(page) = webview.back_forward_list().and_then(|history| history.current_item()) else { return false };
+    webview.go_to_back_forward_list_item(&page);
+    true
+}
+
+/// Whether the page uses the camera or the microphone, also if that is muted.
+pub fn is_capturing(tab: &WebView) -> bool {
+    let webview = tab.webview();
+    [webview.camera_capture_state(), webview.microphone_capture_state()].iter().any(|state| *state != MediaCaptureState::None)
+}
+
+/// Whether the page is the answer to what a form has sent.
+pub fn is_from_form(hooks: &Hooks) -> bool {
+    hooks.from_form.get()
 }
 
 pub fn reload_without_cache(tab: &WebView, _hooks: &Hooks, _page: &str) -> wry::Result<()> {

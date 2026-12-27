@@ -598,6 +598,8 @@ mod tests {
         assert_eq!(judge_page(&blocker, "https://shop.test/?a=1&utm=2"), clean("https://shop.test/?a=1"));
         assert_eq!(judge_page(&blocker, "https://shop.test/?utm=2&a=1#x"), clean("https://shop.test/?a=1#x"));
         assert_eq!(judge_page(&blocker, "https://shop.test/?a=1"), Verdict::Show);
+        assert_eq!(blocker.clean("https://shop.test/?utm=2&b=%2f&a").as_deref(), Some("https://shop.test/?b=%2f&a"));
+        assert_eq!(blocker.clean("https://news.test/?utm=2"), None);
 
         blocker.allow(bad).unwrap();
         assert_eq!(judge_page(&blocker, bad), Verdict::Show);

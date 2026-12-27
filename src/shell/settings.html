@@ -49,11 +49,24 @@
       </select>
     </label>
     <button id="open-archive" class="text">Show archived tabs</button>
+    <h2>Sleeping tabs</h2>
+    <p>Tabs that you have not looked at for a while can give back their memory. They look paler then, and wake up when you select them.<span id="sleep-reloads"> Their pages load again.</span> Favorites stay awake, and so do tabs that play or download something, that you have typed in, or that show new messages while pinned.</p>
+    <label>Let unused tabs sleep
+      <select id="sleepAfter">
+        <option value="">never</option>
+        <option value="30">after 30 minutes</option>
+        <option value="60">after 1 hour</option>
+        <option value="120">after 2 hours</option>
+        <option value="360">after 6 hours</option>
+        <option value="720">after 12 hours</option>
+      </select>
+    </label>
     <h2>Boosts</h2>
     <p>Change the colors, the font and the styles of a website. Only you see this.</p>
     <button id="open-boost" class="text">Change the look of this site</button>
     <h2>Links</h2>
     <label><input id="peekFromPinned" type="checkbox">In pinned tabs, show links to other websites as a preview</label>
+    <label title="Some parts of an address only tell from which advertisement, mail or person a visit comes"><input id="copyWithoutTrackers" type="checkbox">Copy addresses without trackers</label>
     <label><input id="smallWindows" type="checkbox">Open links of other programs in a small window while Alp is running</label>
     <label id="small-windows-after">Close a small window that you do not use
       <select id="smallWindowsAfter">

@@ -150,6 +150,11 @@ impl TabFactory {
     ) -> wry::Result<Tab> {
         let id = self.new_id();
         Ok(Tab {
+            sleeping: false,
+            #[cfg(not(windows))]
+            kept: None,
+            opener: None,
+            needs_opener: false,
             id,
             page: Some(self.build_page(id, url, opener, logins)?),
             title: String::new(),
@@ -182,6 +187,11 @@ impl TabFactory {
         // Older versions did not keep the page that the user has pinned.
         let pinned = Some(&tab.url).filter(|url| tab.pinned && !url.is_empty());
         Tab {
+            sleeping: false,
+            #[cfg(not(windows))]
+            kept: None,
+            opener: None,
+            needs_opener: false,
             id: self.new_id(),
             page: None,
             title: tab.title.clone(),
@@ -280,7 +290,8 @@ impl TabFactory {
                     return wry::NewWindowResponse::Deny;
                 }
                 match factory.build(None, Some(features.opener), logins) {
-                    Ok(tab) => {
+                    Ok(mut tab) => {
+                        (tab.opener, tab.needs_opener) = (Some(id), true);
                         let response = platform::popup_response(tab.webview());
                         let (tab, peek) = (Box::new(tab), platform::wants_peek());
                         let _ = factory.proxy.send_event(UserEvent::Opened { tab, peek });

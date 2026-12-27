@@ -85,6 +85,7 @@ impl App {
         tab.loading = false;
         tab.playing = false;
         tab.failed = None;
+        tab.sleeping = false;
         // It stays until the new one is on screen.
         #[cfg_attr(not(windows), expect(unused_variables))]
         let old = tab.page.take();
@@ -107,7 +108,7 @@ impl App {
     }
 
     /// Gives a tab another ID.
-    fn rename_tab(&mut self, index: usize, id: TabId) {
+    pub fn rename_tab(&mut self, index: usize, id: TabId) {
         let old = std::mem::replace(&mut self.tabs[index].id, id);
         let splits = self.splits.iter_mut().flat_map(|split| &mut split.tabs);
         let behind = self.tabs.iter_mut().filter_map(|tab| tab.peek_of.as_mut());
@@ -177,14 +178,32 @@ impl App {
         self.select(self.tabs.len() - 1)
     }
 
-    /// Loads the page of a restored tab, unless that has happened.
+    /// Loads the page of a restored tab, unless that has happened. A page that sleeps goes on.
     pub fn wake(&mut self, index: usize) -> wry::Result<()> {
+        #[cfg(windows)]
+        if let Some(page) = &self.tabs[index].page {
+            platform::resume(&page.webview);
+        }
         let tab = &self.tabs[index];
         if tab.page.is_none() {
             let logins = self.logins_of(tab.space);
+            #[cfg(not(windows))]
+            if let Some((url, state)) = &tab.kept
+                // The user may want another page now.
+                && tab.pending.as_ref() == Some(url)
+            {
+                let page = self.factory.build_page(tab.id, None, None, logins)?;
+                platform::apply_filter(&page.webview, &page.hooks, &self.factory.blocker, url);
+                if !platform::restore_page(&page.webview, state) {
+                    self.factory.load(tab.id, &page.webview, url)?;
+                }
+                self.put_page(index, page, logins);
+                return Ok(());
+            }
             let page = self.factory.build_page(tab.id, Some(tab.address()), None, logins)?;
             self.put_page(index, page, logins);
         }
+        self.tabs[index].sleeping = false;
         Ok(())
     }
 
@@ -196,6 +215,11 @@ impl App {
         tab.page = Some(page);
         tab.logins = logins;
         tab.loading = true;
+        tab.sleeping = false;
+        #[cfg(not(windows))]
+        {
+            tab.kept = None;
+        }
     }
 
     /// Notes that the user goes on in this tab.
@@ -215,10 +239,11 @@ impl App {
         if index >= self.tabs.len() {
             return Ok(());
         }
-        let before: Vec<TabId> = match self.tabs.get(self.active) {
-            Some(_) => self.on_screen().into_iter().map(|index| self.tabs[index].id).collect(),
-            None => Vec::new(),
-        };
+        let before = if self.active < self.tabs.len() { self.on_screen() } else { Vec::new() };
+        for index in &before {
+            self.tabs[*index].used = unix_time();
+        }
+        let before: Vec<TabId> = before.into_iter().map(|index| self.tabs[index].id).collect();
         self.wake(index)?;
         let Tab { id, space, favorite, peek_of, .. } = self.tabs[index];
         // A page that the user only has a look at does not lead to its space.

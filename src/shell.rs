@@ -49,6 +49,8 @@ pub struct ShellShortcut {
 pub struct Suggestions<'a> {
     /// What the user had typed, which may have changed by now.
     pub input: String,
+    /// If the text is a sum.
+    pub result: Option<String>,
     pub pages: Vec<SuggestedPage>,
     /// The search that Tab chooses.
     pub search: Option<&'a str>,
@@ -102,10 +104,14 @@ pub struct ShellSettings<'a> {
     pub bookmarks_bar: bool,
     pub sidebar: bool,
     pub archive_after: Option<u32>,
+    pub sleep_after: Option<u32>,
+    /// Whether the pages of sleeping tabs load again.
+    pub sleep_reloads: bool,
     pub small_windows: bool,
     pub small_windows_after: Option<u32>,
     pub anywhere: ShellAnywhere,
     pub peek_from_pinned: bool,
+    pub copy_without_trackers: bool,
     pub recent_tabs: bool,
     /// `None` if the web engine cannot do this.
     pub float_videos: Option<bool>,
@@ -199,6 +205,8 @@ pub struct ShellTab<'a> {
     pub title: &'a str,
     pub icon: &'a str,
     pub loading: bool,
+    /// Whether the page has stopped to save memory.
+    pub sleeping: bool,
     pub playing: bool,
     pub muted: bool,
     pub pinned: bool,

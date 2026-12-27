@@ -57,6 +57,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Split view.** Up to four pages share the window. Drag the gap between them to give one more room.
 - **Previews.** Shift+click a link to look at its page in front of the one you are on.
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
+- **Sleeping tabs.** Tabs that you do not use for some hours give back their memory and wake up when you select them. On
+  macOS and Linux, their pages load again then.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
 - **Several windows.** Move a tab to a new window, and back to the main one. The main window keeps its tabs for the next
   start. When you close another one, its tabs go to the archive.
@@ -71,6 +73,10 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Boosts.** Change the colors, the font or the look of a website for yourself, and share it as a text.
 - **One box for everything.** Type an address or a search. `@bing ferrets` uses another search engine once, and
   `@wikipedia ferrets` searches on Wikipedia right away. You can add your own searches.
+- **Calculator.** Type a sum such as `12*3.5` or `20% of 50` there, and Enter copies the result. Add `=` if it could also
+  be something else, such as `24/7=`.
+- **Clean links.** Addresses that you copy or share leave out what only tracks, such as `utm_source`.
+- **Links to a quote.** Select some text, and "Copy link to the selected text" makes a link that goes right there.
 - **Zoom.** Alp keeps the size that you choose for a site.
 - **Captures.** Save an area of a page, what you see of it, or the whole page.
 

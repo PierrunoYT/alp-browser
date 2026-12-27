@@ -59,6 +59,14 @@ pub struct Tab {
     pub icon: String,
     /// When it was on screen last, in seconds since 1970.
     pub used: u64,
+    /// Whether its page has stopped, or is gone, to save memory until the user comes back.
+    pub sleeping: bool,
+    /// The address and the state of the page that is gone, with the pages before and after it.
+    #[cfg(not(windows))]
+    pub kept: Option<(String, platform::PageState)>,
+    /// The tab with the page that has opened this one, and whether the page may still need that.
+    pub opener: Option<TabId>,
+    pub needs_opener: bool,
     /// The space whose own logins the page has, if it does.
     pub logins: Option<SpaceId>,
     /// The tab with the link, if the user only has a look at the page. It is in front of that tab, and not in the

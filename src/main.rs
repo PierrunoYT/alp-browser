@@ -15,6 +15,7 @@ mod archive;
 mod blocker;
 mod bookmarks;
 mod boosts;
+mod calculator;
 mod calendar;
 mod capture;
 mod command;
@@ -37,6 +38,7 @@ mod notes;
 mod placement;
 mod platform;
 mod profile;
+mod quote;
 #[cfg(windows)]
 mod reopen;
 mod routes;
@@ -51,6 +53,7 @@ mod sqlite;
 mod sync;
 mod start;
 mod tab;
+mod trackers;
 mod undo;
 mod version;
 mod zoom;
@@ -143,6 +146,20 @@ enum UserEvent {
         url: String,
         text: String,
         question: String,
+    },
+    /// What a page says about letting it sleep.
+    Rested {
+        id: TabId,
+        answer: String,
+    },
+    /// WebView2 has stopped the page of an unused tab.
+    #[cfg(windows)]
+    Suspended(TabId),
+    /// The selected text of the page at this address and what is around it, for a link to it.
+    QuoteRead {
+        id: TabId,
+        url: String,
+        answer: String,
     },
     /// WebView2 has given an extension a name of its own, or could not load it.
     #[cfg(windows)]
@@ -311,6 +328,7 @@ struct App {
     moving: Vec<Moving>,
     archive: Archive,
     next_archive_check: Instant,
+    next_sleep_check: Instant,
     /// Only the window that keeps its tabs saves this.
     placement_file: PlacementFile,
     placement: Placement,
@@ -517,6 +535,7 @@ impl App {
             moving: Vec::new(),
             archive: Archive::new(&folder),
             next_archive_check: Instant::now(),
+            next_sleep_check: Instant::now(),
             placement_file,
             placement,
             moves: Moves::default(),
@@ -660,8 +679,12 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(windows)]
     let app = platform::retry(|| App::new(&event_loop, &start), |error| &**error);
+    #[cfg(target_os = "macos")]
+    let pool = platform::event_pool();
     #[cfg(not(windows))]
     let app = App::new(&event_loop, &start);
+    #[cfg(target_os = "macos")]
+    drop(pool);
     let mut app = match app {
         Ok(app) => {
             start.tell_open();
@@ -677,6 +700,8 @@ fn main() {
     };
 
     event_loop.run(move |event, _, control_flow| {
+        #[cfg(target_os = "macos")]
+        let _pool = platform::event_pool();
         *control_flow = ControlFlow::Wait;
         let Some(browser) = &mut app else { return };
         let next = browser.update();

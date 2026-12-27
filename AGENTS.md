@@ -41,6 +41,7 @@ it, never end the process yourself.
 |`src/shell.rs`|What the toolbar and the command bar get to show|
 |`src/platform/`|One module per system for what `wry` does not cover: shortcuts, popups, fullscreen. Each has its parts in a folder of the same name|
 |`src/address.rs`|Deciding between an address and a search|
+|`src/calculator.rs`|Sums in the address bar and the command bar|
 |`src/session.rs`|Keeping the open tabs for the next start|
 |`src/routes.rs`|In which space links of other programs open|
 |`src/searches.rs`|Searching on a site|
@@ -51,6 +52,8 @@ it, never end the process yourself.
 |`src/bookmarks.rs`|Bookmarks|
 |`src/history.rs`|Visited pages, and suggestions for the address bar|
 |`src/links.rs`|Links as Markdown|
+|`src/trackers.rs`|Copying addresses without what only tracks|
+|`src/quote.rs`, `src/quote.js`, `src/selection.js`|Links to the selected text of a page|
 |`src/placement.rs`|Keeping the size and place of the window|
 |`src/settings.rs`|Settings, except for those of the ad blocker|
 |`src/version.rs`|Looking for a new version|
@@ -63,6 +66,7 @@ it, never end the process yourself.
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
+|`src/sleep.js`|What speaks against letting a page sleep, for `src/app/sleep.rs`|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|
 |`src/calendar.rs`, `src/calendar.html`, `src/calendar.js`|The next event in the sidebar. `node tests/calendar.js` tests the last one|
 |`src/extensions.rs`, `src/extensions.html`|Browser extensions on Windows|

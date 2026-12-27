@@ -388,6 +388,15 @@ impl Blocker {
             })
     }
 
+    /// The address without the parameters that the lists leave out when the page loads, if it has any.
+    pub fn clean(&self, url: &str) -> Option<String> {
+        if !self.is_active_on(url) {
+            return None;
+        }
+        let request = Request::new(url, url, "document", "get").ok()?;
+        platform::engine(self.filter.borrow().as_ref()?).check_network_request(&request).rewritten_url
+    }
+
     pub fn enable(&self, enabled: bool) -> io::Result<()> {
         // Turning it on may need the list right away.
         self.next_check.set(Instant::now());

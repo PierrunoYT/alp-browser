@@ -15,9 +15,9 @@
   }
   // What the user typed, which choosing a suggestion with the arrow keys replaces for the time being.
   let typed = "";
-  function showSuggestions(pages, search = null) {
+  function showSuggestions(pages, search = null, result = null) {
     offeredSearch = search;
-    if (!pages.length && !search && suggestions.hidden) return;
+    if (!pages.length && !search && result === null && suggestions.hidden) return;
     suggestions.replaceChildren(...pages.map(({ title, url, tab }, index) => {
       const item = document.createElement("li");
       item.id = `suggestion-${index}`;
@@ -46,7 +46,20 @@
       hint.onclick = chooseSearch;
       suggestions.append(hint);
     }
-    suggestions.hidden = !pages.length && !search;
+    if (result !== null) {
+      // Enter copies this, too, as long as the user has chosen nothing else.
+      const item = document.createElement("li");
+      item.role = "option";
+      item.title = "Copy the result";
+      for (const text of [`= ${result}`, "Enter copies the result"]) {
+        const part = document.createElement("span");
+        part.textContent = text;
+        item.append(part);
+      }
+      item.onclick = () => openAddress(typed);
+      suggestions.prepend(item);
+    }
+    suggestions.hidden = !pages.length && !search && result === null;
     address.ariaExpanded = String(!suggestions.hidden);
     address.removeAttribute("aria-activedescendant");
     // The list itself only gets as high as the window allows.
@@ -68,9 +81,9 @@
     }
   }
 
-  window.suggest = ({ input, pages, search }) => {
+  window.suggest = ({ input, pages, search, result }) => {
     // The answer may arrive after the user has moved on.
-    if (document.activeElement === address && document.hasFocus() && address.value === input) showSuggestions(pages, search);
+    if (document.activeElement === address && document.hasFocus() && address.value === input) showSuggestions(pages, search, result);
   };
 
   window.showFind = () => {

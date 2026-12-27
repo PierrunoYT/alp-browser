@@ -80,6 +80,8 @@ impl App {
                         self.apply_zoom(&self.tabs[index])?;
                         self.record_visit(index, true);
                         self.fill_start_page(&self.tabs[index])?;
+                        #[cfg(target_os = "macos")]
+                        self.keep_selection(index)?;
                     }
                     self.render()?;
                 }
@@ -177,6 +179,10 @@ impl App {
                 }
             }
             UserEvent::PageRead { id, url, text, question } => self.page_read(id, url, text, question)?,
+            UserEvent::QuoteRead { id, url, answer } => self.quote_read(id, &url, &answer)?,
+            UserEvent::Rested { id, answer } => self.rested(id, &answer)?,
+            #[cfg(windows)]
+            UserEvent::Suspended(id) => self.suspended(id)?,
             #[cfg(windows)]
             UserEvent::ExtensionLoaded(profile, id, result) => self.extension_loaded(profile, &id, result)?,
             #[cfg(windows)]
@@ -311,7 +317,8 @@ impl App {
                     self.select(index)?;
                 }
                 // WebView2 refuses a popup with other logins than its opener, which may have closed itself since.
-                let tab = self.factory.build(None, None, request.logins)?;
+                let mut tab = self.factory.build(None, None, request.logins)?;
+                (tab.opener, tab.needs_opener) = (Some(request.opener), true);
                 let page = tab.page.as_ref().expect("a built tab has its page");
                 let (peek, id, events) = (request.peek, tab.id, self.factory.proxy.clone());
                 platform::open_popup(request, &page.webview, &page.hooks, move || {

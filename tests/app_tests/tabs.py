@@ -220,6 +220,55 @@ def test_controls_what_another_tab_plays():
     app.start_anew()
 
 
+def test_lets_unused_tabs_sleep():
+    app.start_anew()
+    app.stop()
+    # Tabs sleep as soon as Alp looks at them, which is once a minute.
+    (app.profile / "settings.json").write_text('{"sleep_after": 0, "check_version": false}')
+    app.start()
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    app.go(url("a", "before"))
+    wait_title("before")
+    app.go(url("a", "sleeper", tick=1))
+    wait_title("sleeper")
+    popup = url("b", "popup", talk=1, tick=1)
+    for name, query in (("typed", {"tick": 1, "draft": 1}), ("opener", {"tick": 1, "popup": popup}), ("active", {})):
+        app.press("new tab")
+        wait_title("New tab")
+        app.go(url("a", name, **query))
+        wait_title(name)
+        if name == "opener":
+            app.click_page()
+            wait_title("popup")
+
+    ages = lambda name: [float(path.split("?")[1]) for _, _, path, page, _ in requests
+                         if path.startswith("/tick") and f"/{name}?" in page]
+
+    # By then, Alp has looked at them.
+    time.sleep(70)
+    app.screenshot("sleeping")
+    before = {name: len(ages(name)) for name in ("sleeper", "typed", "opener", "popup")}
+    # WebView2 lets the timers of pages out of sight run only once a minute.
+    time.sleep(65)
+    ticks = {name: len(ages(name)) - count for name, count in before.items()}
+    check(ticks["sleeper"] == 0, "the unused tab does not sleep")
+    check(ticks["typed"] > 0, "a tab sleeps although it has input of the user")
+    check(ticks["opener"] > 0 and ticks["popup"] > 0, "a popup or its opener sleeps, although they need each other")
+    app.press("first tab")
+    wait_title("sleeper")
+    wait_for("the tab does not wake up", lambda: len(ages("sleeper")) > before["sleeper"])
+    # WebKit cannot stop a page, so it loads again, maybe from the cache. The page tells how old it is in milliseconds.
+    age = ages("sleeper")[-1]
+    check((age > 60_000) == WINDOWS, f"the page is {age / 1000:.0f} seconds old")
+    app.press("back")
+    wait_title("before")
+    app.press("forward")
+    wait_title("sleeper")
+    app.start_anew()
+
+
 def test_switches_to_an_open_tab():
     open_tabs("red", "green", "blue")
     app.go("green", suggestion=True)
@@ -278,6 +327,36 @@ def test_searches_on_a_site():
         app.enter(f"blue{number}")
         wait_for(f"Tab did not choose the search ({open_field})", lambda: seen("a", f"/find?text=blue{number}"))
     (app.profile / "searches.json").unlink()
+    app.start_anew()
+
+
+def test_calculates():
+    app.start_anew()
+    # In the address bar, and in the command bar.
+    for sum, result, number in (("12*3.5", "42", 1), ("20% of 50", "10", 2)):
+        if number == 1:
+            app.go(sum)
+        else:
+            app.press("sidebar")
+            time.sleep(0.5)
+            app.open_with_command_bar(sum)
+        time.sleep(1)
+        app.screenshot(f"calculates{number}")
+        check(app.title().startswith("home"), "the sum was searched")
+        app.press("address")
+        time.sleep(0.5)
+        app.script(f'keystroke "{url("a", "result")}?is="') if MAC else app.type(url("a", "result") + "?is=")
+        time.sleep(0.3)
+        app.press("paste")
+        time.sleep(0.3)
+        app.script("key code 36") if MAC else app.key("Return")
+        wait_title("result")
+        check(seen("a", f"/result?is={result}"), "the result was not copied")
+        app.go(url("a", "home"))
+        wait_title("home")
+    # This could be anything, so it is searched.
+    app.go("24/7")
+    wait_for("the text was not searched", lambda: "https://duckduckgo.com/?q=24%2F7" in saved("session.json"))
     app.start_anew()
 
 
