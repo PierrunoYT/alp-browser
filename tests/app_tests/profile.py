@@ -178,6 +178,77 @@ def test_renames_a_bookmark():
     app.press("bookmarks")
 
 
+def test_shares_with_other_computers():
+    folder = app.home / "shared"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+
+    def start_as(device):
+        """Starts Alp like on another computer that shares through the same folder."""
+        app.start_anew()
+        app.stop()
+        sync = {"folder": str(folder), "password": "ferret 123", "device": device, "records": {}, "behind": {}}
+        (app.profile / "sync.json").write_text(json.dumps(sync))
+        app.start()
+        wait_title("home")
+        # The title is there before the page is.
+        app.focus()
+        time.sleep(1)
+
+    bookmarks = lambda: [bookmark["url"] for bookmark in json.loads(saved("bookmarks.json") or "[]")]
+    session = lambda: json.loads(saved("session.json"))
+    trips = lambda: [space for space in session()["spaces"] if space["name"] == "Trip"]
+    pinned = lambda: [tab["home"] for tab in session()["tabs"] if tab.get("pinned")]
+    records = lambda: json.loads(saved("sync.json"))["records"]
+    page, map_ = url("a", "shared"), url("b", "map")
+
+    start_as("one")
+    app.go(page)
+    wait_title("shared")
+    # Closes before the next exchange.
+    app.press("bookmark")
+    wait_for("the bookmark was not saved", lambda: bookmarks() == [page])
+    app.press("close tab")
+    wait_for("closing the last tab did not end Alp", lambda: app.process.poll() is not None)
+
+    start_as("two")
+    wait_for("the bookmark did not come from the other computer", lambda: bookmarks() == [page], 30)
+    app.stop()
+    changed = session()
+    changed["spaces"].append({"id": 5, "name": "Trip"})
+    changed["next_space"] = 6
+    changed["tabs"].append({"url": map_, "title": "map", "pinned": True, "home": map_, "space": 5})
+    (app.profile / "session.json").write_text(json.dumps(changed))
+    before = (folder / "two.alp-sync").stat().st_mtime_ns
+    app.start()
+    wait_for("the space was not shared", lambda: any(name.startswith("tab ") for name in records()))
+    wait_for("the file of the computer is old", lambda: (folder / "two.alp-sync").stat().st_mtime_ns != before)
+    [trip] = trips()
+
+    start_as("three")
+    wait_for("the space did not come from the other computer", trips, 30)
+    [space] = trips()
+    check(space["key"] == trip["key"] and space["id"] != 5, f"the space is {space}")
+    wait_for("the pinned tab did not come along", lambda: pinned() == [map_])
+    app.stop()
+    # Damaged files delete nothing.
+    for name in ("bookmarks.json", "session.json"):
+        (app.profile / name).write_text("{")
+    app.start()
+    wait_for("the bookmark is lost", lambda: saved("bookmarks.json") != "{" and bookmarks() == [page], 30)
+    wait_for("the space is lost", lambda: saved("session.json") != "{" and trips() and pinned() == [map_])
+    check(trips()[0]["key"] == trip["key"], "this is another space")
+    check(all(record["value"] for name, record in records().items() if map_ in name or page in name),
+          "Alp tells the other computers to delete something")
+    app.stop()
+    # The user has deleted the last one, such as in another window.
+    (app.profile / "bookmarks.json").write_text("[]")
+    app.start()
+    wait_for("the bookmark is not deleted for the others", lambda: records()[f"bookmark {page}"]["value"] is None, 30)
+    check(bookmarks() == [], "the bookmark is back")
+    app.start_anew()
+
+
 def test_shows_a_bookmarks_bar():
     app.start_anew()
 

@@ -29,10 +29,10 @@ impl App {
         Ok(())
     }
 
-    /// Keeps the open tabs for the next start.
-    pub fn save_session(&mut self, closing: bool) {
+    /// Keeps the open tabs for the next start. Returns whether the file has them now.
+    pub fn save_session(&mut self, closing: bool) -> bool {
         if self.session.is_none() {
-            return;
+            return false;
         }
         let tabs: Vec<Option<SavedTab>> = self.tabs.iter().map(Tab::save).collect();
         let places = saved_places(&tabs);
@@ -58,11 +58,12 @@ impl App {
             space: self.space,
             folders: self.folders.clone(),
         };
-        if let Some(file) = &mut self.session
-            && let Err(error) = file.save(session, closing)
-        {
+        let Some(file) = &mut self.session else { return false };
+        let saved = file.save(session, closing);
+        if let Err(error) = &saved {
             eprintln!("alp: cannot save the open tabs: {error}");
         }
+        saved.is_ok()
     }
 
     /// Whether the window is minimized or in fullscreen, and will go back to what it was before.

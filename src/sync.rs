@@ -47,28 +47,39 @@ impl Record {
 #[serde(transparent)]
 pub struct Records(BTreeMap<String, Record>);
 
+/// What this device has instead of the records with these names, or nothing, as it could not take them over. The user has
+/// not made this difference, so the other devices must not get it.
+pub type Behind = BTreeMap<String, Option<Value>>;
+
 impl Records {
-    /// Notes what the user has changed on this device since the last time. The names in `left_out` are not here for
-    /// another reason than that the user has deleted them.
-    pub fn note(&mut self, current: &BTreeMap<String, Value>, left_out: &BTreeSet<String>, now: u64) {
+    /// Notes what the user has changed on this device since the last time. Returns whether there was anything.
+    pub fn note(&mut self, current: &BTreeMap<String, Value>, behind: &mut Behind, now: u64) -> bool {
+        // The user has changed the others since.
+        behind.retain(|name, local| current.get(name) == local.as_ref());
+        let mut has_changed = false;
         for (name, value) in current {
             let known = self.0.get(name);
-            if known.and_then(|record| record.value.as_ref()) != Some(value) {
+            if known.and_then(|record| record.value.as_ref()) != Some(value) && !behind.contains_key(name) {
                 // A change here comes after the one that it replaces, even if a clock is wrong.
                 let time = known.map_or(now, |record| now.max(record.time + 1));
                 self.0.insert(name.clone(), Record { time, value: Some(value.clone()) });
+                has_changed = true;
             }
         }
         for (name, record) in &mut self.0 {
-            if record.value.is_some() && !current.contains_key(name) && !left_out.contains(name) {
+            if record.value.is_some() && !current.contains_key(name) && !behind.contains_key(name) {
                 *record = Record { time: now.max(record.time + 1), value: None };
+                has_changed = true;
             }
         }
+        has_changed
     }
 
-    /// Takes over what is newer on another device. Returns the names of what is different now.
-    pub fn merge(&mut self, other: Self, now: u64) -> Vec<String> {
-        let mut changed = Vec::new();
+    /// Takes over what is newer on another device, which this device is then behind. Adds the names of that to
+    /// `changed`. Returns whether there was anything newer, even if only the time or a deletion of something that was
+    /// never here. Other devices may only hear of it from this one.
+    pub fn merge(&mut self, other: Self, behind: &mut Behind, changed: &mut BTreeSet<String>, now: u64) -> bool {
+        let mut has_changed = false;
         for (name, record) in other.0 {
             // It would win over all changes until then.
             if record.time > now + MAX_AHEAD {
@@ -76,18 +87,46 @@ impl Records {
             }
             let known = self.0.get(&name);
             if known.is_none_or(|known| record.is_newer_than(known)) {
-                if known.and_then(|known| known.value.as_ref()) != record.value.as_ref() {
-                    changed.push(name.clone());
+                let before = known.and_then(|known| known.value.as_ref());
+                if before != record.value.as_ref() {
+                    behind.entry(name.clone()).or_insert_with(|| before.cloned());
+                    changed.insert(name.clone());
                 }
                 self.0.insert(name, record);
+                has_changed = true;
             }
         }
-        changed
+        has_changed
     }
 
-    /// The names of everything that is not deleted.
-    pub fn names(&self) -> impl Iterator<Item = &String> {
-        self.0.iter().filter(|(_, record)| record.value.is_some()).map(|(name, _)| name)
+    /// Takes note that this device has lost everything of some kinds, rather than that the user has deleted it.
+    pub fn restore(&self, kinds: &[&str], current: &BTreeMap<String, Value>, behind: &mut Behind) {
+        for (name, record) in &self.0 {
+            let is_lost = kinds.iter().any(|kind| name.starts_with(kind));
+            if is_lost && record.value.as_ref() != current.get(name) {
+                behind.insert(name.clone(), current.get(name).cloned());
+            }
+        }
+    }
+
+    /// Takes note of which of these names this device has taken over. `failed` are those that it could not save.
+    pub fn settle(
+        &self,
+        names: &BTreeSet<String>,
+        failed: &BTreeSet<String>,
+        current: &BTreeMap<String, Value>,
+        behind: &mut Behind,
+    ) {
+        for name in names {
+            let (new, local) = (self.get(name), current.get(name));
+            // This device still uses a space that another one has deleted. It comes back there.
+            let is_kept = new.is_none() && !failed.contains(name);
+            if new == local || is_kept {
+                behind.remove(name);
+            } else {
+                behind.insert(name.clone(), local.cloned());
+            }
+        }
     }
 
     pub fn get(&self, name: &str) -> Option<&Value> {
@@ -134,17 +173,97 @@ mod tests {
 
     use super::*;
 
+    fn state(entries: &[(&str, &str)]) -> BTreeMap<String, Value> {
+        entries.iter().map(|(name, value)| ((*name).to_owned(), json!(value))).collect()
+    }
+
     fn note(records: &mut Records, entries: &[(&str, &str)], now: u64) {
-        let current = entries.iter().map(|(name, value)| ((*name).to_owned(), json!(value))).collect();
-        records.note(&current, &BTreeSet::new(), now);
+        records.note(&state(entries), &mut Behind::new(), now);
+    }
+
+    /// Returns the names of what is different now.
+    fn merge(records: &mut Records, other: Records, now: u64) -> Vec<String> {
+        let mut changed = BTreeSet::new();
+        records.merge(other, &mut Behind::new(), &mut changed, now);
+        changed.into_iter().collect()
+    }
+
+    fn names(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
     }
 
     #[test]
-    fn what_a_device_cannot_use_is_not_deleted() {
+    fn what_a_device_cannot_take_over_is_no_change_by_the_user() {
+        let old = [("changed", "old"), ("deleted", "old"), ("same", "1")];
         let mut one = Records::default();
-        note(&mut one, &[("a", "1")], 100);
-        one.note(&BTreeMap::new(), &BTreeSet::from(["a".to_owned()]), 200);
-        assert_eq!(one.get("a"), Some(&json!("1")));
+        note(&mut one, &old, 100);
+        let mut two = one.clone();
+        note(&mut two, &[("changed", "new"), ("new", "new"), ("same", "1")], 200);
+
+        let (mut behind, mut changed) = (Behind::new(), BTreeSet::new());
+        assert!(one.merge(two.clone(), &mut behind, &mut changed, 200));
+        assert_eq!(changed, names(&["changed", "deleted", "new"]));
+        // Alp has stopped before it could save anything of that.
+        assert!(!one.note(&state(&old), &mut behind, 300));
+        assert_eq!(one, two);
+        // Nothing can be saved.
+        one.settle(&changed, &changed, &state(&old), &mut behind);
+        assert!(!one.note(&state(&old), &mut behind, 300));
+        assert_eq!(one, two);
+        // Only one cannot be used here.
+        let taken = state(&[("changed", "new"), ("same", "1")]);
+        one.settle(&changed, &BTreeSet::new(), &taken, &mut behind);
+        assert_eq!(behind, Behind::from([("new".to_owned(), None)]));
+        assert!(!one.note(&taken, &mut behind, 300));
+        assert_eq!(one, two);
+        // The user can still change it.
+        assert!(one.note(&state(&[("changed", "new"), ("same", "1"), ("new", "own")]), &mut behind, 300));
+        assert_eq!((one.get("new"), behind.len()), (Some(&json!("own")), 0));
+    }
+
+    #[test]
+    fn what_a_device_still_uses_comes_back_on_the_others() {
+        let mut one = Records::default();
+        note(&mut one, &[("space", "1")], 100);
+        let mut two = one.clone();
+        note(&mut two, &[], 200);
+        let (mut behind, mut changed) = (Behind::new(), BTreeSet::new());
+        one.merge(two, &mut behind, &mut changed, 200);
+        one.settle(&changed, &BTreeSet::new(), &state(&[("space", "1")]), &mut behind);
+        assert!(one.note(&state(&[("space", "1")]), &mut behind, 300));
+        assert_eq!(one.get("space"), Some(&json!("1")));
+    }
+
+    #[test]
+    fn a_lost_file_deletes_nothing_and_an_empty_one_does() {
+        let mut records = Records::default();
+        note(&mut records, &[("space main", "Work"), ("space b", "1"), ("tab b x", "1"), ("search s", "1")], 100);
+        let before = records.clone();
+        // What Alp starts with if there is no file.
+        let current = state(&[("space main", "Main")]);
+        let mut behind = Behind::new();
+        records.restore(&["space ", "tab "], &current, &mut behind);
+        assert_eq!(behind.keys().cloned().collect::<BTreeSet<_>>(), names(&["space b", "space main", "tab b x"]));
+        assert!(records.note(&current, &mut behind, 200));
+        for name in ["space main", "space b", "tab b x"] {
+            assert_eq!(records.get(name), before.get(name), "{name}");
+        }
+        assert_eq!(records.get("search s"), None);
+    }
+
+    #[test]
+    fn devices_pass_on_what_changes_nothing_for_them() {
+        let mut one = Records::default();
+        note(&mut one, &[("a", "1"), ("b", "1")], 100);
+        note(&mut one, &[("b", "1")], 200);
+        let mut two = Records::default();
+        note(&mut two, &[("b", "1")], 50);
+        let (mut behind, mut changed) = (Behind::new(), BTreeSet::new());
+        // One was never here, and the other one is the same.
+        assert!(two.merge(one.clone(), &mut behind, &mut changed, 200));
+        assert!(behind.is_empty() && changed.is_empty());
+        assert_eq!(one, two);
+        assert!(!two.merge(one, &mut behind, &mut changed, 200));
     }
 
     #[test]
@@ -152,13 +271,13 @@ mod tests {
         let (mut one, mut two) = (Records::default(), Records::default());
         note(&mut one, &[("a", "1"), ("b", "1")], 100);
         note(&mut two, &[("c", "1")], 100);
-        assert_eq!(two.merge(one.clone(), 100), ["a", "b"]);
-        assert_eq!(one.merge(two.clone(), 100), ["c"]);
+        assert_eq!(merge(&mut two, one.clone(), 100), ["a", "b"]);
+        assert_eq!(merge(&mut one, two.clone(), 100), ["c"]);
         assert_eq!(one, two);
         // Nothing has changed since.
         note(&mut one, &[("a", "1"), ("b", "1"), ("c", "1")], 200);
         assert_eq!(one, two);
-        assert!(two.merge(one, 200).is_empty());
+        assert!(merge(&mut two, one, 200).is_empty());
     }
 
     #[test]
@@ -169,12 +288,12 @@ mod tests {
         note(&mut one, &[], 200);
         assert_eq!(one.get("a"), None);
         // The other device still has it.
-        assert!(one.merge(two.clone(), 200).is_empty());
-        assert_eq!(two.merge(one.clone(), 200), ["a"]);
+        assert!(merge(&mut one, two.clone(), 200).is_empty());
+        assert_eq!(merge(&mut two, one.clone(), 200), ["a"]);
         assert_eq!(two.get("a"), None);
         // Adding it again counts.
         note(&mut two, &[("a", "2")], 300);
-        one.merge(two, 300);
+        merge(&mut one, two, 300);
         assert_eq!(one.get("a"), Some(&json!("2")));
     }
 
@@ -186,12 +305,12 @@ mod tests {
         note(&mut one, &[("a", "one")], 200);
         note(&mut two, &[("a", "two")], 200);
         let before = one.clone();
-        one.merge(two.clone(), 200);
-        two.merge(before, 200);
+        merge(&mut one, two.clone(), 200);
+        merge(&mut two, before, 200);
         assert_eq!(one, two);
         // This clock is behind, but the user has seen the other value.
         note(&mut one, &[("a", "three")], 50);
-        two.merge(one, 200);
+        merge(&mut two, one, 200);
         assert_eq!(two.get("a"), Some(&json!("three")));
     }
 
@@ -200,7 +319,7 @@ mod tests {
         let (mut one, mut two) = (Records::default(), Records::default());
         note(&mut one, &[("a", "1")], 100);
         note(&mut two, &[("a", "2")], 100 + 2 * MAX_AHEAD);
-        assert!(one.merge(two, 100).is_empty());
+        assert!(merge(&mut one, two, 100).is_empty());
         assert_eq!(one.get("a"), Some(&json!("1")));
     }
 

@@ -69,7 +69,8 @@ impl App {
             changed.own_logins = space.own_logins;
         }
         changed.had_logins = space.had_logins || space.own_logins || changed.own_logins;
-        changed.logins = space.logins;
+        // The toolbar may not know it yet.
+        changed.key.clone_from(&space.key);
         let (id, own_logins) = (space.id, space.own_logins);
         let has_other_logins = own_logins != changed.own_logins;
         *space = changed;
@@ -118,8 +119,7 @@ impl App {
                 self.close_for_user(index)?;
             }
         }
-        let logins = self.spaces.iter().find(|space| space.id == id).map(Space::login_number);
-        let logins = logins.filter(|logins| self.used_logins().contains(logins));
+        let logins = Some(id).filter(|id| self.used_logins().contains(id));
         self.spaces.retain(|space| space.id != id);
         // If something fails, the next start tries again.
         self.deleted_spaces.extend(logins);
@@ -172,7 +172,7 @@ impl App {
     /// The logins that websites have kept apart for spaces, also if the user has turned that off again.
     fn used_logins(&self) -> Vec<SpaceId> {
         let spaces = self.spaces.iter().filter(|space| self.has_own_logins && (space.own_logins || space.had_logins));
-        spaces.map(Space::login_number).collect()
+        spaces.map(|space| space.id).collect()
     }
 
     /// Deletes what websites have kept in a space with its own logins. Its pages must be gone.

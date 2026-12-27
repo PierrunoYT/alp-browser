@@ -41,7 +41,7 @@ impl App {
     /// Returns the number of the logins of a space if it has its own.
     pub fn logins_of(&self, space: SpaceId) -> Option<SpaceId> {
         let has_own = |space: &&Space| space.own_logins && self.has_own_logins;
-        self.spaces.iter().find(|other| other.id == space).filter(has_own).map(Space::login_number)
+        self.spaces.iter().find(|other| other.id == space).filter(has_own).map(|space| space.id)
     }
 
     /// Loads the page of a tab again if its space has other logins.

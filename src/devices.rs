@@ -24,9 +24,10 @@ use crate::{
     App,
     bookmarks::Bookmark,
     boosts::Boost,
-    profile::{read_json, replace_file},
-    session::{self, Folder, FolderId, SavedTab, Space, SpaceId},
-    sync::{self, Records},
+    profile::{random_name, read_json, replace_file},
+    searches,
+    session::{self, Folder, FolderId, SavedTab, SessionFile, Space, SpaceId},
+    sync::{self, Behind, Records},
     unix_time,
 };
 
@@ -35,10 +36,14 @@ const CHECK: Duration = Duration::from_secs(20);
 const WORKER_CHECK: Duration = Duration::from_millis(300);
 /// A file that changed just now may change once more without looking different.
 const SETTLED: Duration = Duration::from_secs(3);
+/// How long a window that closes waits for the folder to take the last changes.
+const PATIENCE: Duration = Duration::from_secs(3);
 const MIN_PASSWORD: usize = 8;
 const EXTENSION: &str = "alp-sync";
 /// Stands for the space of favorites, which every space shows.
 const ALL_SPACES: &str = "*";
+/// The key of the space that every Alp starts with. It is the same one on all devices.
+const FIRST_SPACE: &str = "main";
 
 /// What the profile keeps. The password is no safer there than the bookmarks themselves, which are next to it.
 #[derive(Clone, Serialize, Deserialize)]
@@ -48,8 +53,7 @@ struct Kept {
     /// The name of the file of this device.
     device: String,
     records: Records,
-    /// What another device has, but this one could not take over. The user has not deleted it.
-    left_out: BTreeSet<String>,
+    behind: Behind,
 }
 
 type Stamps = HashMap<PathBuf, (SystemTime, u64)>;
@@ -66,10 +70,14 @@ struct Answer {
 pub struct Devices {
     file: PathBuf,
     kept: Option<Kept>,
+    /// Whether the file in the profile is older than the records.
+    dirty: bool,
     /// Whether the file in the folder is older than the records.
     unsaved: bool,
     /// Whether nothing got lost since the last time that Alp ran.
     checked: bool,
+    /// The names of what this device still has to take over.
+    due_names: BTreeSet<String>,
     stamps: Stamps,
     due: Instant,
     worker: Option<JoinHandle<io::Result<Answer>>>,
@@ -93,11 +101,22 @@ struct DevicesState<'a> {
     problem: Option<&'static str>,
 }
 
+impl Kept {
+    /// The file of this device for the others.
+    fn shared_file(&self) -> PathBuf {
+        self.folder.join(format!("{}.{EXTENSION}", self.device))
+    }
+
+    fn publish(&self) -> io::Result<()> {
+        replace_file(&self.shared_file(), &sync::seal(&self.records, &self.password)?)
+    }
+}
+
 /// Writes the file of this device if it has changed, and reads the new ones of the others.
 fn exchange(kept: &Kept, write: bool, known: &Stamps, stopped: &AtomicBool) -> io::Result<Answer> {
-    let own = kept.folder.join(format!("{}.{EXTENSION}", kept.device));
+    let own = kept.shared_file();
     if write {
-        replace_file(&own, &sync::seal(&kept.records, &kept.password)?)?;
+        kept.publish()?;
         // Then nobody else deletes it.
         if stopped.load(Ordering::SeqCst) {
             fs::remove_file(&own)?;
@@ -147,8 +166,10 @@ impl Devices {
         });
         Self {
             file,
+            dirty: false,
             unsaved: kept.is_some(),
             checked: false,
+            due_names: BTreeSet::new(),
             kept,
             stamps: Stamps::new(),
             due: Instant::now(),
@@ -158,27 +179,53 @@ impl Devices {
         }
     }
 
-    fn save(&self) -> io::Result<()> {
-        match &self.kept {
-            Some(kept) => replace_file(&self.file, &serde_json::to_vec(kept)?),
-            None => match fs::remove_file(&self.file) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            },
+    /// What the user should know, if something is wrong.
+    fn problem(&self) -> Option<&'static str> {
+        let is_stuck = self.dirty || !self.due_names.is_empty();
+        self.problem.or(is_stuck.then_some("Alp cannot save what your devices share. It tries again."))
+    }
+
+    /// Gives the others the last changes before Alp closes. If that takes too long, the next start does it.
+    fn finish(&mut self, patience: Duration) {
+        let due = Instant::now() + patience;
+        if let Some(worker) = self.worker.take() {
+            // Both would write the same file.
+            let Some(answer) = wait(worker, due) else { return };
+            self.unsaved |= answer.is_err();
+        }
+        let Some(kept) = self.kept.take_if(|_| self.unsaved) else { return };
+        if let Some(Err(error)) = wait(thread::spawn(move || kept.publish()), due) {
+            eprintln!("alp: cannot share the last changes: {error}");
         }
     }
 }
 
-/// What the records have of the kinds of which nothing is here at all, such as all bookmarks.
-fn lost(records: &Records, state: &BTreeMap<String, Value>) -> BTreeSet<String> {
-    let kind = |name: &str| name.split(' ').next().unwrap_or_default().to_owned();
-    let here: BTreeSet<String> = state.keys().map(|name| kind(name)).collect();
-    records.names().filter(|name| !here.contains(&kind(name))).cloned().collect()
+/// Waits for a worker, but not forever, as the folder can be on another computer.
+fn wait<T>(worker: JoinHandle<io::Result<T>>, due: Instant) -> Option<io::Result<T>> {
+    while !worker.is_finished() {
+        if Instant::now() >= due {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    Some(join(worker))
+}
+
+fn join<T>(worker: JoinHandle<io::Result<T>>) -> io::Result<T> {
+    worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")))
+}
+
+/// Gives new spaces their keys. Their numbers are those of this device, and another one could have the same.
+fn give_keys(spaces: &mut [Space]) -> io::Result<()> {
+    for space in spaces.iter_mut().filter(|space| space.key.is_empty()) {
+        space.key = if space.id == 0 { FIRST_SPACE.to_owned() } else { random_name()? };
+    }
+    Ok(())
 }
 
 /// A space without what is only true on this device.
 fn shared_space(space: &Space) -> Value {
-    json!(Space { own_logins: false, had_logins: false, logins: None, ..space.clone() })
+    json!(Space { id: 0, key: String::new(), own_logins: false, had_logins: false, ..space.clone() })
 }
 
 impl App {
@@ -189,7 +236,7 @@ impl App {
 
     pub fn show_devices(&self) -> wry::Result<()> {
         let folder = self.devices.kept.as_ref().map(|kept| &*kept.folder);
-        self.call_shell("showDevices", &DevicesState { folder, problem: self.devices.problem })
+        self.call_shell("showDevices", &DevicesState { folder, problem: self.devices.problem() })
     }
 
     /// Starts to share through this folder.
@@ -204,21 +251,25 @@ impl App {
         if password.chars().count() < MIN_PASSWORD {
             return self.notify("The password needs at least 8 characters");
         }
-        let mut random = [0; 8];
-        if let Err(error) = getrandom::fill(&mut random) {
-            eprintln!("alp: cannot make a name for this device: {error}");
-            return self.notify("Could not start to share");
-        }
-        let device = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let device = match random_name() {
+            Ok(device) => device,
+            Err(error) => {
+                eprintln!("alp: cannot make a name for this device: {error}");
+                return self.notify("Could not start to share");
+            }
+        };
         let mut records = Records::default();
         // What this device has already is older than all that others have changed.
-        records.note(&self.shared_state(), &BTreeSet::new(), 1);
-        self.devices.kept = Some(Kept { folder, password, device, records, left_out: BTreeSet::new() });
+        records.note(&self.shared_state(), &mut Behind::new(), 1);
+        self.devices.kept = Some(Kept { folder, password, device, records, behind: Behind::new() });
+        if !self.save_devices() {
+            (self.devices.kept, self.devices.dirty) = (None, false);
+            return self.notify("Could not start to share");
+        }
         (self.devices.unsaved, self.devices.checked, self.devices.problem) = (true, true, None);
         self.devices.stamps.clear();
         self.devices.stopped = Arc::default();
         self.devices.due = Instant::now();
-        self.save_devices()?;
         self.show_devices()
     }
 
@@ -228,26 +279,40 @@ impl App {
             // That one would go on.
             return self.notify("Do this in the window that keeps your tabs");
         }
-        self.devices.stopped.store(true, Ordering::SeqCst);
-        if let Some(kept) = self.devices.kept.take() {
-            let file = kept.folder.join(format!("{}.{EXTENSION}", kept.device));
-            if let Err(error) = fs::remove_file(file)
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                eprintln!("alp: cannot delete the shared file of this device: {error}");
-            }
+        // As long as this file is there, the next start would go on.
+        if let Err(error) = fs::remove_file(&self.devices.file)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!("alp: cannot stop to share: {error}");
+            return self.notify("Could not stop sharing. Try again.");
         }
-        (self.devices.worker, self.devices.problem) = (None, None);
-        self.save_devices()?;
+        self.devices.stopped.store(true, Ordering::SeqCst);
+        if let Some(kept) = self.devices.kept.take()
+            && let Err(error) = fs::remove_file(kept.shared_file())
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!("alp: cannot delete the shared file of this device: {error}");
+        }
+        (self.devices.worker, self.devices.problem, self.devices.dirty) = (None, None, false);
+        self.devices.due_names.clear();
         self.show_devices()
     }
 
-    fn save_devices(&self) -> wry::Result<()> {
-        if let Err(error) = self.devices.save() {
-            eprintln!("alp: cannot save what the devices share: {error}");
-            return self.notify("Could not save what your devices share");
+    /// Returns whether that worked.
+    fn save_devices(&mut self) -> bool {
+        self.devices.dirty = true;
+        // The tabs go first. At the next start, those that only the records have would look deleted.
+        if !self.save_session(false) {
+            return false;
         }
-        Ok(())
+        let Some(kept) = &self.devices.kept else { return false };
+        let saved = serde_json::to_vec(kept).map_err(io::Error::from);
+        let saved = saved.and_then(|content| replace_file(&self.devices.file, &content));
+        if let Err(error) = &saved {
+            eprintln!("alp: cannot save what the devices share: {error}");
+        }
+        self.devices.dirty = saved.is_err();
+        saved.is_ok()
     }
 
     /// The names of the folders around a tab, starting with the outer one.
@@ -261,7 +326,25 @@ impl App {
         names
     }
 
-    fn shared_state(&self) -> BTreeMap<String, Value> {
+    /// The kinds of things whose files were damaged or missing at the start. An empty list then does not mean that the
+    /// user has deleted everything.
+    fn lost_kinds(&self) -> Vec<&'static str> {
+        let has_lost_tabs = self.session.as_ref().is_some_and(SessionFile::is_lost);
+        let kinds = [
+            ("bookmark ", self.bookmarks.is_lost()),
+            ("boost ", self.factory.blocker.boosts.is_lost()),
+            ("search ", self.searches.is_lost()),
+            ("space ", has_lost_tabs),
+            ("tab ", has_lost_tabs),
+        ];
+        kinds.into_iter().filter(|(_, is_lost)| *is_lost).map(|(kind, _)| kind).collect()
+    }
+
+    /// What this device has of all that devices share, by the names of the records.
+    fn shared_state(&mut self) -> BTreeMap<String, Value> {
+        if let Err(error) = give_keys(&mut self.spaces) {
+            eprintln!("alp: cannot share a new space yet: {error}");
+        }
         let mut state = BTreeMap::new();
         for Bookmark { title, url } in self.bookmarks.list() {
             state.insert(format!("bookmark {url}"), json!(title));
@@ -270,14 +353,16 @@ impl App {
             state.insert(format!("boost {site}"), json!(boost));
         }
         for (name, address) in self.searches.list() {
-            state.insert(format!("search {name}"), json!(address));
+            state.insert(format!("search {}", searches::key(name)), json!((name, address)));
         }
-        for space in &self.spaces {
-            state.insert(format!("space {}", space.id), shared_space(space));
+        for space in self.spaces.iter().filter(|space| !space.key.is_empty()) {
+            state.insert(format!("space {}", space.key), shared_space(space));
         }
         for tab in self.tabs.iter().filter(|tab| tab.pinned) {
             let Some(home) = &tab.home else { continue };
-            let space = if tab.favorite { ALL_SPACES.to_owned() } else { tab.space.to_string() };
+            let space = self.spaces.iter().find(|space| space.id == tab.space).map(|space| &*space.key);
+            let space = if tab.favorite { Some(ALL_SPACES) } else { space.filter(|key| !key.is_empty()) };
+            let Some(space) = space else { continue };
             let (name, icon) = (tab.name.clone(), tab.icon.clone());
             let shared = SharedTab { name, icon, folder: self.folder_names(tab.folder) };
             state.insert(format!("tab {space} {home}"), json!(shared));
@@ -285,29 +370,26 @@ impl App {
         state
     }
 
-    /// Keeps what the user has changed on this device since the last time, for the other ones.
-    fn note_changes(&mut self) -> wry::Result<()> {
+    /// Notes what the user has changed on this device since the last time, for the other ones.
+    fn note_changes(&mut self) {
         let state = self.shared_state();
-        let Some(kept) = &mut self.devices.kept else { return Ok(()) };
-        let before = kept.records.clone();
-        kept.left_out.retain(|name| !state.contains_key(name));
-        kept.records.note(&state, &kept.left_out, unix_time());
-        if kept.records != before {
-            self.devices.unsaved = true;
-            self.save_devices()?;
+        if let Some(Kept { records, behind, .. }) = &mut self.devices.kept
+            && records.note(&state, behind, unix_time())
+        {
+            (self.devices.unsaved, self.devices.dirty) = (true, true);
         }
-        Ok(())
     }
 
-    /// Notes the last changes when Alp closes. At the next start, a list that the user has emptied would look
-    /// like one that got lost.
+    /// Shares the last changes when Alp closes.
     pub fn note_last_changes(&mut self) {
-        if self.has_devices()
-            && self.devices.checked
-            && let Err(error) = self.note_changes()
-        {
-            eprintln!("alp: {error}");
+        if !self.has_devices() || !self.devices.checked || self.devices.kept.is_none() {
+            return;
         }
+        self.note_changes();
+        if self.devices.dirty {
+            self.save_devices();
+        }
+        self.devices.finish(PATIENCE);
     }
 
     /// Shares changes from time to time. Returns when to call this again, unless the user does not share anything.
@@ -315,10 +397,18 @@ impl App {
         if !self.has_devices() || self.devices.kept.is_none() {
             return Ok(None);
         }
+        let before = self.devices.problem();
+        let next = self.exchange_with_devices()?;
+        if self.devices.problem() != before {
+            self.show_devices()?;
+        }
+        Ok(next)
+    }
+
+    fn exchange_with_devices(&mut self) -> wry::Result<Option<Instant>> {
         let now = Instant::now();
         if let Some(worker) = self.devices.worker.take_if(|worker| worker.is_finished()) {
-            let answer = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")));
-            self.take_answer(answer)?;
+            self.take_answer(join(worker))?;
         }
         if self.devices.worker.is_some() {
             return Ok(Some(now + WORKER_CHECK));
@@ -328,14 +418,15 @@ impl App {
         }
         self.devices.due = now + CHECK;
         if !std::mem::replace(&mut self.devices.checked, true) {
-            // A damaged file looks like an empty one. The other devices must not delete everything because of it.
-            let state = self.shared_state();
-            let lost = self.devices.kept.as_ref().map(|kept| lost(&kept.records, &state)).unwrap_or_default();
-            if !lost.is_empty() {
-                self.take_over(&lost)?;
+            // The other devices must not delete everything because of a damaged file.
+            let (state, lost) = (self.shared_state(), self.lost_kinds());
+            if let Some(Kept { records, behind, .. }) = &mut self.devices.kept {
+                records.restore(&lost, &state, behind);
+                self.devices.due_names = behind.keys().cloned().collect();
             }
         }
-        self.note_changes()?;
+        self.note_changes();
+        self.catch_up()?;
         let devices = &mut self.devices;
         let (Some(kept), known) = (devices.kept.clone(), devices.stamps.clone()) else { return Ok(None) };
         let write = std::mem::take(&mut devices.unsaved);
@@ -345,13 +436,13 @@ impl App {
     }
 
     fn take_answer(&mut self, answer: io::Result<Answer>) -> wry::Result<()> {
-        let before = self.devices.problem;
         match answer {
             Err(error) => {
                 eprintln!("alp: cannot share with other devices: {error}");
                 // Maybe it could not write.
                 self.devices.unsaved = true;
                 self.devices.problem = Some("Alp cannot use the folder. It tries again.");
+                Ok(())
             }
             Ok(Answer { others, stamps, other_password, unreadable }) => {
                 self.devices.problem = if other_password {
@@ -360,77 +451,100 @@ impl App {
                     unreadable.then_some("Alp cannot read the file of another device. It tries again.")
                 };
                 // The user may have changed something since the worker started.
-                self.note_changes()?;
-                let Some(kept) = &mut self.devices.kept else { return Ok(()) };
+                self.note_changes();
+                let devices = &mut self.devices;
+                let Some(Kept { records, behind, .. }) = &mut devices.kept else { return Ok(()) };
                 let now = unix_time();
-                let mut changed = BTreeSet::new();
-                for records in others {
-                    changed.extend(kept.records.merge(records, now));
+                for other in others {
+                    if records.merge(other, behind, &mut devices.due_names, now) {
+                        // So that a device that never meets the other one hears about it, too.
+                        (devices.unsaved, devices.dirty) = (true, true);
+                    }
                 }
-                self.devices.stamps.extend(stamps);
-                if !changed.is_empty() {
-                    self.take_over(&changed)?;
-                    // Without this, new tabs would look deleted if Alp crashed now.
-                    self.save_session(false);
-                    // So that a device that never meets the other one hears about it, too.
-                    self.devices.unsaved = true;
-                    self.save_devices()?;
-                }
+                devices.stamps.extend(stamps);
+                self.catch_up()
             }
         }
-        if self.devices.problem != before { self.show_devices() } else { Ok(()) }
     }
 
-    /// Makes this device like the records with these names.
-    fn take_over(&mut self, changed: &BTreeSet<String>) -> wry::Result<()> {
-        let Some(kept) = &self.devices.kept else { return Ok(()) };
-        let records = kept.records.clone();
+    /// Makes this device like the records, as far as it is behind them.
+    fn catch_up(&mut self) -> wry::Result<()> {
+        // If Alp stops halfway, the next start has to know what the user has not changed.
+        if self.devices.dirty && !self.save_devices() {
+            return Ok(());
+        }
+        let mut names = std::mem::take(&mut self.devices.due_names);
+        // The user may have changed some since.
+        names.retain(|name| self.devices.kept.as_ref().is_some_and(|kept| kept.behind.contains_key(name)));
+        if names.is_empty() {
+            return Ok(());
+        }
+        let failed = self.take_over(&names)?;
+        let state = self.shared_state();
+        if let Some(Kept { records, behind, .. }) = &mut self.devices.kept {
+            records.settle(&names, &failed, &state, behind);
+        }
+        self.devices.due_names = failed;
+        // From now on, the user could undo what this device has taken over, also in another window.
+        self.save_devices();
+        Ok(())
+    }
+
+    /// Makes this device like the records with these names. Returns those that it could not save.
+    fn take_over(&mut self, names: &BTreeSet<String>) -> wry::Result<BTreeSet<String>> {
+        let mut failed = BTreeSet::new();
+        let mut check = |kind: &str, saved: io::Result<()>| {
+            if let Err(error) = saved {
+                eprintln!("alp: cannot save what other devices have changed: {error}");
+                failed.extend(names.iter().filter(|name| name.starts_with(kind)).cloned());
+            }
+        };
+        let Some(Kept { records, .. }) = &self.devices.kept else { return Ok(failed) };
         let named = |kind: &str| -> Vec<(String, Option<Value>)> {
             let entry = |name: &String| Some((name.strip_prefix(kind)?.to_owned(), records.get(name).cloned()));
-            changed.iter().filter_map(entry).collect()
+            names.iter().filter_map(entry).collect()
         };
-        let bookmarks = named("bookmark ");
+        let (bookmarks, boosts, searches) = (named("bookmark "), named("boost "), named("search "));
+        let (spaces, tabs) = (named("space "), named("tab "));
         if !bookmarks.is_empty() {
             let title = |title: Option<Value>| title.as_ref().and_then(Value::as_str).map(str::to_owned);
             let changes = bookmarks.into_iter().map(|(url, new)| (url, title(new))).collect();
-            self.change_bookmarks(|own| own.take_over(changes))?;
+            check("bookmark ", self.bookmarks.take_over(changes));
+            self.fill_start_pages()?;
+            self.fill_bookmarks_bar()?;
         }
-        let boosts = named("boost ");
-        let has_boosts = !boosts.is_empty();
-        for (site, boost) in boosts {
-            // Without one, the site gets its own look back.
-            let boost = boost.map_or(Ok(Boost::default()), serde_json::from_value);
-            let set = boost.map_err(io::Error::from).and_then(|boost| self.factory.blocker.boosts.set(site, boost));
-            if let Err(error) = set {
-                eprintln!("alp: cannot take over a boost: {error}");
-            }
-        }
-        if has_boosts {
+        if !boosts.is_empty() {
+            // Without a boost, the site gets its own look back.
+            let changes = boosts.into_iter().filter_map(|(site, boost)| {
+                let boost = boost.map_or(Some(Boost::default()), |boost| serde_json::from_value(boost).ok());
+                Some((site, boost?))
+            });
+            let changes = changes.collect();
+            check("boost ", self.factory.blocker.boosts.take_over(changes));
             self.apply_filter();
         }
-        for (name, address) in named("search ") {
-            let done = match address.as_ref().and_then(Value::as_str) {
-                Some(address) => self.searches.add(&name, address).map(|_| ()),
-                None => self.searches.remove(&name),
-            };
-            if let Err(error) = done {
-                eprintln!("alp: cannot take over a search: {error}");
+        if !searches.is_empty() {
+            let changes = searches.into_iter().filter_map(|(key, search)| {
+                Some((key, search.map(serde_json::from_value).transpose().ok()?))
+            });
+            let changes = changes.collect();
+            check("search ", self.searches.take_over(changes));
+        }
+        for (key, space) in &spaces {
+            if let Some(space) = space {
+                self.take_over_space(key, space);
             }
         }
-        let spaces = named("space ");
-        for space in spaces.iter().filter_map(|(_, space)| space.clone()) {
-            self.take_over_space(space);
-        }
-        for (place, tab) in named("tab ") {
+        for (place, tab) in tabs {
             let Some((space, url)) = place.split_once(' ') else { continue };
             match tab {
                 Some(tab) => self.take_over_tab(space, url, tab),
                 None => self.drop_shared_tab(space, url)?,
             }
         }
-        for (id, _) in spaces.iter().filter(|(_, space)| space.is_none()) {
+        for (key, _) in spaces.iter().filter(|(_, space)| space.is_none()) {
             // One that this device still uses stays, and comes back on the others.
-            if let Ok(id) = id.parse()
+            if let Some(id) = self.space_with_key(key)
                 && !self.tabs.iter().any(|tab| tab.space == id && !tab.favorite)
             {
                 self.remove_space(id)?;
@@ -438,33 +552,33 @@ impl App {
         }
         session::arrange_folders(&mut self.folders);
         self.render()?;
-        let state = self.shared_state();
-        if let Some(kept) = &mut self.devices.kept {
-            let is_missing = |name: &&String| records.get(name).is_some() && !state.contains_key(*name);
-            kept.left_out.extend(changed.iter().filter(is_missing).cloned());
-        }
-        Ok(())
+        Ok(failed)
     }
 
-    fn take_over_space(&mut self, space: Value) {
-        let Ok(new) = serde_json::from_value::<Space>(space) else { return };
-        match self.spaces.iter_mut().find(|space| space.id == new.id) {
+    fn space_with_key(&self, key: &str) -> Option<SpaceId> {
+        self.spaces.iter().find(|space| space.key == key).map(|space| space.id)
+    }
+
+    fn take_over_space(&mut self, key: &str, space: &Value) {
+        let Ok(new) = Space::deserialize(space) else { return };
+        let key = key.to_owned();
+        match self.spaces.iter_mut().find(|space| space.key == key) {
             Some(space) => {
-                let Space { own_logins, had_logins, logins, .. } = *space;
-                *space = Space { own_logins, had_logins, logins, ..new };
+                let Space { id, own_logins, had_logins, .. } = *space;
+                *space = Space { id, key, own_logins, had_logins, ..new };
             }
             None => {
-                self.next_space = self.next_space.max(new.id.saturating_add(1));
                 // The space may have been here before, and what websites have kept in it must not come back.
-                let logins = Some(self.take_space_number());
-                self.spaces.push(Space { own_logins: false, had_logins: false, logins, ..new });
+                let id = self.take_space_number();
+                self.spaces.push(Space { id, key, own_logins: false, had_logins: false, ..new });
             }
         }
     }
 
     fn shared_tab(&self, space: &str, url: &str) -> Option<usize> {
+        let id = self.space_with_key(space);
         self.tabs.iter().position(|tab| {
-            let is_here = if tab.favorite { space == ALL_SPACES } else { tab.space.to_string() == space };
+            let is_here = if tab.favorite { space == ALL_SPACES } else { Some(tab.space) == id };
             tab.pinned && is_here && tab.home.as_deref() == Some(url)
         })
     }
@@ -475,10 +589,10 @@ impl App {
         if !matches!(address.scheme(), "http" | "https") {
             return;
         }
+        let known = self.shared_tab(space, url);
         let favorite = space == ALL_SPACES;
-        let space = if favorite { Some(self.space) } else { space.parse().ok() };
-        let Some(space) = space.filter(|id| self.spaces.iter().any(|space| space.id == *id)) else { return };
-        let known = self.shared_tab(&if favorite { ALL_SPACES.to_owned() } else { space.to_string() }, url);
+        let space = if favorite { Some(self.space) } else { self.space_with_key(space) };
+        let Some(space) = space else { return };
         let folder = if favorite { None } else { self.folder_with_names(space, &folder) };
         if let Some(index) = known {
             let tab = &mut self.tabs[index];
@@ -531,15 +645,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notices_when_everything_of_a_kind_is_gone() {
-        let state = |names: &[&str]| names.iter().map(|name| ((*name).to_owned(), json!(1))).collect();
+    fn devices_never_take_different_spaces_for_the_same() {
+        // Both devices have made a space in the same second.
+        let mut one = [Space::new(0, "Main".into()), Space::new(100, "Work".into())];
+        let mut two = [Space::new(0, "Main".into()), Space::new(100, "Trip".into())];
+        give_keys(&mut one).unwrap();
+        give_keys(&mut two).unwrap();
+        assert_eq!(one[0].key, two[0].key);
+        assert_ne!(one[1].key, two[1].key);
+        let before = one.clone();
+        give_keys(&mut one).unwrap();
+        assert_eq!(one, before);
+        // Neither the number nor the logins of this device are for the others.
+        one[1].own_logins = true;
+        let there = Space { id: 7, key: "other".into(), ..Space::new(0, "Work".into()) };
+        assert_eq!(shared_space(&one[1]), shared_space(&there));
+    }
+
+    #[test]
+    fn shares_the_last_changes_before_it_closes() {
+        let profile = std::env::temp_dir().join(format!("alp-devices-last-{}", std::process::id()));
+        fs::create_dir_all(&profile).unwrap();
         let mut records = Records::default();
-        let all = state(&["bookmark a", "bookmark b", "search c"]);
-        records.note(&all, &BTreeSet::new(), 100);
-        assert!(lost(&records, &all).is_empty());
-        // The user may have deleted some.
-        assert!(lost(&records, &state(&["bookmark a", "search c"])).is_empty());
-        assert_eq!(Vec::from_iter(lost(&records, &state(&["search c"]))), ["bookmark a", "bookmark b"]);
+        records.note(&BTreeMap::from([("bookmark a".to_owned(), json!("A"))]), &mut Behind::new(), 100);
+        let (folder, password, device) = (profile.clone(), "ferret 1".to_owned(), "one".to_owned());
+        let kept = Kept { folder, password, device, records, behind: Behind::new() };
+        let file = kept.shared_file();
+        let mut devices = Devices { kept: Some(kept.clone()), unsaved: false, ..Devices::open(&profile) };
+        // Deriving the key takes long in a debug build.
+        let patience = Duration::from_secs(120);
+        devices.finish(patience);
+        assert!(!file.exists());
+        // One is still writing, and something has changed since.
+        let worker = kept.clone();
+        devices.worker = Some(thread::spawn(move || worker.publish().map(|()| Answer::default())));
+        devices.kept.as_mut().unwrap().records = Records::default();
+        devices.unsaved = true;
+        devices.finish(patience);
+        assert_eq!(sync::open(&fs::read(&file).unwrap(), "ferret 1").unwrap(), Some(Records::default()));
+        // It does not wait forever.
+        devices.worker = Some(thread::spawn(|| {
+            thread::sleep(Duration::from_secs(60));
+            Ok(Answer::default())
+        }));
+        let start = Instant::now();
+        devices.finish(Duration::from_millis(50));
+        assert!(start.elapsed() < Duration::from_secs(30));
+        fs::remove_dir_all(&profile).unwrap();
     }
 
     #[test]
@@ -548,9 +700,9 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let device = |name: &str, password: &str| {
             let mut records = Records::default();
-            records.note(&BTreeMap::from([(name.to_owned(), json!(1))]), &BTreeSet::new(), 100);
+            records.note(&BTreeMap::from([(name.to_owned(), json!(1))]), &mut Behind::new(), 100);
             let (password, device) = (password.to_owned(), name.to_owned());
-            Kept { folder: folder.clone(), password, device, records, left_out: BTreeSet::new() }
+            Kept { folder: folder.clone(), password, device, records, behind: Behind::new() }
         };
         let (one, two) = (device("one", "ferret 1"), device("two", "ferret 1"));
         let sharing = AtomicBool::new(false);

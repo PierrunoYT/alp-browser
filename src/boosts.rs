@@ -109,16 +109,22 @@ pub struct Boosts {
     path: PathBuf,
     /// By site, without `www.`.
     sites: RefCell<BTreeMap<String, Boost>>,
+    lost: bool,
 }
 
 impl Boosts {
     pub fn open(folder: &Path) -> Self {
         let path = folder.join("boosts.json");
-        let sites = read_json(&path).unwrap_or_else(|error| {
+        let sites: Option<_> = read_json(&path).unwrap_or_else(|error| {
             eprintln!("alp: cannot read the boosts: {error}");
             None
         });
-        Self { path, sites: RefCell::new(sites.unwrap_or_default()) }
+        Self { path, lost: sites.is_none(), sites: RefCell::new(sites.unwrap_or_default()) }
+    }
+
+    /// Whether the file was damaged or missing at the start, so that it did not tell what the user has deleted.
+    pub fn is_lost(&self) -> bool {
+        self.lost
     }
 
     /// Takes over what another running Alp has changed. Returns whether there was anything.
@@ -142,12 +148,19 @@ impl Boosts {
 
     /// Changes the look of a site. The default one removes its boost.
     pub fn set(&self, site: String, boost: Boost) -> io::Result<()> {
+        self.take_over(vec![(site, boost)])
+    }
+
+    /// Changes the looks of several sites.
+    pub fn take_over(&self, changes: Vec<(String, Boost)>) -> io::Result<()> {
         let _lock = lock(&self.path)?;
-        let mut sites: BTreeMap<String, Boost> = read_json(&self.path)?.unwrap_or_default();
-        if boost == Boost::default() {
-            sites.remove(&site);
-        } else {
-            sites.insert(site, boost);
+        let mut sites: BTreeMap<String, Boost> = read_json(&self.path)?.unwrap_or_else(|| self.all());
+        for (site, boost) in changes {
+            if boost == Boost::default() {
+                sites.remove(&site);
+            } else {
+                sites.insert(site, boost);
+            }
         }
         replace_file(&self.path, &serde_json::to_vec_pretty(&sites)?)?;
         *self.sites.borrow_mut() = sites;

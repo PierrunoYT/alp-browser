@@ -6,7 +6,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -15,7 +15,7 @@ use url::Url;
 
 use crate::{
     address::without_password,
-    profile::{lock, replace_file},
+    profile::{lock, read_json, replace_file},
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,16 +28,22 @@ pub struct Bookmarks {
     path: PathBuf,
     /// In the order in which they were added.
     list: Vec<Bookmark>,
+    lost: bool,
 }
 
 impl Bookmarks {
     pub fn open(folder: &Path) -> Self {
         let path = folder.join("bookmarks.json");
-        let list = read(&path).unwrap_or_else(|error| {
+        let list = read_json(&path).unwrap_or_else(|error| {
             eprintln!("alp: cannot read the bookmarks: {error}");
-            Vec::new()
+            None
         });
-        Self { path, list }
+        Self { path, lost: list.is_none(), list: list.unwrap_or_default() }
+    }
+
+    /// Whether the file was damaged or missing at the start, so that it did not tell what the user has deleted.
+    pub fn is_lost(&self) -> bool {
+        self.lost
     }
 
     pub fn list(&self) -> &[Bookmark] {
@@ -58,7 +64,8 @@ impl Bookmarks {
 
     /// Takes over what another running Alp has changed. Returns whether it has.
     pub fn reload(&mut self) -> io::Result<bool> {
-        let list = read(&self.path)?;
+        // Without bookmarks, there is no file. A damaged one tells nothing.
+        let Some(list) = read_json(&self.path)? else { return Ok(false) };
         let changed = list != self.list;
         self.list = list;
         Ok(changed)
@@ -119,11 +126,10 @@ impl Bookmarks {
         self.change(|list| list.retain(|bookmark| bookmark.url != url))
     }
 
-    /// Starts from the file, which another running Alp may have changed. Fails if it is damaged, rather
-    /// than replacing bookmarks that could still be saved by hand.
+    /// Starts from the file, which another running Alp may have changed.
     fn change(&mut self, change: impl FnOnce(&mut Vec<Bookmark>)) -> io::Result<()> {
         let _lock = lock(&self.path)?;
-        let mut list = read(&self.path)?;
+        let mut list = read_json(&self.path)?.unwrap_or_else(|| self.list.clone());
         change(&mut list);
         replace_file(&self.path, &serde_json::to_vec_pretty(&list)?)?;
         self.list = list;
@@ -164,16 +170,10 @@ pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-fn read(path: &Path) -> io::Result<Vec<Bookmark>> {
-    match fs::read(path) {
-        Ok(json) => Ok(serde_json::from_slice(&json)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(error),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_changes_of_another_window_and_never_replaces_a_damaged_file() {
+    fn keeps_changes_of_another_window_and_a_copy_of_a_damaged_file() {
         let folder = std::env::temp_dir().join(format!("alp-bookmarks-{}", std::process::id()));
         let mut one = Bookmarks::open(&folder);
         let mut two = Bookmarks::open(&folder);
@@ -252,9 +252,14 @@ mod tests {
 
         let file = folder.join("bookmarks.json");
         fs::write(&file, "[{").unwrap();
-        assert!(one.add(bookmark("c")).is_err());
-        assert!(one.reload().is_err());
-        assert_eq!(fs::read_to_string(&file).unwrap(), "[{");
+        assert!(Bookmarks::open(&folder).is_lost());
+        assert!(!one.reload().unwrap());
+        one.add(bookmark("c")).unwrap();
+        assert_eq!(fs::read_to_string(folder.join("bookmarks.json.damaged")).unwrap(), "[{");
+        assert_eq!(Bookmarks::open(&folder).list(), [bookmark("b"), bookmark("c")]);
+        // The user may have deleted all of them.
+        fs::write(&file, "[]").unwrap();
+        assert!(!Bookmarks::open(&folder).is_lost());
         fs::remove_dir_all(folder).unwrap();
     }
 }

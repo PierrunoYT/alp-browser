@@ -49,7 +49,11 @@ pub type FolderId = u32;
 /// A group of tabs. The sidebar shows one at a time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Space {
+    /// Also the number of its logins. It only means something on this device.
     pub id: SpaceId,
+    /// What all devices know it by. Empty until it is shared.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     pub name: String,
     /// Usually an emoji. If it is empty, the first letter of the name takes its place.
     #[serde(default)]
@@ -72,10 +76,6 @@ pub struct Space {
     /// Whether this was so at some time, as the data of the websites is then still there.
     #[serde(default)]
     pub had_logins: bool,
-    /// The number of its logins if that is not the one of the space. A space can come back from another device, but
-    /// the number of its logins must never do so.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logins: Option<SpaceId>,
 }
 
 fn usual_strength() -> u8 {
@@ -86,6 +86,7 @@ impl Space {
     pub fn new(id: SpaceId, name: String) -> Self {
         Self {
             id,
+            key: String::new(),
             name,
             icon: String::new(),
             color: None,
@@ -94,12 +95,7 @@ impl Space {
             dark: None,
             own_logins: false,
             had_logins: false,
-            logins: None,
         }
-    }
-
-    pub fn login_number(&self) -> SpaceId {
-        self.logins.unwrap_or(self.id)
     }
 }
 
@@ -223,7 +219,7 @@ impl Session {
         if self.spaces.is_empty() {
             self.spaces.push(Space::new(0, "Main".into()));
         }
-        let next = self.spaces.iter().map(|space| space.id.max(space.login_number()) + 1).max().unwrap_or_default();
+        let next = self.spaces.iter().map(|space| space.id + 1).max().unwrap_or_default();
         self.next_space = self.next_space.max(next);
         let first = self.spaces[0].id;
         let Self { tabs, spaces, space, folders, .. } = self;
@@ -248,6 +244,7 @@ impl Session {
 pub struct SessionFile {
     path: PathBuf,
     saved: Session,
+    lost: bool,
     /// Locked as long as this Alp runs.
     _lock: File,
 }
@@ -265,9 +262,16 @@ impl SessionFile {
         }
         let path = folder.join("session.json");
         // Without knowing the tabs of the last time, do not replace them.
-        let mut saved: Session = read_json(&path)?.unwrap_or_default();
+        let saved: Option<Session> = read_json(&path)?;
+        let lost = saved.is_none();
+        let mut saved = saved.unwrap_or_default();
         saved.repair();
-        Ok(Some(Self { path, saved, _lock: lock }))
+        Ok(Some(Self { path, saved, lost, _lock: lock }))
+    }
+
+    /// Whether the file was damaged or missing, so that the tabs and spaces do not tell what the user has deleted.
+    pub fn is_lost(&self) -> bool {
+        self.lost
     }
 
     /// Whether another Alp with these tabs is running.
@@ -399,10 +403,14 @@ mod tests {
         drop(file);
         let file = SessionFile::open(&folder).unwrap().unwrap();
         assert_eq!(*file.saved(), session("https://example.com/", "Chat"));
+        assert!(!file.is_lost());
         drop(file);
 
         fs::write(folder.join("session.json"), "{").unwrap();
-        assert_eq!(*SessionFile::open(&folder).unwrap().unwrap().saved(), empty());
+        let file = SessionFile::open(&folder).unwrap().unwrap();
+        assert!(file.is_lost());
+        assert_eq!(*file.saved(), empty());
+        drop(file);
         assert_eq!(fs::read_to_string(folder.join("session.json.damaged")).unwrap(), "{");
 
         // A folder in its place cannot be read either.

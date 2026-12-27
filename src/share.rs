@@ -118,7 +118,7 @@ impl App {
     pub fn share_space(&self) -> wry::Result<()> {
         let Some(space) = self.spaces.iter().find(|space| space.id == self.space) else { return Ok(()) };
         let items = self.items_of(space.id, None);
-        let look = Space { id: 0, own_logins: false, had_logins: false, logins: None, ..space.clone() };
+        let look = Space { id: 0, key: String::new(), own_logins: false, had_logins: false, ..space.clone() };
         let empty = items.is_empty();
         self.copy_shared(&Shared::Space { look, items }, empty)
     }
@@ -155,7 +155,7 @@ impl App {
             Shared::Space { look, items } => {
                 let id = self.take_space_number();
                 let name = if look.name.trim().is_empty() { "Shared".into() } else { look.name.clone() };
-                self.spaces.push(Space { id, name, own_logins: false, had_logins: false, logins: None, ..look });
+                self.spaces.push(Space { id, key: String::new(), name, own_logins: false, had_logins: false, ..look });
                 let count = self.add_items(items, id, None, false, 0);
                 self.select_space(id)?;
                 self.notify(&format!("Added a space. Tabs: {count}"))
