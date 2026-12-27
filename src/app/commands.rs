@@ -732,8 +732,7 @@ impl App {
             Command::ToggleFullscreen => {
                 self.fullscreen = !self.is_fullscreen();
                 self.page_fullscreen = false;
-                // A page in fullscreen was alone.
-                self.show_pages()?;
+                self.show_beside_fullscreen()?;
                 self.note_fullscreen(None)?;
                 self.apply_fullscreen()?;
             }

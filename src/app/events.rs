@@ -212,7 +212,7 @@ impl App {
                 self.settle_focus()?;
                 if self.tabs[self.active].id == id {
                     self.page_fullscreen = fullscreen;
-                    self.show_pages()?;
+                    self.show_beside_fullscreen()?;
                     self.note_fullscreen(fullscreen.then_some(id))?;
                     self.apply_fullscreen()?;
                 }

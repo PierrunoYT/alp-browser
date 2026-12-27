@@ -121,8 +121,7 @@ impl App {
         }
         self.fullscreen = false;
         self.page_fullscreen = false;
-        // A page in fullscreen was alone.
-        self.show_pages()?;
+        self.show_beside_fullscreen()?;
         self.note_fullscreen(None)?;
         self.apply_fullscreen()
     }

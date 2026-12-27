@@ -77,6 +77,19 @@ impl App {
         tabs
     }
 
+    /// Shows the pages again next to one that was alone in fullscreen. They may sleep by now.
+    pub fn show_beside_fullscreen(&mut self) -> wry::Result<()> {
+        let on_screen = self.on_screen();
+        let is_new = on_screen.iter().any(|index| self.tabs[*index].page.is_none());
+        let has_keyboard = !self.shell_focused.get();
+        for index in on_screen {
+            self.wake(index)?;
+        }
+        self.show_pages()?;
+        // A new page takes the keyboard.
+        if is_new && has_keyboard { self.focus_page() } else { Ok(()) }
+    }
+
     /// Goes on in another tab that is on screen, as the user has clicked it.
     pub fn page_focused(&mut self, id: TabId) -> wry::Result<()> {
         // If the active page tells after another one, that one was only late.
