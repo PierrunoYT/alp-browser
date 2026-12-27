@@ -225,10 +225,10 @@ fn link(url: &str, Selection { before, text, after }: Selection) -> Option<Strin
         suffix.map(|suffix| format!("-{}", part(suffix))),
     ];
     let parts: Vec<String> = parts.into_iter().flatten().collect();
+    let (page, fragment) = url.split_once('#').unwrap_or((url, ""));
     // The page may have come from such a link itself.
-    let url = url.split(":~:").next().unwrap_or(url);
-    let sign = if url.contains('#') { "" } else { "#" };
-    Some(format!("{url}{sign}:~:text={}", parts.join(",")))
+    let fragment = fragment.split(":~:").next().unwrap_or_default();
+    Some(format!("{page}#{fragment}:~:text={}", parts.join(",")))
 }
 
 impl App {
@@ -332,6 +332,7 @@ mod tests {
         assert_eq!(link("https://a.test/#part"), "https://a.test/#part:~:text=a");
         assert_eq!(link("https://a.test/#part:~:text=b"), "https://a.test/#part:~:text=a");
         assert_eq!(link("https://a.test/#:~:text=b"), "https://a.test/#:~:text=a");
+        assert_eq!(link("https://a.test/b:~:c?d=:~:e"), "https://a.test/b:~:c?d=:~:e#:~:text=a");
         // Alp opens it as it is.
         let link = link("https://a.test/b");
         assert_eq!(crate::address::resolve(&link, Default::default()), Some(link));
