@@ -600,9 +600,12 @@ impl App {
                 }
             }
         }
-        for space in app.deleted_spaces.clone() {
-            if let Err(error) = app.delete_logins(space) {
-                eprintln!("alp: cannot delete the logins of a space: {error}");
+        // A profile from another computer may have some that this system knows nothing about. They stay in the list.
+        if app.has_own_logins {
+            for space in app.deleted_spaces.clone() {
+                if let Err(error) = app.delete_logins(space) {
+                    eprintln!("alp: cannot delete the logins of a space: {error}");
+                }
             }
         }
         #[cfg(not(target_os = "macos"))]
