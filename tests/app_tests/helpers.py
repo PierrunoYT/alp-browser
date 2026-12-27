@@ -85,4 +85,17 @@ def test_names_a_tab_with_a_language_model():
     check(json.loads(question)["model"] == "ferret-1", "another model was asked")
     # The rest of the address could contain secrets.
     check(b"/home" not in question, f"the model learned the address: {question}")
+    sent.clear()
+    app.go(url("a", "asked", token="ferret-secret"))
+    wait_title("asked")
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("ask about this page", suggestion=True)
+    time.sleep(1)
+    app.enter("What is this?")
+    wait_for("the model got no question", lambda: sent)
+    app.screenshot("question")
+    [question] = sent
+    check(b"What is this?" in question and b"Site: a." in question, f"the model got {question}")
+    check(b"ferret-secret" not in question, f"the model learned the address: {question}")
     app.start_anew()

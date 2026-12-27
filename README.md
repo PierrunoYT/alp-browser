@@ -177,7 +177,7 @@ Besides the websites that you open:
 | The store of your extensions, at Google or Microsoft | Once a day, for new versions | Remove the extensions |
 | api.github.com | Every ten minutes, for each live folder | Remove the folder |
 | Your calendar | Every ten minutes | Remove the calendar |
-| Your language model | You ask about a page, or let it sort or name tabs. It gets the page, or titles and sites of the tabs | Remove the model |
+| Your language model | You ask about a page, or let it sort or name tabs. It gets the title, site and text of the page, or titles and sites of the tabs | Remove the model |
 | Google Translate | You translate a page. It gets the address | |
 
 ## Build and run

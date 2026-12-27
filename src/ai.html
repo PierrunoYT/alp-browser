@@ -20,7 +20,7 @@
 </section>
 <section id="ai-settings">
   <h2>Language model</h2>
-  <p>Alp can answer questions about a page, sort your tabs and name them. This is off until you choose a model, and only what you ask for is sent. It works with services that use the format of OpenAI, such as https://api.openai.com/v1, and with models on this computer, such as http://localhost:11434/v1 for Ollama. The service may cost money. Alp keeps the key in your profile.</p>
+  <p>Alp can answer questions about a page, sort your tabs and name them. This is off until you choose a model, and nothing is sent until you ask for something. Then the model gets the title, the site and the text of the page, or the titles and sites of the tabs, but no whole addresses. It works with services that use the format of OpenAI, such as https://api.openai.com/v1, and with models on this computer, such as http://localhost:11434/v1 for Ollama. The service may cost money. Alp keeps the key in your profile, without encryption.</p>
   <form id="set-model">
     <input id="model-address" aria-label="Address of the service" placeholder="https://…/v1" autocomplete="off" spellcheck="false">
     <input id="model-name" aria-label="Name of the model" placeholder="Name of the model" autocomplete="off" spellcheck="false">
@@ -47,7 +47,7 @@
     $("ask-page").querySelector("form").hidden = !host;
     $("choose-model").hidden = !!host;
     // The user sees where the page goes before asking.
-    $("ask-target").textContent = host ? `Your questions and the text of "${title}" go to ${model} at ${host}.` : "Choose a language model in the settings first.";
+    $("ask-target").textContent = host ? `Your questions and the title, site and text of "${title}" go to ${model} at ${host}.` : "Choose a language model in the settings first.";
     $("talk").replaceChildren(...talk.map(({ role, content }) => {
       const line = document.createElement("p");
       line.className = role;
