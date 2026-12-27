@@ -542,7 +542,7 @@ impl App {
             #[cfg(windows)]
             Command::AddExtension(address) => self.add_extension(&address)?,
             #[cfg(windows)]
-            Command::AcceptExtension(id) => self.accept_extension(&id)?,
+            Command::AcceptExtension { id, version } => self.accept_extension(&id, &version)?,
             #[cfg(windows)]
             Command::EnableExtension { id, enabled } => self.enable_extension(&id, enabled)?,
             #[cfg(windows)]

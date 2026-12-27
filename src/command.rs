@@ -166,9 +166,12 @@ pub enum Command {
     /// Downloads the extension at this address in a store.
     #[cfg(windows)]
     AddExtension(String),
-    /// Runs an extension, or its new version.
+    /// Runs this version of an extension, which the user has seen.
     #[cfg(windows)]
-    AcceptExtension(String),
+    AcceptExtension {
+        id: String,
+        version: String,
+    },
     #[cfg(windows)]
     EnableExtension {
         id: String,

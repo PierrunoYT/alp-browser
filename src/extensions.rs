@@ -105,6 +105,8 @@ struct Shown {
     name: String,
     version: String,
     asks: BTreeSet<String>,
+    /// The version that the user can accept.
+    offered: String,
     accepted: bool,
     enabled: bool,
     has_popup: bool,
@@ -437,6 +439,7 @@ impl Extensions {
                 (Some(current), Some(new)) => new.asks_beyond(current),
                 _ => BTreeSet::new(),
             };
+            let offered = new.as_ref().map(|new| new.version.clone()).unwrap_or_default();
             let manifest = current.or(new)?;
             let asks = manifest.asks();
             let Manifest { name, version, popup, options, .. } = manifest;
@@ -445,6 +448,7 @@ impl Extensions {
                 name,
                 version,
                 asks,
+                offered,
                 accepted: saved.accepted,
                 enabled: saved.enabled,
                 has_popup: popup.is_some() && saved.running.is_some() && saved.enabled,
@@ -487,10 +491,14 @@ impl App {
         self.show_extensions()
     }
 
-    /// The user agrees to what an extension, or its new version, can do.
-    pub fn accept_extension(&mut self, id: &str) -> wry::Result<()> {
+    /// The user agrees to what this version of an extension can do.
+    pub fn accept_extension(&mut self, id: &str, version: &str) -> wry::Result<()> {
         let extensions = &mut self.extensions;
         let Some(index) = extensions.kept.extensions.iter().position(|saved| saved.id == id) else { return Ok(()) };
+        if read_manifest(&extensions.new_files(id)).is_ok_and(|new| new.version != version) {
+            // Alp has downloaded another one since, which may want more.
+            return self.show_extensions();
+        }
         if let Err(error) = extensions.take_new(id) {
             eprintln!("alp: cannot add an extension: {error}");
             return self.notify("Could not add the extension");

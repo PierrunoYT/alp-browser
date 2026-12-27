@@ -106,6 +106,52 @@ def test_keeps_what_comes_late_for_a_note():
     app.start_anew()
 
 
+def test_adds_only_the_shown_version_of_an_extension():
+    if not WINDOWS:
+        return
+    app.start_anew()
+    app.stop()
+    ferret, folder = "abcdefgh" * 4, app.profile / "extensions"
+    new = folder / f"{ferret}.new"
+    new.mkdir(parents=True)
+
+    def offer(version):
+        """Puts a version there as if Alp had just downloaded it."""
+        script = {"matches": [f"http://a.{DOMAIN}/*"], "js": ["ferret.js"]}
+        manifest = {"manifest_version": 3, "name": "Ferret", "version": version, "content_scripts": [script]}
+        (new / "ferret.js").write_text(f"fetch('/ferret?{version}')")
+        (new / "manifest.json").write_text(json.dumps(manifest))
+
+    offer("1")
+    known = {"id": ferret, "store": "chrome", "accepted": False, "enabled": False, "running": None}
+    # As if Alp had just looked for new versions.
+    kept = {"extensions": [known], "gone": [], "checked": int(time.time())}
+    (folder / "list.json").write_text(json.dumps(kept))
+    app.start()
+    wait_title("home")
+    app.focus()
+    app.press("settings")
+    time.sleep(2)
+    app.screenshot("extension")
+    offer("2")
+    left, top, width, _ = app.bounds()
+    # The list of extensions is at the top now. The button is left of the one that cancels.
+    add = (left + width - 208, top + 231)
+    app.click(*add)
+    time.sleep(1)
+    app.screenshot("extension_offer")
+    known = json.loads(saved("extensions/list.json"))["extensions"]
+    check([one["accepted"] for one in known] == [False], "Alp has added a version that the user has not seen")
+    app.click(*add)
+    wait_for("the extension does not run", lambda: json.loads(saved("extensions/list.json"))["extensions"][0]["running"])
+    app.screenshot("extension_added")
+    requests.clear()
+    app.go(url("a", "visited"))
+    wait_title("visited")
+    wait_for("the script of the extension did not run", lambda: seen("a", "/ferret?2"))
+    app.start_anew()
+
+
 def test_names_a_tab_with_a_language_model():
     app.start_anew()
     app.stop()

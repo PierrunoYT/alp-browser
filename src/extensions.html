@@ -45,7 +45,7 @@
     section.hidden = false;
     $("extension-state").textContent = downloading ? "Downloading…" : problem ?? "";
     section.querySelector("ul").replaceChildren(...extensions.map(extension => {
-      const { id, name, version, asks, accepted, enabled, has_popup, has_options, wants } = extension;
+      const { id, name, version, asks, offered, accepted, enabled, has_popup, has_options, wants } = extension;
       const [item, text, list] = ["li", "div", "ul"].map(kind => document.createElement(kind));
       const shown = accepted ? wants : asks;
       const about = accepted ? "The new version wants to:" : shown.length ? "Add it? It can:" : "Add it? It has no special rights.";
@@ -55,8 +55,8 @@
       if (shown.length) text.append(list);
       if (accepted && !wants.length && asks.length) text.title = asks.join("\n");
       item.append(text);
-      if (!accepted) item.append(button("Add", "acceptExtension", id));
-      else if (wants.length) item.append(button("Allow", "acceptExtension", id));
+      if (!accepted) item.append(button("Add", "acceptExtension", { id, version: offered }));
+      else if (wants.length) item.append(button("Allow", "acceptExtension", { id, version: offered }));
       if (has_popup) item.append(button("Open", "openExtension", { id, options: false }));
       if (has_options) item.append(button("Options", "openExtension", { id, options: true }));
       if (accepted) item.append(button(enabled ? "Turn off" : "Turn on", "enableExtension", { id, enabled: !enabled }));
