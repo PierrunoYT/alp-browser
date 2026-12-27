@@ -45,7 +45,8 @@ pub type Filter = Engine;
 pub type PreparedList = Engine;
 
 /// Makes an object whose `next` hides what matches the given selectors, and then waits for new classes and
-/// ids in the page. The website may have made them up, so only use them to look up what to hide.
+/// ids in the page. The website may have made them up, so only use them to look up what to hide. There are never too
+/// many at once.
 const WATCHER: &str = include_str!("../watcher.js");
 
 /// Where scripts run that the page must not see or change.

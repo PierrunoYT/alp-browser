@@ -4,10 +4,12 @@
 
 // Finds the classes and ids of a page, also those that it adds later, and hides what Alp knows about.
 (() => {
+  // Alp looks each name up on the thread that also draws its window, and a page can make up any number of them.
+  const maxLength = 200, maxAtOnce = 2000, maxNames = 100000;
   const seen = new Set;
   let classes = [], ids = [], answer = null, waiting = false;
   const note = (prefix, name, names) => {
-    if (!name || seen.has(prefix + name)) return;
+    if (!name || name.length > maxLength || seen.size >= maxNames || seen.has(prefix + name)) return;
     seen.add(prefix + name);
     names.push(name);
   };
@@ -27,10 +29,9 @@
     // Some scriptlets replace `setTimeout`.
     AbortSignal.timeout(50).onabort = () => {
       waiting = false;
-      answer([classes, ids]);
+      // The next answer has the rest.
+      answer([classes.splice(0, maxAtOnce), ids.splice(0, maxAtOnce)]);
       answer = null;
-      classes = [];
-      ids = [];
     };
   };
   new MutationObserver(changes => {
