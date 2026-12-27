@@ -1,20 +1,35 @@
 <svg viewBox="0 0 1024 1024" width="1024" height="1024" xmlns="http://www.w3.org/2000/svg">
   <title>Alp</title>
   <defs>
-    <linearGradient id="gentian-petal" x1="512" y1="422" x2="512" y2="40" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1A3FCB" />
-      <stop offset="0.5" stop-color="#3568FF" />
-      <stop offset="1" stop-color="#8F6BFF" />
+    <linearGradient id="alp-sky" x1="512" y1="48" x2="512" y2="976" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3568FF" />
+      <stop offset="1" stop-color="#1A2FA8" />
     </linearGradient>
   </defs>
-  <!-- A gentian, a blue flower of alpine meadows -->
-  <g fill="url(#gentian-petal)">
-    <path d="M512 544C478 444 378 340 378 232C378 144 442 96 496 48Q512 32 528 48C582 96 646 144 646 232C646 340 546 444 512 544Z" />
-    <path transform="rotate(72 512 544)" d="M512 544C478 444 378 340 378 232C378 144 442 96 496 48Q512 32 528 48C582 96 646 144 646 232C646 340 546 444 512 544Z" />
-    <path transform="rotate(144 512 544)" d="M512 544C478 444 378 340 378 232C378 144 442 96 496 48Q512 32 528 48C582 96 646 144 646 232C646 340 546 444 512 544Z" />
-    <path transform="rotate(216 512 544)" d="M512 544C478 444 378 340 378 232C378 144 442 96 496 48Q512 32 528 48C582 96 646 144 646 232C646 340 546 444 512 544Z" />
-    <path transform="rotate(288 512 544)" d="M512 544C478 444 378 340 378 232C378 144 442 96 496 48Q512 32 528 48C582 96 646 144 646 232C646 340 546 444 512 544Z" />
+  <rect x="48" y="48" width="928" height="928" rx="212" fill="url(#alp-sky)" />
+  <!-- An edelweiss: two layers of petals of different lengths, and small buds in the middle -->
+  <g fill="#C9D6FF">
+    <path transform="rotate(36 512 512)" d="M512 512C408 414 408 295 512 162C616 295 616 414 512 512Z" />
+    <path transform="rotate(108 512 512)" d="M512 512C408 406 408 276 512 132C616 276 616 406 512 512Z" />
+    <path transform="rotate(180 512 512)" d="M512 512C408 417 408 301 512 172C616 301 616 417 512 512Z" />
+    <path transform="rotate(252 512 512)" d="M512 512C408 404 408 273 512 127C616 273 616 404 512 512Z" />
+    <path transform="rotate(324 512 512)" d="M512 512C408 411 408 289 512 152C616 289 616 411 512 512Z" />
   </g>
-  <circle cx="512" cy="544" r="122" fill="#1A3FCB" />
-  <circle cx="512" cy="544" r="96" fill="#FFD43B" />
+  <g fill="#FFFFFF">
+    <path d="M512 512C400 396 400 255 512 97C624 255 624 396 512 512Z" />
+    <path transform="rotate(72 512 512)" d="M512 512C400 404 400 273 512 127C624 273 624 404 512 512Z" />
+    <path transform="rotate(144 512 512)" d="M512 512C400 397 400 258 512 102C624 258 624 397 512 512Z" />
+    <path transform="rotate(216 512 512)" d="M512 512C400 400 400 264 512 112C624 264 624 400 512 512Z" />
+    <path transform="rotate(288 512 512)" d="M512 512C400 406 400 276 512 132C624 276 624 406 512 512Z" />
+  </g>
+  <circle cx="512" cy="512" r="122" fill="#F1B91A" />
+  <g fill="#FFD43B">
+    <circle cx="512" cy="512" r="44" />
+    <circle cx="512" cy="422" r="44" />
+    <circle cx="590" cy="467" r="44" />
+    <circle cx="590" cy="557" r="44" />
+    <circle cx="512" cy="602" r="44" />
+    <circle cx="434" cy="557" r="44" />
+    <circle cx="434" cy="467" r="44" />
+  </g>
 </svg>

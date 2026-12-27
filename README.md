@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="Alp logo: a blue gentian, a flower of alpine meadows" width="144"></p>
+<p align="center"><img src="assets/logo.svg" alt="Alp logo: a white edelweiss, a flower of the Alps, on blue" width="144"></p>
 
 <h1 align="center">Alp Browser</h1>
 
