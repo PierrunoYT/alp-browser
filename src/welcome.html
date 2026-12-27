@@ -53,7 +53,7 @@
     #welcome .logo svg { width: 64px; height: 64px; }
   }
 </style>
-<div id="welcome" role="dialog" aria-label="Welcome to Alp" hidden>
+<div id="welcome" role="dialog" aria-modal="true" aria-label="Welcome to Alp" hidden>
   {view}
   <main>
     <section>
@@ -135,10 +135,11 @@
   next.onclick = goOn;
   back.onclick = () => go(step - 1);
   skip.onclick = () => send("endWelcome");
-  welcome.onkeydown = event => {
-    if (event.key === "Escape") send("endWelcome");
-    else if (event.key === "Enter" && event.target.matches("h2")) goOn();
-  };
+  welcome.onkeydown = event => { if (event.key === "Enter" && event.target.matches("h2")) goOn(); };
+  // A click next to the buttons takes the keyboard out of the welcome.
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !welcome.hidden) send("endWelcome");
+  });
 
   function choice(text, press) {
     const button = document.createElement("button");

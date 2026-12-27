@@ -123,6 +123,34 @@ def test_welcomes_new_users():
     app.start_anew()
 
 
+def test_ends_the_welcome_with_the_keyboard():
+    app.start_anew()
+    is_due = lambda: json.loads(saved("settings.json")).get("welcome")
+    for action in ("new tab", "address", "Escape", "history"):
+        app.stop()
+        (app.profile / "session.json").write_text('{"tabs": [], "active": 0}')
+        (app.profile / "settings.json").write_text('{"welcome": true}')
+        app.start()
+        time.sleep(3)
+        check(is_due(), "Alp forgets the welcome")
+        if action == "Escape":
+            # Nothing there takes the keyboard.
+            left, top, _, height = app.bounds()
+            app.click(left + 12, top + TITLE_BAR + (height - TITLE_BAR) // 2)
+            time.sleep(0.5)
+            app.script("key code 53") if MAC else app.key("Escape")
+        else:
+            app.press(action)
+        wait_for(f"the welcome comes back after {action!r}", lambda: not is_due())
+        if action == "history":
+            app.press("address")
+        time.sleep(1)
+        # The address bar has the keyboard.
+        app.enter(url("a", "home"))
+        wait_title("home")
+    app.start_anew()
+
+
 def test_starts_without_the_last_tabs():
     open_tabs("red", "green")
     app.press_control("restore tabs")

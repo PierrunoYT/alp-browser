@@ -63,6 +63,7 @@ impl App {
                 | Command::SpaceToFolder { .. }
         );
         let drags = matches!(command, Command::MoveTabs { .. });
+        let was_welcome = self.panel == Some(Panel::Welcome);
         // Already now, as a tab gets another ID when it moves to other logins.
         if drags {
             self.steps.start_drag(self.arrangement());
@@ -70,6 +71,10 @@ impl App {
             self.steps.start_move(self.arrangement());
         }
         let goes_on = self.execute(command);
+        // Whatever the user does to leave it. Addresses from outside and crashes do not come through here.
+        if was_welcome && self.panel != Some(Panel::Welcome) {
+            self.note_welcome(false);
+        }
         if drags || moves {
             self.steps.finish_move(&self.arrangement(), self.next_folder);
         }
@@ -728,7 +733,13 @@ impl App {
             Command::ZoomIn => self.zoom(zoom::larger)?,
             Command::ZoomOut => self.zoom(zoom::smaller)?,
             Command::ZoomReset => self.zoom(|_| 1.0)?,
-            Command::FocusAddress => self.focus_address()?,
+            Command::FocusAddress => {
+                // It covers the address bar.
+                if self.panel == Some(Panel::Welcome) {
+                    self.hide_panel()?;
+                }
+                self.focus_address()?;
+            }
             Command::ToggleFullscreen => {
                 self.fullscreen = !self.is_fullscreen();
                 self.page_fullscreen = false;
