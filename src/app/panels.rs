@@ -58,6 +58,7 @@ impl App {
             restore_tabs,
             bookmarks_bar,
             sidebar,
+            color_toolbar: self.settings.get().color_toolbar,
             archive_after,
             small_windows: cfg!(not(target_os = "macos")).then(|| self.settings.get().small_windows),
             small_windows_after: self.settings.get().small_windows_after,

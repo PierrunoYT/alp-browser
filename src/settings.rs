@@ -85,6 +85,8 @@ pub struct Settings {
     /// Whether the tabs and the address bar are in a sidebar, and its width in logical pixels.
     pub sidebar: bool,
     pub sidebar_width: u32,
+    /// Whether the toolbar takes the color that a website names for it.
+    pub color_toolbar: bool,
     /// After how many hours Alp archives tabs that the user does not look at.
     pub archive_after: Option<u32>,
     /// Whether links of other programs open in a small window of their own.
@@ -119,6 +121,7 @@ impl Default for Settings {
             bookmarks_bar: false,
             sidebar: false,
             sidebar_width: 250,
+            color_toolbar: false,
             archive_after: None,
             small_windows: false,
             small_windows_after: Some(6),

@@ -153,6 +153,8 @@ class Server(BaseHTTPRequestHandler):
         if "link" in query:
             target = f' target="{query["target"]}"' if "target" in query else ""
             content += f'<a href="{query["link"].replace("&", "&amp;")}"{target}>link</a>'
+        if "theme" in query:
+            content += f'<meta name="theme-color" content="{query["theme"]}">'
         if "icon" in query:
             content += f'<link rel="icon" href="icon.png?color={query["icon"]}">'
         if "frame" in query:

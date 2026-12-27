@@ -28,7 +28,7 @@ use crate::{TabId, UserEvent};
 
 const CAMERA: &str = "cameraCaptureState";
 const MICROPHONE: &str = "microphoneCaptureState";
-const OBSERVED: [&str; 6] = ["URL", "loading", "canGoBack", "canGoForward", CAMERA, MICROPHONE];
+const OBSERVED: [&str; 7] = ["URL", "loading", "canGoBack", "canGoForward", "themeColor", CAMERA, MICROPHONE];
 /// WebKit has no public way to tell this. If a new version drops it, tabs do not show that they play sound.
 const PLAYING: &str = "_isPlayingAudio";
 
@@ -68,6 +68,8 @@ define_class!(
                 UserEvent::Loading(*id, unsafe { webview.isLoading() })
             } else if is(ns_string!("URL")) {
                 UserEvent::AddressReported(*id)
+            } else if is(ns_string!("themeColor")) {
+                UserEvent::ThemeColor(*id, super::theme_color(webview))
             } else if is(&NSString::from_str(PLAYING)) {
                 UserEvent::Playing(*id, unsafe { msg_send![&**webview, _isPlayingAudio] })
             } else if is(&NSString::from_str(CAMERA)) || is(&NSString::from_str(MICROPHONE)) {

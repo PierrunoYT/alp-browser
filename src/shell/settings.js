@@ -92,9 +92,10 @@
   $("floatVideos").onchange = event => send("floatVideos", event.target.checked);
   $("developerMode").onchange = event => send("setDeveloperMode", event.target.checked);
   $("recentTabs").onchange = event => send("useRecentTabs", event.target.checked);
+  $("colorToolbar").onchange = event => send("colorToolbar", event.target.checked);
   $("peekFromPinned").onchange = event => send("peekFromPinned", event.target.checked);
   $("smallWindowsAfter").onchange = event => send("closeSmallWindowsAfter", event.target.value ? Number(event.target.value) : null);
-  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, small_windows, small_windows_after, peek_from_pinned, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
+  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, color_toolbar, archive_after, small_windows, small_windows_after, peek_from_pinned, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
     $("floatVideos").checked = !!float_videos;
     $("float-videos").hidden = !sidebar || float_videos === null;
     $("developerMode").checked = developer_mode;
@@ -111,6 +112,7 @@
     const chosen = $("route-space").value;
     $("route-space").replaceChildren(...state.spaces.map(({ id, name }) => new Option(name, id, false, String(id) === chosen)));
     $("sidebar").checked = sidebar;
+    $("colorToolbar").checked = color_toolbar;
     $("archiveAfter").value = archive_after ?? "";
     $("small-windows").hidden = small_windows === null;
     $("smallWindows").checked = !!small_windows;

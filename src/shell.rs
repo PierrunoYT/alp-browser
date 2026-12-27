@@ -18,6 +18,7 @@ use crate::{
     session::{Folder, FolderId, Space, SpaceId},
     settings::SearchEngine,
     tab::TabId,
+    tint::Tint,
 };
 
 /// The parts of the toolbar are in files of their own.
@@ -97,6 +98,7 @@ pub struct ShellSettings<'a> {
     pub restore_tabs: bool,
     pub bookmarks_bar: bool,
     pub sidebar: bool,
+    pub color_toolbar: bool,
     pub archive_after: Option<u32>,
     /// `None` if the system has none.
     pub small_windows: Option<bool>,
@@ -174,6 +176,8 @@ pub struct ShellState<'a> {
     pub panel: Option<Panel>,
     /// The width of the sidebar, if the tabs are there.
     pub sidebar: Option<f64>,
+    /// The colors of the toolbar if it looks like the website.
+    pub tint: Option<Tint>,
     pub private: bool,
     /// The number of a newer version of Alp.
     pub new_version: Option<&'a str>,

@@ -218,6 +218,16 @@
   }
   :root.sidebar.colored body { background: linear-gradient(170deg, var(--strip), var(--end)); }
   :root.sidebar.colored #strip { background: none; }
+  /* The colors of the website, which Alp has checked for readable text. Lists and settings keep the usual ones. */
+  :root.tinted :is(#strip, #bar, #favorites), :root.sidebar.tinted #suggestions {
+    color-scheme: light;
+    --strip: var(--tint-strip); --bar: var(--tint-bar); --field: var(--tint-field); --hover: var(--tint-hover);
+    --text: var(--tint-text); --muted: var(--tint-muted); --accent: var(--tint-text); --recording: var(--tint-text);
+    color: var(--text);
+  }
+  :root.tinted.light-text :is(#strip, #bar, #favorites), :root.sidebar.tinted.light-text #suggestions { color-scheme: dark; }
+  :root.tinted:not(.sidebar) :is(#bar, #favorites) { background: var(--bar); }
+  :root.sidebar.tinted body { background: var(--tint-strip); }
   :root.sidebar .tab.beside { box-shadow: inset -3px 0 var(--accent); }
   :root.sidebar .tab.dragged { box-shadow: inset 2px 0 var(--accent); }
   :root.sidebar #panel { position: fixed; inset: 0 0 0 var(--sidebar); height: 100vh; background: var(--bar); }

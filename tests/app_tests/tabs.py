@@ -168,6 +168,50 @@ def test_shows_the_icons_of_websites():
     app.start_anew()
 
 
+def test_colors_the_toolbar_like_the_website():
+    app.start_anew()
+
+    def is_bar(color, below=41):
+        # Above the address, at the left edge.
+        left, top, *_ = app.bounds()
+        return lambda: app.has_color(left + 3, top + TITLE_BAR + below, color)
+
+    app.go(url("a", "purple", theme="rebeccapurple"))
+    wait_title("purple")
+    time.sleep(1)
+    check(not is_bar("663399")(), "the toolbar has the color without being asked")
+    app.stop()
+    (app.profile / "settings.json").write_text(json.dumps({"color_toolbar": True}))
+    app.start()
+    wait_title("purple")
+    wait_for("the toolbar has another color", is_bar("663399"))
+    app.screenshot("dark_toolbar")
+    app.go(url("b", "yellow", theme="hsl(51 100% 50%)"))
+    wait_title("yellow")
+    wait_for("the toolbar kept the color of the other website", is_bar("ffd900"))
+    app.screenshot("light_toolbar")
+    # This is no color.
+    app.go(url("shop", "plain", theme="url(x)"))
+    wait_title("plain")
+    wait_for("the toolbar kept its color", lambda: not is_bar("ffd900")())
+    app.press("back")
+    wait_title("yellow")
+    wait_for("the color did not come back", is_bar("ffd900"))
+    app.press("sidebar")
+    wait_for("the sidebar has another color", is_bar("ffd900", 400))
+    app.screenshot("light_sidebar")
+    app.open_with_command_bar("stop coloring", suggestion=True)
+    wait_for("the sidebar kept the color", lambda: not is_bar("ffd900", 400)())
+    app.open_with_command_bar("color the toolbar", suggestion=True)
+    wait_for("the sidebar did not take the color again", is_bar("ffd900", 400))
+    app.stop()
+    app.start("--private", url("b", "secret", theme="#ffd900"))
+    wait_title("secret")
+    time.sleep(1)
+    check(not is_bar("ffd900", 400)(), "a private window looks like a website")
+    app.start_anew()
+
+
 def test_mutes_a_tab():
     app.start_anew()
     app.go(url("a", "song", tone=1))

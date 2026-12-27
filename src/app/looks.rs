@@ -17,9 +17,11 @@ use crate::{
     App, address,
     command::Command,
     icons::{self, Icon, Receiver},
+    platform,
     profile::Search,
     shell::Offer,
-    tab::{Tab, TabId},
+    tab::{Page, Tab, TabId},
+    tint::{Color, Tint},
 };
 
 /// How long a new icon waits, as some pages change theirs all the time.
@@ -32,6 +34,8 @@ pub struct Look {
     icon: Option<(String, Rc<Icon>)>,
     /// The next one, which the page may replace right away.
     new_icon: Option<(String, Vec<u8>)>,
+    /// The site of the page, and the color that it names for the toolbar.
+    color: Option<(String, Color)>,
     #[cfg(not(windows))]
     pub recording: Recording,
 }
@@ -66,6 +70,42 @@ impl App {
             }
         }
         self.render()
+    }
+
+    /// Asks the page of a tab for its color, if the toolbar shows it. Not every web engine tells when it changes.
+    pub fn ask_for_color(&self, index: usize) -> wry::Result<()> {
+        let Tab { id, page, .. } = &self.tabs[index];
+        match page {
+            Some(Page { webview, .. }) if self.settings.get().color_toolbar => {
+                platform::ask_for_color(webview, *id, &self.factory.proxy)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn color_changed(&mut self, id: TabId, color: Option<Color>) -> wry::Result<()> {
+        let Some(index) = self.position(id) else { return Ok(()) };
+        let tab = &mut self.tabs[index];
+        let color = icons::site(&tab.url).zip(color);
+        // While a page loads, it may name the same color as the one before in a moment.
+        if color == tab.look.color || color.is_none() && tab.loading {
+            return Ok(());
+        }
+        tab.look.color = color;
+        if index == self.active && self.settings.get().color_toolbar { self.render() } else { Ok(()) }
+    }
+
+    /// The colors of the toolbar if it looks like the website. Private windows stay recognizable, and the user has
+    /// chosen the color of a space.
+    pub fn tint(&self) -> Option<Tint> {
+        let is_colored = self.has_spaces()
+            && self.spaces.iter().any(|space| space.id == self.space && space.color.is_some());
+        if self.private || is_colored || !self.settings.get().color_toolbar {
+            return None;
+        }
+        let tab = &self.tabs[self.active];
+        let (site, color) = tab.look.color.as_ref()?;
+        if icons::site(&tab.url).as_ref() == Some(site) { Tint::of(*color) } else { None }
     }
 
     /// The icon of the website in a tab. If its page has not loaded yet, that is the last one of the site.

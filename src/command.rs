@@ -345,6 +345,8 @@ pub enum Command {
         width: f64,
         done: bool,
     },
+    /// Whether the toolbar takes the color that a website names for it.
+    ColorToolbar(bool),
     /// Has the system open links with Alp.
     BecomeDefaultBrowser,
     /// Keeps a download that could harm the computer.

@@ -54,6 +54,7 @@ it, never end the process yourself.
 |`src/placement.rs`|Keeping the size and place of the window|
 |`src/settings.rs`|Settings, except for those of the ad blocker|
 |`src/version.rs`|Looking for a new version|
+|`src/tint.rs`|The colors of a toolbar that looks like the website|
 |`src/zoom.rs`|Keeping the size of each site|
 |`src/downloads.rs`|The list of downloads|
 |`src/handover.rs`|Handing addresses to the Alp that runs already|

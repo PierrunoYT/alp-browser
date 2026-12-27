@@ -250,6 +250,7 @@ impl App {
                 self.close(index)?;
             }
         }
+        self.ask_for_color(self.active)?;
         self.render()
     }
 

@@ -57,6 +57,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Split view.** Up to four pages share the window. Drag the gap between them to give one more room.
 - **Previews.** Shift+click a link to look at its page in front of the one you are on.
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
+- **Colors.** The toolbar can take the color that a website names for it. This is off at first.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
 
 ### Pages your way

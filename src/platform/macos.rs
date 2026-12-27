@@ -28,7 +28,7 @@ use objc2::{
     runtime::{AnyObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
+    NSAlert, NSAlertStyle, NSColorSpace, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
     NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
@@ -58,6 +58,7 @@ use crate::{
     recording::{Recording, Use},
     session::SpaceId,
     shortcuts,
+    tint::Color,
 };
 pub use delegates::cancel_download;
 use delegates::{NavigationDelegate, NavigationDelegateIvars, UiDelegate};
@@ -457,6 +458,19 @@ pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     let state: usize = unsafe { msg_send![&*webview, _mediaMutedState] };
     let state = if muted { state | SOUND } else { state & !SOUND };
     let _: () = unsafe { msg_send![&*webview, _setPageMuted: state] };
+    Ok(())
+}
+
+/// The color that the page names for the toolbar.
+fn theme_color(webview: &WKWebView) -> Option<Color> {
+    let color = unsafe { webview.themeColor() }?.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let parts = [color.redComponent(), color.greenComponent(), color.blueComponent(), color.alphaComponent()];
+    Color::of_parts(parts)
+}
+
+/// Tells that color as `UserEvent::ThemeColor`.
+pub fn ask_for_color(tab: &WebView, id: TabId, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    let _ = proxy.send_event(UserEvent::ThemeColor(id, theme_color(&tab.webview())));
     Ok(())
 }
 

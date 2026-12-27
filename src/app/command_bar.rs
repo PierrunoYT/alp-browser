@@ -193,6 +193,9 @@ impl App {
         add(true, "Close all tabs that are not pinned", Command::CloseUnpinned);
         add(true, "New space", Command::AddSpace);
         add(true, "Show or hide sidebar", Command::ToggleSidebar);
+        let is_colored = self.settings.get().color_toolbar;
+        add(!is_colored, "Color the toolbar like the website", Command::ColorToolbar(true));
+        add(is_colored, "Stop coloring the toolbar like the website", Command::ColorToolbar(false));
         add(true, "New private window", Command::NewPrivateWindow);
         add(tab.lasting_url().is_some(), "Bookmark this page, or remove its bookmark", Command::ToggleBookmark);
         add(true, "Show or hide bookmarks bar", Command::ToggleBookmarksBar);

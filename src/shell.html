@@ -151,6 +151,10 @@
 
     document.documentElement.classList.toggle("private", next.private);
     document.documentElement.classList.toggle("sidebar", next.sidebar !== null);
+    document.documentElement.classList.toggle("tinted", next.tint !== null);
+    const { dark: lightText = false, ...tint } = next.tint ?? {};
+    document.documentElement.classList.toggle("light-text", lightText);
+    for (const part in tint) document.documentElement.style.setProperty(`--tint-${part}`, tint[part]);
     document.documentElement.style.setProperty("--sidebar", `${next.sidebar}px`);
     $("private").hidden = !next.private;
     $("kept").textContent = next.private

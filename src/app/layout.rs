@@ -277,6 +277,7 @@ impl App {
             blocked: tab.page.as_ref().and_then(|page| platform::blocked_requests(&page.hooks)),
             panel: self.panel,
             sidebar: self.sidebar_width(),
+            tint: self.tint(),
             private: self.private,
             new_version: self.latest.newer().filter(|_| self.checks_version()),
             zoom: (!zoom::is_normal(zoom)).then(|| (zoom * 100.0).round() as u32),

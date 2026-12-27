@@ -54,6 +54,7 @@ mod sqlite;
 mod sync;
 mod start;
 mod tab;
+mod tint;
 mod undo;
 mod version;
 mod zoom;
@@ -98,6 +99,7 @@ use shortcuts::Shortcuts;
 use start::START;
 use split::{Side, Split};
 use tab::{ClosedTab, Page, Tab, TabId};
+use tint::Color;
 use undo::Steps;
 use version::LatestVersion;
 use zoom::ZoomLevels;
@@ -131,6 +133,8 @@ enum UserEvent {
     Title(TabId, String),
     /// The icon of the page at this address, as a PNG file.
     Icon(TabId, String, Vec<u8>),
+    /// The color that a page names for the toolbar.
+    ThemeColor(TabId, Option<Color>),
     Loading(TabId, bool),
     /// A page started or stopped to play sound.
     Playing(TabId, bool),

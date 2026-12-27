@@ -20,6 +20,7 @@ The first version, for Windows, macOS and Linux.
 - Private windows that forget their pages, cookies and logins when you close them.
 - Small windows for links of other programs, on Windows and Linux. You can choose in which space such links open.
 - Undo for closing and moving tabs.
+- A toolbar in the color of the website, if you turn that on.
 
 ### Pages
 

@@ -50,7 +50,7 @@ use wry::{
 };
 
 use super::{
-    Area, error_page,
+    Area, ask_page_for_color, error_page,
     rules::{TabScripts, Verdict, direction, judge_page, open_from_page},
     shortcuts::{Key, Modifiers, shortcut},
 };
@@ -65,6 +65,7 @@ use crate::{
     profile::free_name,
     recording::{Recording, Use},
     session::SpaceId,
+    tint::Color,
 };
 
 pub const START_HINT: &str = "It needs WebKitGTK 4.1 and user namespaces. See the README.";
@@ -84,6 +85,9 @@ const CONTENT: &str = "alp-content";
 const WORLD: &str = "alp";
 
 const MIDDLE_BUTTON: u32 = 2;
+
+/// WebKitGTK has this property since version 2.50. The bindings would not start with older ones.
+const THEME_COLOR: &str = "theme-color";
 
 thread_local! {
     /// The downloads that have not ended.
@@ -624,6 +628,12 @@ pub fn attach_tab(
     webview.connect_camera_capture_state_notify(move |_| recording());
     let recording = sender(UserEvent::RecordingChanged);
     webview.connect_microphone_capture_state_notify(move |_| recording());
+    if webview.has_property(THEME_COLOR) {
+        let events = proxy.clone();
+        webview.connect_notify_local(Some(THEME_COLOR), move |webview, _| {
+            let _ = events.send_event(UserEvent::ThemeColor(id, theme_color(webview)));
+        });
+    }
     let events = proxy.clone();
     webview.connect_favicon_notify(move |webview| {
         if let (Some(url), Some(icon)) = (webview.uri(), webview.favicon())
@@ -1030,6 +1040,22 @@ pub fn reload_without_cache(tab: &WebView, _hooks: &Hooks, _page: &str) -> wry::
 
 pub fn set_muted(tab: &WebView, muted: bool) -> wry::Result<()> {
     tab.webview().set_is_muted(muted);
+    Ok(())
+}
+
+/// The color that the page names for the toolbar.
+fn theme_color(webview: &webkit2gtk::WebView) -> Option<Color> {
+    let color: gdk::RGBA = webview.property::<Option<gdk::RGBA>>(THEME_COLOR)?;
+    Color::of_parts([color.red(), color.green(), color.blue(), color.alpha()])
+}
+
+/// Tells that color as `UserEvent::ThemeColor`.
+pub fn ask_for_color(tab: &WebView, id: TabId, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    let webview = tab.webview();
+    if !webview.has_property(THEME_COLOR) {
+        return ask_page_for_color(tab, id, proxy);
+    }
+    let _ = proxy.send_event(UserEvent::ThemeColor(id, theme_color(&webview)));
     Ok(())
 }
 

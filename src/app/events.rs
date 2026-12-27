@@ -55,6 +55,7 @@ impl App {
                 }
             }
             UserEvent::Icon(id, page, png) => self.icon_changed(id, &page, png),
+            UserEvent::ThemeColor(id, color) => self.color_changed(id, color)?,
             UserEvent::Loading(id, loading) => {
                 if let Some(index) = self.position(id) {
                     if loading {
@@ -79,6 +80,7 @@ impl App {
                         self.apply_zoom(&self.tabs[index])?;
                         self.record_visit(index, true);
                         self.fill_start_page(&self.tabs[index])?;
+                        self.ask_for_color(index)?;
                     }
                     self.render()?;
                 }

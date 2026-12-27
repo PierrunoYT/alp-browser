@@ -871,6 +871,12 @@ impl App {
                 self.layout()?;
                 self.render()?;
             }
+            Command::ColorToolbar(color) => {
+                self.change_settings(|settings| settings.color_toolbar = color)?;
+                self.ask_for_color(self.active)?;
+                self.render()?;
+                self.refresh_settings()?;
+            }
             Command::ShowNewVersion => self.open_tab(Some(version::DOWNLOAD_PAGE))?,
             Command::ClearHistory { hours: Some(hours) } => {
                 self.change_history(|history| history.clear_last(hours))?;
