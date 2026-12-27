@@ -4,9 +4,10 @@
 
 """Uses Alp like a person, with real clicks and key presses.
 
-    python3 tests/app.py target/release/alp [name of a test ...]
+    python3 tests/app.py target/release/alp [name of a test or of a file in `app_tests` ...]
 
-The tests are in `app_tests`. Some need what the ones before have left, so their order counts.
+The tests are in `app_tests`. Some need what the ones before in their file have left, so their order counts. Files
+can run at the same time, each with its own screen and, on the same computer, its own `ALP_TEST_PORT`.
 
 Pages come from a server in this program, and so do the filter rules. macOS needs `cliclick`, and
 `/etc/hosts` must send the hosts `a.test`, `b.test`, `ads.test`, `bad.test` and `shop.test` to 127.0.0.1.
@@ -28,9 +29,10 @@ from app_tests.driver import *
 
 
 def main():
-    names = sys.argv[2:]
-    tests = {name[5:]: test for part in (ads, tabs, profile, sidebar, helpers, windows)
-             for name, test in vars(part).items() if name.startswith("test_")}
+    tests_of = lambda part: {name[5:]: test for name, test in vars(part).items() if name.startswith("test_")}
+    parts = {part.__name__.split(".")[-1]: tests_of(part) for part in (ads, tabs, profile, sidebar, helpers, windows)}
+    tests = {name: test for part in parts.values() for name, test in part.items()}
+    names = [name for wanted in sys.argv[2:] for name in parts.get(wanted, [wanted])]
     failed = []
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Server)
     threading.Thread(target=server.serve_forever, daemon=True).start()

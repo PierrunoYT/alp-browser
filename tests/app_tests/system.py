@@ -27,7 +27,7 @@ MAC = sys.platform == "darwin"
 WINDOWS = sys.platform == "win32"
 # WebKitGTK and WebView2 send all hosts below `localhost` to this computer by themselves.
 DOMAIN = "test" if MAC else "localhost"
-PORT = 8123
+PORT = int(os.environ.get("ALP_TEST_PORT", "8123"))
 SHOTS = Path("target/app-test")
 # The height of the title bar, which only counts as a part of the window on macOS, and of the toolbar.
 TITLE_BAR = 32 if MAC else 0
