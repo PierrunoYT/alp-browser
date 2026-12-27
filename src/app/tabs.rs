@@ -197,6 +197,8 @@ impl App {
             if let Some((url, state)) = &tab.kept
                 // The user may want another page now.
                 && tab.pending.as_ref() == Some(url)
+                // The pages before and after it belong to the logins that the tab had.
+                && tab.logins == logins
             {
                 let page = self.factory.build_page(tab.id, None, None, logins)?;
                 platform::apply_filter(&page.webview, &page.hooks, &self.factory.blocker, url);
