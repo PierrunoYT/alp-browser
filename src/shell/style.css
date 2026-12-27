@@ -1,0 +1,298 @@
+  /* Copyright (C) 2026 PierrunoYT
+     SPDX-License-Identifier: GPL-3.0-or-later
+     Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md. */
+  :root {
+    color-scheme: light;
+    /* The height of everything above the page. */
+    --toolbar: 82px;
+    --strip: #e4ddd8;
+    --bar: #fbf9f7;
+    --field: #eee8e4;
+    --hover: #0000001a;
+    --text: #2b211c;
+    --muted: #6d5d54;
+    --accent: #1f4fe0;
+  }
+  /* A space can be dark while the system is light, and the other way around. */
+  :root.dark {
+    color-scheme: dark;
+    --strip: #1b1715;
+    --bar: #2b2522;
+    --field: #1b1715;
+    --hover: #ffffff1f;
+    --text: #f3ebe6;
+    --muted: #b3a49b;
+    --accent: #8aa4ff;
+  }
+  :root:has(#favorites:not([hidden])) { --toolbar: 116px; }
+  :root.private { --strip: #cfc3e0; }
+  :root.private.dark { --strip: #33264d; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; height: 100vh; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default;
+    background: var(--bar); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif;
+  }
+  button {
+    flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+    border: 0; border-radius: 6px; background: none; color: inherit; font: inherit;
+  }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .35; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  #strip { display: flex; align-items: end; height: 38px; padding: 0 6px; background: var(--strip); }
+  #tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #private { flex: none; margin-left: auto; padding: 0 10px; line-height: 32px; font-weight: 600; }
+  .tab {
+    flex: 0 1 auto; display: flex; align-items: center; gap: 6px; width: 220px; min-width: 72px; height: 32px;
+    padding: 0 4px 0 12px; border-radius: 8px 8px 0 0; color: var(--muted);
+  }
+  .tab:hover { background: var(--hover); }
+  .tab[aria-selected=true] { background: var(--bar); color: var(--text); }
+  /* On screen together with the active tab. */
+  .tab.beside { box-shadow: inset 0 -2px var(--accent); color: var(--text); }
+  .tab.dragged { box-shadow: inset 0 2px var(--accent); }
+  .tab span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab button { width: 22px; height: 22px; }
+  .tab button svg { width: 12px; height: 12px; }
+  .tab:has(.sound:not([hidden])) { min-width: 96px; }
+  .tab .sound { margin-right: -4px; }
+  .tab.small { flex: none; width: 44px; min-width: 44px; padding: 0; justify-content: center; font-weight: 600; }
+  .tab.small span { flex: none; }
+  .tab.pinned .close, .tab.small.loading span { display: none; }
+  .tab.small:has(.sound:not([hidden])) { width: 64px; min-width: 64px; }
+  .tab .sound svg { width: 14px; height: 14px; }
+  .tab.loading::before {
+    content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { rotate: 1turn; } }
+  @media (prefers-reduced-motion: reduce) { .tab.loading::before { animation: none; } }
+
+  #bar { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; }
+  #field {
+    flex: 1; display: flex; align-items: center; min-width: 0; height: 32px; margin-left: 4px;
+    border-radius: 16px; background: var(--field);
+  }
+  #field:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #insecure { padding-left: 14px; color: var(--accent); white-space: nowrap; }
+  #address {
+    flex: 1; min-width: 0; height: 100%; padding: 0 14px; border: 0; outline: 0;
+    background: none; color: inherit; font: 14px "Segoe UI", system-ui, sans-serif;
+    -webkit-user-select: text; user-select: text;
+  }
+  #notice { max-width: 40%; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #find {
+    flex: none; display: flex; align-items: center; width: 320px; max-width: 45%; height: 32px;
+    border-radius: 16px; background: var(--field);
+  }
+  #find:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #find input {
+    flex: 1; min-width: 0; height: 100%; padding: 0 0 0 14px; border: 0; outline: 0; background: none;
+    color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
+  }
+  #find span { padding: 0 6px; color: var(--muted); white-space: nowrap; }
+  #find button { width: 28px; height: 28px; border-radius: 14px; }
+  #update { width: auto; padding: 0 12px; border-radius: 16px; background: var(--accent); color: var(--bar); font-weight: 600; }
+  #update:hover { background: var(--accent); text-decoration: underline; }
+  #star, #shield, #pick { width: 28px; height: 28px; border-radius: 14px; }
+  #zoom { width: auto; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--hover); font-size: 12px; }
+  #shield { display: flex; align-items: center; justify-content: center; gap: 4px; width: auto; min-width: 28px; padding: 0 6px; }
+  #shield span { font-size: 12px; }
+  #star { margin-right: 4px; }
+  /* While the user has a look at a page in front of the tab. */
+  #peek { flex: none; display: flex; gap: 4px; }
+  #peek button, #main { width: auto; padding: 0 12px; border-radius: 16px; background: var(--field); font-weight: 600; }
+  #peek button:hover, #main:hover { background: var(--hover); }
+  #archived { margin-left: auto; }
+  #shield[aria-pressed=false] { color: var(--muted); }
+  #shield[aria-pressed=true] path + path { display: none; }
+  #star[aria-pressed=true] { color: var(--accent); }
+  #star[aria-pressed=true] svg { fill: currentColor; }
+
+  #favorites { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px 4px; overflow-x: auto; scrollbar-width: none; }
+  #favorites button {
+    display: block; width: auto; max-width: 180px; height: 28px; padding: 0 10px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  #favorites span { padding: 0 10px; color: var(--muted); }
+
+  /* With a sidebar, everything is in one column on the left, and the panel next to it. */
+  #edge { display: none; }
+  :root.sidebar { --toolbar: 0px; }
+  :root.sidebar body { display: flex; flex-direction: column; width: var(--sidebar); background: var(--strip); }
+  :root.sidebar #edge { display: block; position: fixed; z-index: 1; top: 0; left: calc(var(--sidebar) - 5px); width: 5px; height: 100vh; cursor: ew-resize; }
+  :root.sidebar #edge:hover, :root.sidebar #edge.dragged { background: var(--accent); }
+  :root.sidebar #bar { flex: none; flex-wrap: wrap; height: auto; padding: 8px; }
+  :root.sidebar #lists { order: 1; margin-left: auto; }
+  :root.sidebar #peek { order: 6; flex: 1 0 100%; }
+  :root.sidebar #peek button { flex: 1; padding: 0 6px; background: var(--bar); }
+  :root.sidebar #update { order: 2; }
+  :root.sidebar #field { order: 3; flex: 1 0 100%; margin: 0; border-radius: 10px; background: var(--bar); }
+  :root.sidebar #address { padding: 0 10px; }
+  :root.sidebar #find { order: 4; width: 100%; max-width: none; background: var(--bar); }
+  :root.sidebar #notice { order: 5; flex: 1 0 100%; max-width: 100%; padding: 4px 6px; white-space: normal; }
+  :root.sidebar #suggestions { order: 1; flex: none; max-height: 60vh; padding: 0 8px 8px; box-shadow: none; }
+  :root.sidebar #suggestions li { display: block; height: 46px; padding: 6px 10px; border-radius: 8px; line-height: 17px; }
+  :root.sidebar #suggestions span { display: block; }
+  :root.sidebar #suggestions strong { display: none; }
+  :root.sidebar #favorites { order: 2; flex: none; flex-wrap: wrap; height: auto; max-height: 30vh; padding: 0 8px 8px; overflow-y: auto; }
+  :root.sidebar #strip { order: 3; flex: 1; flex-direction: column; align-items: stretch; height: auto; min-height: 0; padding: 0 8px 8px; }
+  :root.sidebar #new { order: -1; flex: none; width: 100%; margin-bottom: 4px; }
+  :root.sidebar #private { margin: auto 0 0; }
+  :root.sidebar #tabs { flex-wrap: wrap; align-content: start; gap: 2px; overflow: hidden auto; }
+  :root.sidebar .tab { flex: 1 0 100%; width: 100%; height: 36px; border-radius: 8px; }
+  :root.sidebar .tab.small { flex: 1 0 44px; width: 44px; background: var(--hover); }
+  :root.sidebar .tab.small[aria-selected=true], :root.sidebar .tab[aria-selected=true] { background: var(--bar); }
+  .tab[data-unread] { position: relative; }
+  .tab[data-unread]::after { content: attr(data-unread); position: absolute; top: 2px; right: 2px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: var(--bar); font-size: 10px; font-weight: 600; line-height: 15px; }
+  /* A pinned tab that shows another page than the pinned one. */
+  :root.sidebar .tab.away:not(.small) span { font-style: italic; }
+  :root.sidebar .pull { flex: 0 0 calc(100% - var(--depth, 0) * 18px); display: block; place-items: normal; width: auto; height: auto; min-width: 0; margin-left: calc(var(--depth, 0) * 18px); padding: 5px 12px; overflow: hidden; text-align: left; line-height: 1.4; }
+  :root.sidebar .pull[hidden] { display: none; }
+  .pull span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pull span + span { color: var(--muted); font-size: 12px; }
+  :root.sidebar .tab.inside, .folder { margin-left: calc(var(--depth, 0) * 18px); }
+  :root.sidebar .tab.inside { flex-basis: calc(100% - var(--depth) * 18px); }
+  .folder { flex: 1 0 calc(100% - var(--depth, 0) * 18px); display: flex; justify-content: start; gap: 8px; height: 36px; padding: 0 12px; font-weight: 600; }
+  .folder svg { flex: none; }
+  .folder span, .folder input { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .folder input, :is(#space, #tab-form) input[type=text] {
+    height: 28px; padding: 0 8px; border: 0; border-radius: 6px; outline: 2px solid var(--accent); outline-offset: -2px;
+    background: var(--field); color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
+  }
+  .divider { flex: 1 0 100%; display: flex; align-items: center; height: 30px; padding: 0 4px 0 12px; color: var(--muted); font-size: 12px; }
+  .divider::before { content: ""; order: 1; flex: 1; height: 1px; margin: 0 8px; background: var(--hover); }
+  .divider button { order: 2; width: auto; height: 24px; padding: 0 8px; }
+  #title, #spaces, #space, #tab-form { display: none; }
+  :root.sidebar #title { display: block; order: -2; width: 100%; height: 28px; padding: 0 12px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  :root.sidebar #spaces { display: flex; flex: none; gap: 2px; margin-top: auto; padding-top: 8px; overflow-x: auto; scrollbar-width: none; }
+  #spaces button { font-size: 15px; font-weight: 600; opacity: .55; }
+  #players { display: none; }
+  :root.sidebar #players:not(:empty) { display: flex; flex: none; flex-direction: column; gap: 6px; max-height: 40%; margin-top: auto; padding-top: 8px; overflow-y: auto; }
+  :root.sidebar #players:not(:empty) ~ #spaces { margin-top: 0; }
+  .player { padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--bar); }
+  .player div { display: flex; align-items: center; }
+  .player .name { display: block; place-items: normal; flex: 1; width: auto; min-width: 0; padding: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  #spaces button[aria-pressed=true] { opacity: 1; background: var(--hover); }
+  :root.sidebar :is(#space, #tab-form) { display: flex; order: -2; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; padding: 10px; border-radius: 10px; background: var(--bar); }
+  :is(#space, #tab-form) input[type=text] { flex: 1; min-width: 0; outline: 0; }
+  :is(#space, #tab-form) input[type=text]:focus { outline: 2px solid var(--accent); }
+  :is(#space, #tab-form) :is(#icon, #tab-icon) { flex: none; width: 40px; padding: 0; text-align: center; font-size: 15px; }
+  .colors { display: flex; flex: 1 0 100%; justify-content: space-between; }
+  .colors input { appearance: none; width: 20px; height: 20px; margin: 0; border-radius: 50%; background: var(--strip); box-shadow: inset 0 0 0 1px var(--muted); }
+  .colors input:checked { box-shadow: 0 0 0 2px var(--bar), 0 0 0 4px var(--accent); }
+  :is(#space, #tab-form) button { flex: 1; width: auto; background: var(--field); }
+  #tab-form button { flex: none; height: 28px; padding: 0 10px; }
+  #space label { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; height: 26px; }
+  #space label input { margin: 0; accent-color: var(--accent); }
+  #space label input[type=range] { flex: 1; min-width: 0; }
+  #space label select { flex: 1; min-width: 0; }
+  :root.sidebar.colored {
+    --strip: hsl(var(--hue) calc(48% * var(--strength)) 86%); --end: hsl(var(--second-hue) calc(48% * var(--strength)) 86%);
+    --bar: hsl(var(--hue) calc(60% * var(--strength)) 97%); --field: hsl(var(--hue) calc(40% * var(--strength)) 91%);
+    --hover: hsl(var(--hue) 45% 30% / .16); --muted: hsl(var(--hue) 18% 34%);
+  }
+  :root.sidebar.colored.dark {
+    --strip: hsl(var(--hue) calc(34% * var(--strength)) 15%); --end: hsl(var(--second-hue) calc(34% * var(--strength)) 15%);
+    --bar: hsl(var(--hue) calc(24% * var(--strength)) 23%); --field: hsl(var(--hue) calc(32% * var(--strength)) 15%);
+    --hover: hsl(var(--hue) 60% 85% / .14); --muted: hsl(var(--hue) 18% 74%);
+  }
+  :root.sidebar.colored body { background: linear-gradient(170deg, var(--strip), var(--end)); }
+  :root.sidebar.colored #strip { background: none; }
+  :root.sidebar .tab.beside { box-shadow: inset -3px 0 var(--accent); }
+  :root.sidebar .tab.dragged { box-shadow: inset 2px 0 var(--accent); }
+  :root.sidebar #panel { position: fixed; inset: 0 0 0 var(--sidebar); height: 100vh; background: var(--bar); }
+
+  /* While this is shown, only its height is left of the toolbar. */
+  #fullscreen {
+    position: fixed; inset: 0; z-index: 1; height: 44px; line-height: 44px; text-align: center; font-size: 14px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--bar);
+  }
+
+  /* Alp makes the toolbar higher while these are shown. */
+  #suggestions {
+    max-height: calc(100vh - var(--toolbar)); margin: 0; padding: 4px 0 8px; overflow-y: auto; list-style: none;
+    box-shadow: inset 0 -1px var(--field);
+  }
+  #suggestions li { display: flex; gap: 12px; align-items: baseline; height: 34px; padding: 0 22px 0 130px; line-height: 34px; }
+  #suggestions li:hover, #suggestions li[aria-selected=true] { background: var(--hover); }
+  #suggestions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #suggestions span + span { flex: 1; color: var(--muted); font-size: 12px; }
+  #suggestions strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
+  #suggestions .hint { color: var(--muted); font-size: 12px; }
+
+  /* Alp gives the toolbar the whole window while this is shown. */
+  #panel { display: flex; flex-direction: column; align-items: center; height: calc(100vh - var(--toolbar)); padding: 0 24px; }
+  #panel > * { width: 100%; max-width: 800px; }
+  #panel header { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 20px 44px 12px 0; }
+  /* Stays in its corner when wide fonts leave no room for everything in one line. */
+  #close { position: absolute; top: 20px; right: 0; }
+  #panel header div { flex: 1 1 auto; display: flex; flex-wrap: wrap; }
+  #panel header div button { width: auto; padding: 0 12px; color: var(--muted); font-size: 16px; font-weight: 600; }
+  #panel header div button[aria-pressed=true] { color: var(--text); }
+  #clear, #enable { width: auto; padding: 0 12px; }
+  /* The search field has no room next to these. */
+  #panel header #periods { flex: 1 1 auto; justify-content: end; gap: 4px; }
+  #panel header #periods button { font-size: inherit; color: inherit; background: var(--field); }
+  #panel header #periods button:hover { background: var(--hover); }
+  #search {
+    flex: 1 1 140px; min-width: 0; max-width: 260px; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; outline: 0;
+    background: var(--field); color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
+  }
+  #search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #items { flex: 1; margin: 0; padding: 0 0 24px; overflow-y: auto; list-style: none; }
+  #items:empty { flex: none; padding: 0; }
+  #items li { display: flex; align-items: center; border-radius: 8px; }
+  #items li:hover { background: var(--hover); }
+  #items .open {
+    flex: 1; place-items: normal; min-width: 0; height: auto; padding: 8px 12px; text-align: left;
+  }
+  #items .open:hover { background: none; }
+  #items .open:disabled { opacity: 1; }
+  #items .open span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #items .open span + span { color: var(--muted); font-size: 12px; }
+  #items img { flex: none; width: 96px; height: 60px; margin: 4px 0 4px 8px; border-radius: 6px; object-fit: cover; object-position: top; background: var(--field); }
+  #items input {
+    flex: 1; min-width: 0; height: 32px; margin: 8px 0; padding: 0 12px; border: 0; border-radius: 8px; outline: 2px solid var(--accent);
+    background: var(--field); color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
+  }
+  #empty { padding: 24px 12px; color: var(--muted); }
+  #panel.scrolling { overflow-y: auto; }
+  #panel.scrolling #items { flex: none; padding: 0; overflow: visible; }
+  #panel.scrolling #empty { padding: 0 12px 24px; }
+  #blocker, #engines, #more { padding: 0 12px; }
+  #engines { margin: 0; border: 0; }
+  #more { padding-bottom: 24px; }
+  #more h2:not(:first-child) { margin-top: 24px; }
+  #panel h2, #engines legend { margin: 12px 0 4px; padding: 0; font-size: 14px; font-weight: 600; }
+  #blocker p, #engines p, #more p { margin: 0 0 8px; color: var(--muted); }
+  #more .row { display: flex; gap: 8px; }
+  #panel label { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; }
+  #panel label:hover { background: var(--hover); }
+  #panel label input { margin: 0; accent-color: var(--accent); }
+  #boost { padding: 0 12px 24px; }
+  #boost p { margin: 0 0 12px; color: var(--muted); }
+  #boost label { justify-content: space-between; max-width: 460px; }
+  #boost label input[type=range] { width: 240px; }
+  #boost .row { display: flex; gap: 8px; margin-top: 12px; }
+  #rules, #list, #css, #js, #shared-boost, #route, #search-name, #search-address, #github, #calendar, #sync-folder, #sync-password {
+    width: 100%; padding: 8px 14px; border: 0; border-radius: 8px; outline: 0; background: var(--field);
+    color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
+  }
+  #rules, #css, #js { display: block; height: 120px; resize: vertical; font: 12px/1.6 Consolas, ui-monospace, monospace; white-space: pre; }
+  #search-name { width: 110px; }
+  #search-address { flex: 1; min-width: 0; }
+  #rules:focus, #list:focus, #css:focus, #js:focus, #shared-boost:focus, #route:focus, #search-name:focus, #search-address:focus, #github:focus, #calendar:focus, #sync-folder:focus, #sync-password:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #blocker form, #add-route, #add-search, #add-live, #set-calendar, #share-devices { display: flex; gap: 8px; }
+  #panel .text { width: auto; padding: 0 12px; background: var(--field); }
+  #save { margin-top: 8px; }
+  .added { margin: 4px 0 0; padding: 0; list-style: none; }
+  #shortcuts li { min-height: 34px; }
+  #panel #shortcuts .text { flex: none; min-width: 150px; }
+  #panel #shortcuts .recording { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #shortcuts .usual > :last-child { visibility: hidden; }
+  .added li { display: flex; align-items: center; }
+  .added span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,0 +1,155 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! The order of the tabs: moving and pinning them, and undoing that.
+
+use crate::{
+    App,
+    session::{FolderId, SpaceId},
+    tab::{Tab, TabId},
+    undo::{Arrangement, Step, TabPlace},
+};
+
+impl App {
+    /// What decides about the order on screen before the order of `tabs`: favorites come first, then the pinned
+    /// tabs in folders, the other pinned ones and the rest.
+    pub fn group(&self, tab: &Tab) -> (u8, usize) {
+        let folder = tab.folder.filter(|_| self.has_spaces());
+        let folder = folder.and_then(|id| self.folders.iter().position(|folder| folder.id == id));
+        let kind = if tab.favorite { 0 } else if tab.pinned { 1 } else { 2 };
+        (kind, folder.unwrap_or(usize::MAX))
+    }
+
+    /// The tabs of the space on screen as indices of `tabs`, in the order that the user sees.
+    pub fn shown_tabs(&self) -> Vec<usize> {
+        let is_shown = |tab: &Tab| {
+            tab.peek_of.is_none() && (!self.has_spaces() || tab.favorite || tab.space == self.space)
+        };
+        let mut shown: Vec<usize> =
+            (0..self.tabs.len()).filter(|index| is_shown(&self.tabs[*index])).collect();
+        shown.sort_by_key(|index| self.group(&self.tabs[*index]));
+        shown
+    }
+
+    /// The place of a tab on screen.
+    pub fn shown_place(&self, id: TabId) -> Option<usize> {
+        self.shown_tabs().iter().position(|index| self.tabs[*index].id == id)
+    }
+
+    /// Moves a tab from one place on screen to another, or as close to it as its group allows.
+    pub fn move_tab(&mut self, from: usize, to: usize) -> wry::Result<()> {
+        let shown = self.shown_tabs();
+        let group = |place: usize| self.group(&self.tabs[shown[place]]);
+        let Some(first) = (0..shown.len()).find(|place| group(*place) == group(from)) else { return Ok(()) };
+        let count = (first..shown.len()).take_while(|place| group(*place) == group(from)).count();
+        let to = to.clamp(first, first + count - 1);
+        // Taking the index of the other tab puts this one behind it if it comes from the front.
+        self.reorder(shown[from], shown[to], |_| {})
+    }
+
+    /// Changes a tab and gives it another index in `tabs`.
+    pub fn reorder(&mut self, from: usize, to: usize, change: impl FnOnce(&mut Tab)) -> wry::Result<()> {
+        let active = self.tabs[self.active].id;
+        let mut tab = self.tabs.remove(from);
+        change(&mut tab);
+        self.tabs.insert(to, tab);
+        self.active = self.position(active).expect("the active tab is still there");
+        self.render()
+    }
+
+    /// Pins a tab behind the other pinned ones. One without a page to come back to stays as it is.
+    pub fn pin(&mut self, index: usize, favorite: bool, folder: Option<FolderId>) -> wry::Result<()> {
+        if self.tabs[index].save().is_none() {
+            return Ok(());
+        }
+        self.reorder(index, self.tabs.len() - 1, |tab| {
+            // The page may not have loaded since the start.
+            tab.home = tab.home.take().or_else(|| Some(tab.save()?.url).filter(|url| !url.is_empty()));
+            tab.pinned = true;
+            tab.favorite = favorite;
+            tab.folder = folder;
+        })
+    }
+
+    pub fn toggle_pin(&mut self, index: usize) -> wry::Result<()> {
+        if self.tabs[index].pinned {
+            // A favorite was in all spaces, and now is in the one where the user sees it.
+            let space = if self.has_spaces() { self.space } else { self.tabs[index].space };
+            self.bring_into(index, space)?;
+            // In front of the others that are not pinned.
+            self.reorder(index, 0, Tab::unpin)
+        } else {
+            self.pin(index, false, None)
+        }
+    }
+
+    pub fn arrangement(&self) -> Arrangement {
+        let place = |tab: &Tab| TabPlace {
+            id: tab.id,
+            pinned: tab.pinned,
+            favorite: tab.favorite,
+            home: tab.home.clone(),
+            space: tab.space,
+            folder: tab.folder,
+        };
+        Arrangement { tabs: self.tabs.iter().map(place).collect(), folders: self.folders.clone() }
+    }
+
+    /// Puts tabs and folders back to where they were. Tabs that are new since stay, and so do changes that have
+    /// nothing to do with their place.
+    fn arrange(&mut self, mut before: Arrangement) -> wry::Result<()> {
+        let has_space = |id: SpaceId| self.spaces.iter().any(|space| space.id == id);
+        before.folders.retain(|folder| has_space(folder.space));
+        before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);
+        for folder in &mut before.folders {
+            if let Some(now) = self.folders.iter().find(|now| now.id == folder.id) {
+                folder.open = now.open;
+                folder.name.clone_from(&now.name);
+            }
+        }
+        self.folders = std::mem::take(&mut before.folders);
+
+        let active = self.tabs[self.active].id;
+        let numbers = before.order(self.tabs.iter().map(|tab| tab.id));
+        let mut tabs: Vec<(usize, Tab)> = numbers.into_iter().zip(std::mem::take(&mut self.tabs)).collect();
+        tabs.sort_by_key(|(number, _)| *number);
+        self.tabs = tabs.into_iter().map(|(_, tab)| tab).collect();
+        self.active = self.position(active).expect("the active tab is still there");
+
+        for index in 0..self.tabs.len() {
+            let tab = &mut self.tabs[index];
+            let mut has_moved = false;
+            if let Some(place) = before.place(tab.id) {
+                has_moved = tab.space != place.space;
+                (tab.pinned, tab.favorite, tab.space) = (place.pinned, place.favorite, place.space);
+                (tab.home, tab.folder) = (place.home.clone(), place.folder);
+            }
+            let (space, folders) = (tab.space, &self.folders);
+            tab.folder.take_if(|id| !folders.iter().any(|folder| (folder.id, folder.space) == (*id, space)));
+            if has_moved {
+                let id = tab.id;
+                // A split only has tabs of one space.
+                self.leave_split(id);
+                self.use_logins_of_space(index)?;
+            }
+        }
+        // The user may have a look at another page in front of the tab.
+        let main = self.behind_peek().unwrap_or(self.active);
+        let tab = &self.tabs[main];
+        if !tab.favorite && tab.space != self.space {
+            return self.select(main);
+        }
+        self.show_pages()?;
+        self.layout()?;
+        self.render()
+    }
+
+    pub fn undo(&mut self) -> wry::Result<()> {
+        match self.steps.take() {
+            Some(Step::Close(count)) => self.reopen(count),
+            Some(Step::Move(before)) => self.arrange(before),
+            None => Ok(()),
+        }
+    }
+}

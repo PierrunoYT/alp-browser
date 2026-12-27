@@ -1,0 +1,166 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! A tab and its page.
+
+use std::borrow::Cow;
+#[cfg(windows)]
+use std::cell::Cell;
+
+use wry::WebView;
+
+use crate::{
+    address, platform,
+    session::{FolderId, SavedTab, SpaceId},
+    start::{self, START},
+};
+
+pub type TabId = u32;
+
+pub struct Page {
+    pub webview: WebView,
+    pub hooks: platform::Hooks,
+    /// The size that Alp set last. WebView2 goes back to it when it loads another page.
+    #[cfg(windows)]
+    pub zoom: Cell<f64>,
+}
+
+pub struct Tab {
+    pub id: TabId,
+    /// `None` for a restored tab that was not selected yet. The active tab always has one.
+    pub page: Option<Page>,
+    pub title: String,
+    /// Whether the title is not in the toolbar and in the history yet.
+    pub title_changed: bool,
+    /// The address of the page, or `START`. After a crash, the webview no longer knows it.
+    pub url: String,
+    /// The address the user asked for, shown until the page replaces the previous one. It goes as soon
+    /// as the tab does anything else, so that a page cannot stay on screen under this address.
+    pub pending: Option<String>,
+    /// The page that the history has already, and the time of that visit there.
+    pub visited: String,
+    pub visited_at: u64,
+    /// The address of a page that could not be loaded, which the history leaves out.
+    pub failed: Option<String>,
+    pub loading: bool,
+    /// Whether the page plays sound, even if nobody hears it because the tab is muted.
+    pub playing: bool,
+    pub muted: bool,
+    /// Pinned tabs are in front of all others.
+    pub pinned: bool,
+    pub favorite: bool,
+    pub home: Option<String>,
+    pub space: SpaceId,
+    pub folder: Option<FolderId>,
+    /// What the user calls it. If it is empty, the title takes its place.
+    pub name: String,
+    /// Usually an emoji.
+    pub icon: String,
+    /// When it was on screen last, in seconds since 1970.
+    pub used: u64,
+    /// The space whose own logins the page has, if it does.
+    pub logins: Option<SpaceId>,
+    /// The tab with the link, if the user only has a look at the page. It is in front of that tab, and not in the
+    /// list of tabs.
+    pub peek_of: Option<TabId>,
+}
+
+/// A tab the user closed, and where it was.
+pub struct ClosedTab {
+    pub id: TabId,
+    pub index: usize,
+    pub tab: SavedTab,
+}
+
+impl Tab {
+    /// Only the active tab is certain to have a webview.
+    pub fn webview(&self) -> &WebView {
+        &self.page.as_ref().expect("selecting a tab creates its webview").webview
+    }
+
+    /// Reads the address from the webview.
+    pub fn update_url(&mut self) {
+        let Some(Page { webview, .. }) = &self.page else { return };
+        // Fails after a crash, and in WKWebView until a page starts loading.
+        let Ok(url) = webview.url() else { return };
+        // While loading, WebKit gives the address of the next page, with the previous one still on
+        // screen. Only accept what that page could also show with `history.pushState`.
+        #[cfg(not(windows))]
+        if platform::is_loading(webview) && !address::same_origin(&url, &self.url) {
+            return;
+        }
+        self.url = start::recognize(url);
+    }
+
+    /// The address to show and to open again.
+    pub fn address(&self) -> &str {
+        self.pending.as_ref().unwrap_or(&self.url)
+    }
+
+    /// The address of the page on screen, unless it only makes sense in this tab.
+    pub fn lasting_url(&self) -> Option<Cow<'_, str>> {
+        let url = Some(&*self.url).filter(|url| is_lasting(url) && self.pending.is_none());
+        url.map(address::without_password)
+    }
+
+    /// Returns `None` for pages that cannot be opened again, such as an empty popup. A pinned tab then keeps the
+    /// page before.
+    pub fn save(&self) -> Option<SavedTab> {
+        if self.peek_of.is_some() {
+            return None;
+        }
+        let url = match self.address() {
+            START => String::new(),
+            url if is_lasting(url) => address::without_password(url).into(),
+            _ if self.pinned => self.visited.clone(),
+            _ => return None,
+        };
+        Some(SavedTab {
+            url,
+            title: self.title.clone(),
+            pinned: self.pinned,
+            favorite: self.favorite,
+            home: self.home.clone(),
+            space: self.space,
+            folder: self.folder,
+            used: self.used,
+            name: self.name.clone(),
+            icon: self.icon.clone(),
+        })
+    }
+
+    /// Whether the tab shows another page than the one that the user has pinned.
+    pub fn is_away(&self) -> bool {
+        self.home.as_ref().is_some_and(|home| *home != address::without_password(self.address()))
+    }
+
+    pub fn unpin(&mut self) {
+        self.pinned = false;
+        self.favorite = false;
+        self.home = None;
+        self.folder = None;
+    }
+
+    /// What the user calls the tab, or else the title of its page.
+    pub fn shown_name(&self) -> &str {
+        if self.name.is_empty() { &self.title } else { &self.name }
+    }
+
+    /// The icon of a pinned tab, or else a letter from the name of the site.
+    pub fn letter(&self) -> Cow<'_, str> {
+        if !self.icon.is_empty() {
+            return Cow::Borrowed(&self.icon);
+        }
+        let address = url::Url::parse(self.address()).ok();
+        let host = address.as_ref().and_then(|address| address.host_str()).unwrap_or(&self.title);
+        let name = host.strip_prefix("www.").unwrap_or(host);
+        let letter = name.chars().find(|letter| letter.is_alphanumeric()).unwrap_or('•');
+        Cow::Owned(letter.to_uppercase().next().unwrap_or(letter).to_string())
+    }
+}
+
+/// Whether the address can be opened again later.
+pub fn is_lasting(url: &str) -> bool {
+    address::is_address(url) && !url.starts_with("about:")
+}

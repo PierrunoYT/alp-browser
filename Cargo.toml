@@ -1,0 +1,72 @@
+[package]
+name = "alp-browser"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Alp, an open-source browser built in Rust"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "alp"
+path = "src/main.rs"
+
+[dependencies]
+argon2 = "0.6"
+base64 = "0.23"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tao = "0.38"
+url = "2.5"
+wry = { version = "0.58", features = ["devtools"] }
+
+[target.'cfg(windows)'.dependencies]
+adblock = { version = "0.14", default-features = false, features = [
+    "css-validation",
+    "embedded-domain-resolver",
+    "full-regex-handling",
+] }
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+adblock = { version = "0.14", default-features = false, features = [
+    "content-blocking",
+    "css-validation",
+    "embedded-domain-resolver",
+    "full-regex-handling",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+muda = { version = "0.22", default-features = false }
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+objc2-web-kit = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_40"] }
+
+[build-dependencies]
+ico = "0.6"
+resvg = { version = "0.51", default-features = false }
+winresource = "0.1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

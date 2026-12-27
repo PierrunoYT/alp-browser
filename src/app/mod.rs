@@ -1,0 +1,26 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! What `App` does, by topic. `App` itself is in `main.rs`, so that the features next to that can use it, too.
+
+mod archive;
+mod closing;
+mod command_bar;
+mod commands;
+mod events;
+mod folders;
+mod layout;
+mod menus;
+mod order;
+mod pages;
+mod panels;
+mod picker;
+mod saving;
+mod spaces;
+mod splits;
+mod tabs;
+mod updates;
+
+pub use picker::{Picker, Purpose};
+pub use updates::SETTINGS_CHECK;

@@ -1,0 +1,74 @@
+<!-- A part of the toolbar, which `shell.html` includes. -->
+<style>
+  #ask-page form, #set-model { display: flex; flex-wrap: wrap; gap: 8px; }
+  #ask-page input, #set-model input { flex: 1 1 180px; min-width: 0; padding: 8px 14px; border: 0; border-radius: 8px; outline: 0; background: var(--field); color: inherit; font: inherit; -webkit-user-select: text; user-select: text; }
+  #ask-page input:focus, #set-model input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #talk p { max-width: 85%; width: fit-content; margin: 0 0 10px; padding: 8px 14px; border-radius: 10px; color: inherit; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  #talk p.user { margin-left: auto; background: var(--field); }
+</style>
+<section id="ask-page" hidden>
+  <h2>Ask about this page</h2>
+  <p id="ask-target"></p>
+  <div id="talk" role="log"></div>
+  <p id="ask-state" role="status"></p>
+  <form>
+    <input id="question" aria-label="Question" placeholder="What do you want to know?" autocomplete="off">
+    <button class="text">Ask</button>
+    <button id="summarize" type="button" class="text">Summarize</button>
+  </form>
+  <button id="choose-model" class="text">Choose a language model</button>
+</section>
+<section id="ai-settings">
+  <h2>Language model</h2>
+  <p>Alp can answer questions about a page, sort your tabs and name them. This is off until you choose a model, and only what you ask for is sent. It works with services that use the format of OpenAI, such as https://api.openai.com/v1, and with models on this computer, such as http://localhost:11434/v1 for Ollama. The service may cost money. Alp keeps the key in your profile.</p>
+  <form id="set-model">
+    <input id="model-address" aria-label="Address of the service" placeholder="https://…/v1" autocomplete="off" spellcheck="false">
+    <input id="model-name" aria-label="Name of the model" placeholder="Name of the model" autocomplete="off" spellcheck="false">
+    <input id="model-key" type="password" aria-label="Key" placeholder="Key, if it needs one" autocomplete="off">
+    <button class="text">Save</button>
+  </form>
+  <button id="remove-model" class="text" hidden>Remove</button>
+  <p id="model-state" role="status"></p>
+</section>
+<script>
+{
+  $("boost").after($("ask-page"));
+  $("other-browsers").before($("ai-settings"));
+  const ask = question => {
+    if (!question.trim()) return;
+    $("ask-state").textContent = "Reading the page…";
+    $("question").value = "";
+    send("askAboutPage", question);
+  };
+  $("ask-page").querySelector("form").onsubmit = event => { event.preventDefault(); ask($("question").value); };
+  $("summarize").onclick = () => ask("Summarize this page in a few sentences.");
+  $("choose-model").onclick = () => send("togglePanel", "settings");
+  window.showTalk = ({ host, model, title, talk, waiting, problem }) => {
+    $("ask-page").querySelector("form").hidden = !host;
+    $("choose-model").hidden = !!host;
+    // The user sees where the page goes before asking.
+    $("ask-target").textContent = host ? `Your questions and the text of "${title}" go to ${model} at ${host}.` : "Choose a language model in the settings first.";
+    $("talk").replaceChildren(...talk.map(({ role, content }) => {
+      const line = document.createElement("p");
+      line.className = role;
+      line.textContent = content;
+      return line;
+    }));
+    $("ask-state").textContent = waiting ? "Waiting for the answer…" : problem ?? "";
+    for (const button of $("ask-page").querySelectorAll("form button")) button.disabled = waiting;
+    $("ask-state").scrollIntoView({ block: "nearest" });
+    if (host) $("question").focus();
+  };
+  $("set-model").onsubmit = event => {
+    event.preventDefault();
+    send("setModel", { address: $("model-address").value, name: $("model-name").value, key: $("model-key").value });
+  };
+  $("remove-model").onclick = () => send("setModel", { address: "", name: "", key: "" });
+  window.showModel = ([host, name]) => {
+    $("set-model").hidden = !!host;
+    $("remove-model").hidden = !host;
+    $("model-state").textContent = host ? `Alp asks ${name} at ${host}.` : "";
+    if (host) $("model-key").value = "";
+  };
+}
+</script>

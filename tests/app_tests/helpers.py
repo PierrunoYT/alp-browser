@@ -1,0 +1,77 @@
+# Copyright (C) 2026 PierrunoYT
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+"""The calendar, notes and the language model."""
+
+from .driver import *
+
+
+def test_shows_the_next_event():
+    app.start_anew()
+    app.stop()
+    requests.clear()
+    (app.profile / "calendar.txt").write_text(f"{LOCAL}/calendar.ics")
+    (app.profile / "settings.json").write_text('{"sidebar": true, "check_version": false}')
+    app.start()
+    wait_title("home")
+    wait_for("Alp did not ask for the calendar", lambda: seen("127", "/calendar.ics"))
+    time.sleep(2)
+    app.screenshot("event")
+    # The event is above the spaces, and its button to join is left of the one that hides it.
+    left, top, _, height = app.bounds()
+    app.click(left + 176, top + height - 71)
+    # Alp saves the address before the site answers.
+    wait_for("the call did not open", lambda: MEETING in saved("session.json"))
+    app.start_anew()
+
+
+def test_keeps_notes():
+    app.start_anew()
+    app.press("sidebar")
+    time.sleep(0.5)
+
+    def notes():
+        """The notes by their title."""
+        files = (app.profile / "notes").glob("*.json")
+        return {note["title"]: note for note in (json.loads(saved(f"notes/{file.name}")) for file in files)}
+
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("new note", suggestion=True)
+    wait_for("there is no new note", notes)
+    time.sleep(1)
+    app.script('keystroke "Ferrets"') if MAC else app.type("Ferrets")
+    wait_for("the title was not saved", lambda: "Ferrets" in notes())
+    app.screenshot("note")
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("new note with this", suggestion=True)
+    wait_for("there is no second note", lambda: len(notes()) == 2)
+    [other] = [note for title, note in notes().items() if title != "Ferrets"]
+    check([item.get("url") for item in other["items"]] == [url("a", "home")], f"the note has {other['items']}")
+    app.start_anew()
+
+
+def test_names_a_tab_with_a_language_model():
+    app.start_anew()
+    app.stop()
+    sent.clear()
+    model = {"address": f"{LOCAL}/v1", "name": "ferret-1", "key": MODEL_KEY}
+    (app.profile / "ai.json").write_text(json.dumps(model))
+    (app.profile / "settings.json").write_text('{"sidebar": true, "check_version": false}')
+    app.start()
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    check(not sent, "Alp asked the model by itself")
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("find a short name", suggestion=True)
+    names = lambda: [tab.get("name") for tab in json.loads(saved("session.json"))["tabs"]]
+    wait_for("the tab has no name", lambda: names() == ["Red ferret"])
+    [question] = sent
+    check(json.loads(question)["model"] == "ferret-1", "another model was asked")
+    # The rest of the address could contain secrets.
+    check(b"/home" not in question, f"the model learned the address: {question}")
+    app.start_anew()

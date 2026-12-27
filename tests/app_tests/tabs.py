@@ -1,0 +1,272 @@
+# Copyright (C) 2026 PierrunoYT
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+"""Tabs, what they play, captures, shortcuts and searches."""
+
+from .driver import *
+
+
+def check_tabs(*names):
+    for key, name in zip(("first tab", "second tab", "last tab"), names, strict=True):
+        app.press(key)
+        wait_title(name)
+
+
+def test_moves_tabs():
+    open_tabs("red", "green", "blue")
+    app.press("move left")
+    time.sleep(0.5)
+    check(app.title().startswith("blue"), "moving a tab switched to another one")
+    check_tabs("red", "blue", "green")
+    # There is no place after the last one.
+    app.press("move right")
+    app.drag_tab(0, 2)
+    wait_title("red")
+    check_tabs("blue", "green", "red")
+    app.drag_tab(1, 0)
+    wait_title("green")
+    check_tabs("green", "blue", "red")
+    app.stop()
+    requests.clear()
+    app.start()
+    # Until the page loads, its title comes from the last time, and Alp may miss the keys.
+    wait_for("the page did not load again", lambda: seen("a", "/red"))
+    wait_title("red")
+    app.focus()
+    time.sleep(0.5)
+    check_tabs("green", "blue", "red")
+
+
+def test_duplicates_a_tab():
+    open_tabs("red", "green")
+    app.press("first tab")
+    wait_title("red")
+    requests.clear()
+    app.press("duplicate")
+    wait_for("the page did not load once more", lambda: seen("a", "/red"))
+    wait_title("red")
+    check_tabs("red", "red", "green")
+
+
+def test_closes_tabs_with_the_menu():
+    open_tabs("red", "green", "blue")
+    app.press("second tab")
+    wait_title("green")
+    app.choose_in_tab_menu(1, "Close tabs to the right")
+    check_tabs("red", "green", "green")
+    app.press("reopen")
+    wait_title("blue")
+    # The active tab goes, too.
+    app.choose_in_tab_menu(1, "Close other tabs")
+    wait_title("green")
+    check_tabs("green", "green", "green")
+    app.press("reopen")
+    wait_title("red")
+    app.press("reopen")
+    wait_title("blue")
+    check_tabs("red", "green", "blue")
+
+
+def test_ignores_the_menu_of_a_tab_that_is_gone():
+    open_tabs("red", "green")
+    app.go(url("a", "opener", link=url("a", "brief", close=5000), target="_blank"))
+    wait_title("opener")
+    app.click_page()
+    wait_title("brief")
+    app.choose_in_tab_menu(2, "Close other tabs", wait=5)
+    wait_title("opener")
+    check_tabs("red", "opener", "opener")
+
+
+def test_pins_a_tab():
+    open_tabs("red", "green", "blue")
+    app.choose_in_tab_menu(1, "Pin tab")
+    check_tabs("green", "red", "blue")
+    # Nothing gets in front of it.
+    app.press("move left")
+    app.press("move left")
+    time.sleep(0.5)
+    check_tabs("green", "blue", "red")
+    app.choose_in_tab_menu(1, "Close other tabs", pinned=1)
+    check_tabs("green", "blue", "blue")
+    app.press_control("restore tabs")
+    wait_for("the setting was not saved", lambda: '"restore_tabs": false' in saved("settings.json"))
+    app.stop()
+    app.start()
+    wait_title("New tab")
+    app.press("first tab")
+    wait_title("green")
+    app.press("last tab")
+    wait_title("New tab")
+    app.choose_in_tab_menu(0, "Unpin tab", pinned=1)
+    wait_for("the tab is still pinned", lambda: '"pinned"' not in saved("session.json"))
+    app.start_anew()
+
+
+def test_mutes_a_tab():
+    app.start_anew()
+    app.go(url("a", "song", tone=1))
+    wait_title("song")
+    app.click_page()
+    wait_title("playing")
+    wait_for("the tab does not show that it plays sound", app.sound)
+    # The first picture may show a button that is not complete.
+    time.sleep(0.5)
+    playing = app.sound()
+    app.press("mute")
+    wait_for("the tab does not show that it is muted", lambda: app.sound() not in (b"", playing))
+    # The button also works while another tab is active, and does not switch to its own.
+    app.press("new tab")
+    wait_title("New tab")
+    app.click(*app.speaker())
+    time.sleep(1)
+    check(app.title().startswith("New tab"), "the button switched to its tab")
+    # Also moves the mouse away from the button, which looks different below it.
+    x, y = app.speaker()
+    app.click(x - 100, y)
+    wait_title("playing")
+    wait_for("the button did not unmute the tab", lambda: app.sound() == playing)
+    app.click_page()
+    wait_title("silent")
+    wait_for("the button stayed after the sound", lambda: not app.sound())
+
+
+def test_captures_pages():
+    # On Windows, this folder may have pictures of the user.
+    folder = app.downloads / "Alp captures"
+    app.start_anew()
+    app.press("sidebar")
+    app.go(url("a", "shown"))
+    wait_title("shown")
+
+    def capture(what):
+        """The content of the next picture."""
+        before = set(folder.glob("*"))
+        app.press("new tab")
+        time.sleep(1)
+        app.enter(f"capture {what}", suggestion=True)
+        if what == "an area":
+            time.sleep(1.5)
+            left, top, *_ = app.bounds()
+            app.drag((left + 400, top + TITLE_BAR + 100), (left + 600, top + TITLE_BAR + 200))
+        [file] = wait_for(f"there is no picture of {what}", lambda: set(folder.glob("*")) - before)
+        # The file may not be complete yet.
+        time.sleep(0.5)
+        content = file.read_bytes()
+        file.unlink()
+        return content
+
+    def size(picture):
+        check(picture.startswith(b"\x89PNG"), "this is no picture")
+        return int.from_bytes(picture[16:20], "big"), int.from_bytes(picture[20:24], "big")
+
+    (width, height), (part_width, part_height) = size(capture("what is visible")), size(capture("an area"))
+    check(width > part_width and height > part_height, f"{part_width}x{part_height} of {width}x{height}")
+    # High-resolution screens have more pixels, so only the shape is known.
+    check(abs(part_width / part_height - 2) < 0.1, f"the area has {part_width}x{part_height}")
+    whole = capture("the whole page")
+    check(whole.startswith(b"%PDF") if MAC else size(whole)[0] >= width - 40, "this is not the whole page")
+    app.start_anew()
+
+
+def test_controls_what_another_tab_plays():
+    app.start_anew()
+    app.press("sidebar")
+    app.go(url("a", "song", audio=1))
+    wait_title("song")
+    left, top, _, height = app.bounds()
+    # The page is next to the sidebar.
+    time.sleep(0.5)
+    app.click(left + 500, top + TITLE_BAR + 100)
+    count = lambda state: len(seen("a", f"/audio?is={state}"))
+    try:
+        wait_for("the page does not play", lambda: count("playing") == 1)
+    except AssertionError as error:
+        raise AssertionError(f"{error}; it told {[request[2] for request in seen('a', '/audio')]}") from None
+    app.open_with_command_bar(url("b", "other"))
+    wait_title("other")
+    # The player comes with the sound.
+    time.sleep(3)
+    app.screenshot("player")
+    pause = (left + 66, top + height - 68)
+    app.click(*pause)
+    wait_for("the player did not pause", lambda: count("paused") == 1)
+    time.sleep(1)
+    check(app.title().startswith("other"), "the player switched to its tab")
+    app.click(*pause)
+    wait_for("the player did not go on", lambda: count("playing") == 2)
+    app.start_anew()
+
+
+def test_switches_to_an_open_tab():
+    open_tabs("red", "green", "blue")
+    app.go("green", suggestion=True)
+    wait_title("green")
+    check_tabs("red", "green", "blue")
+    # A new tab goes when the user leaves it like this.
+    app.press("new tab")
+    wait_title("New tab")
+    app.go("red", suggestion=True)
+    wait_title("red")
+    check_tabs("red", "green", "blue")
+    pages = [request[2] for request in seen("a") if request[2] in ("/home", "/red", "/green", "/blue")]
+    check(sorted(pages) == ["/blue", "/green", "/home", "/red"], f"a page was loaded again: {pages}")
+
+
+def test_uses_own_shortcuts():
+    app.start_anew()
+    app.stop()
+    own = {"newTab": "Cmd+E" if MAC else "Ctrl+E"}
+    (app.profile / "shortcuts.json").write_text(json.dumps(own))
+    app.start()
+    wait_title("home")
+    app.press("own")
+    wait_title("New tab")
+    app.press("first tab")
+    wait_title("home")
+    # The usual one does nothing now.
+    app.press("new tab")
+    time.sleep(1)
+    check(app.title().startswith("home"), "the usual shortcut still works")
+    (app.profile / "shortcuts.json").unlink()
+    app.start_anew()
+
+
+def test_searches_on_a_site():
+    app.stop()
+    requests.clear()
+    (app.profile / "searches.json").write_text(json.dumps({"Docs": url("a", "find") + "?text=%s"}))
+    app.start(url("a", "home"))
+    wait_title("home")
+    app.go("@docs red ferrets")
+    wait_title("find")
+    check(seen("a", "/find?text=red%20ferrets"), "the text did not arrive")
+    # The first letters and Tab do the same, in the address bar and in the command bar.
+    for number, open_field in enumerate(("address", "sidebar")):
+        requests.clear()
+        app.press(open_field)
+        if open_field == "sidebar":
+            time.sleep(0.5)
+            app.press("new tab")
+        time.sleep(1)
+        app.script('keystroke "doc"') if MAC else app.type("doc")
+        time.sleep(1)
+        app.script("key code 48") if MAC else app.key("Tab")
+        time.sleep(0.5)
+        app.enter(f"blue{number}")
+        wait_for(f"Tab did not choose the search ({open_field})", lambda: seen("a", f"/find?text=blue{number}"))
+    (app.profile / "searches.json").unlink()
+    app.start_anew()
+
+
+def test_searches_with_the_chosen_engine():
+    app.start_anew()
+    app.press("settings")
+    time.sleep(1)
+    # The chosen engine has the keyboard. This chooses the next one.
+    app.arrow_down()
+    wait_for("the search engine was not saved", lambda: '"bing"' in saved("settings.json"))
+    app.go("ferret")
+    # Alp saves the address before the site answers.
+    wait_for("the search went elsewhere", lambda: "https://www.bing.com/search?q=ferret" in saved("session.json"))

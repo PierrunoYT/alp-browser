@@ -1,0 +1,160 @@
+  <!--
+    Copyright (C) 2026 PierrunoYT
+    SPDX-License-Identifier: GPL-3.0-or-later
+    Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+  -->
+  <fieldset id="engines" hidden>
+    <legend>Search engine</legend>
+    <p>For the address bar and the start page. To use another one once, type its name first in the address bar, such as "@bing ferrets".</p>
+    <div></div>
+  </fieldset>
+  <div id="more" hidden>
+    <h2>Startup</h2>
+    <p>Alp can bring back the tabs you had open, or start with an empty one. Pinned tabs always come back.</p>
+    <label><input id="restoreTabs" type="checkbox">Reopen the tabs of the last time</label>
+    <h2>Cookies and site data</h2>
+    <p id="kept"></p>
+    <button id="forget" class="text"></button>
+    <h2>Private windows</h2>
+    <p>Alp forgets their pages, cookies and logins when you close them. Bookmarks, downloads and changed settings stay.</p>
+    <button id="openPrivate" class="text">New private window</button>
+    <h2>Default browser</h2>
+    <p>Links in other programs can open in Alp.</p>
+    <button id="becomeDefault" class="text">Make Alp the default browser</button>
+    <h2>Sidebar</h2>
+    <p>It sorts your tabs into spaces, such as one for work. Pinned tabs can be in folders, and every space shows your favorites.</p>
+    <label><input id="sidebar" type="checkbox">Show tabs and the address bar on the left</label>
+    <label id="recent-tabs"><input id="recentTabs" type="checkbox">Go to the tab that you used last with Ctrl+Tab</label>
+    <label id="float-videos"><input id="floatVideos" type="checkbox">Show a video in a small window when you leave its tab</label>
+    <h2>Archive</h2>
+    <p>Alp can close tabs that you have not looked at for a while. Pinned tabs stay. "Clear history" also clears the archive.</p>
+    <label>Archive tabs after
+      <select id="archiveAfter">
+        <option value="">never</option>
+        <option value="12">12 hours</option>
+        <option value="24">24 hours</option>
+        <option value="168">7 days</option>
+        <option value="720">30 days</option>
+      </select>
+    </label>
+    <button id="open-archive" class="text">Show archived tabs</button>
+    <h2>Boosts</h2>
+    <p>Change the colors, the font and the styles of a website. Only you see this.</p>
+    <button id="open-boost" class="text">Change the look of this site</button>
+    <h2>Links</h2>
+    <label><input id="peekFromPinned" type="checkbox">In pinned tabs, show links to other websites as a preview</label>
+    <label id="small-windows"><input id="smallWindows" type="checkbox">Open links of other programs in a small window while Alp is running</label>
+    <label id="small-windows-after">Close a small window that you do not use
+      <select id="smallWindowsAfter">
+        <option value="6">after 6 hours</option>
+        <option value="12">after 12 hours</option>
+        <option value="24">after a day</option>
+        <option value="">never</option>
+      </select>
+    </label>
+    <p>With the sidebar, links of other programs to these websites open in their own space.</p>
+    <form id="add-route">
+      <input id="route" type="text" aria-label="Website" placeholder="example.com" autocomplete="off" spellcheck="false">
+      <select id="route-space" aria-label="Space"></select>
+      <button class="text">Add</button>
+    </form>
+    <ul id="routes" class="added"></ul>
+    <h2>Live folders</h2>
+    <p>With the sidebar, a folder can show the open pull requests of somebody on GitHub, and those that wait for a review by them. Alp asks GitHub every ten minutes, without a login, so it only sees public ones.</p>
+    <form id="add-live">
+      <input id="github" aria-label="Name on GitHub" placeholder="Name on GitHub" autocomplete="off" spellcheck="false">
+      <button class="text">Add folder</button>
+    </form>
+    <h2>Calendar</h2>
+    <p>With the sidebar, Alp shows your next event an hour before it starts, with a button to join its call. It needs the private address of your calendar in the iCal format, which Google Calendar, Outlook and others have in their settings.</p>
+    <form id="set-calendar">
+      <input id="calendar" type="password" aria-label="Private iCal address" placeholder="https://…/basic.ics" autocomplete="off" spellcheck="false">
+      <button class="text">Save</button>
+      <button id="remove-calendar" type="button" class="text" hidden>Remove</button>
+    </form>
+    <p id="calendar-state"></p>
+    <h2>Searches</h2>
+    <p>Type a name such as "@wikipedia" before a text to search on that site, or its first letters and Tab. For your own searches, put %s where the text goes in the address.</p>
+    <form id="add-search">
+      <input id="search-name" aria-label="Name of the search" placeholder="docs" autocomplete="off" spellcheck="false">
+      <input id="search-address" aria-label="Address of the search" placeholder="https://docs.example.com/?q=%s" autocomplete="off" spellcheck="false">
+      <button class="text">Add</button>
+    </form>
+    <ul id="searches" class="added"></ul>
+    <h2>Keyboard shortcuts</h2>
+    <p>Click one to press other keys for it. Backspace leaves it without a shortcut.</p>
+    <details>
+      <summary>Show all</summary>
+      <ul id="shortcuts" class="added"></ul>
+    </details>
+    <h2>Bookmarks</h2>
+    <label><input id="bookmarksBar" type="checkbox">Show bookmarks below the address bar</label>
+    <p>Other browsers can export their bookmarks to an HTML file, and import the one that Alp saves in your downloads. Folders are not kept.</p>
+    <div class="row">
+      <button id="import" class="text">Import bookmarks</button>
+      <button id="export" class="text">Export bookmarks</button>
+      <input id="file" type="file" accept=".html,.htm" hidden>
+    </div>
+    <h2>Other devices</h2>
+    <p>Share bookmarks, boosts, own searches, spaces and pinned tabs with Alp on your other computers. Choose the same folder on each, such as one in OneDrive, iCloud Drive or Syncthing, and the same password. Without it, nobody can read the files there. If you forget it, stop sharing on all devices and start again.</p>
+    <form id="share-devices">
+      <input id="sync-folder" aria-label="Path of the folder" placeholder="Path of the folder" autocomplete="off" spellcheck="false">
+      <input id="sync-password" type="password" aria-label="Password" placeholder="Password, at least 8 characters" autocomplete="new-password">
+      <button class="text">Share</button>
+    </form>
+    <button id="stop-sharing" class="text" hidden>Stop sharing on this device</button>
+    <p id="sync-state" role="status"></p>
+    <div id="other-browsers" hidden>
+      <h2>Other browsers</h2>
+      <p>Take over the bookmarks and history of another browser on this computer. Of Arc, also the spaces, folders and pinned tabs. Browsers keep passwords and logins to themselves, so export those there and use a password manager.</p>
+      <div class="row"></div>
+    </div>
+    <h2>Developer mode</h2>
+    <p>Websites on this computer, such as localhost:3000, have a button for the developer tools in the address bar.</p>
+    <label><input id="developerMode" type="checkbox">Show it on all websites</label>
+    <h2>Updates</h2>
+    <p>This is Alp <span id="version"></span>. Once a day, it can ask GitHub for the number of the latest version. It installs nothing by itself.</p>
+    <label><input id="checkVersion" type="checkbox">Tell me about new versions</label>
+  </div>
+  <form id="boost" hidden>
+    <h2></h2>
+    <p>Only you see this. It applies to all pages of the site.</p>
+    <label>Turn light and dark around<input id="invert" type="checkbox"></label>
+    <label>Turn all colors<input id="hue" type="range" min="0" max="350" step="10"></label>
+    <label>Strength of colors<input id="saturation" type="range" min="0" max="200" step="10"></label>
+    <label>Font
+      <select id="font">
+        <option value="own">The one of the site</option>
+        <option value="sans">Without serifs</option>
+        <option value="serif">With serifs</option>
+        <option value="mono">Same width for all letters</option>
+      </select>
+    </label>
+    <h2>Own styles</h2>
+    <textarea id="css" aria-label="Own styles" spellcheck="false" placeholder="body { max-width: 900px; margin: auto; }"></textarea>
+    <h2>Own script</h2>
+    <p>JavaScript that runs in each page of the site when it has loaded. It can see and do everything that you can there, so only use scripts of people you trust.</p>
+    <textarea id="js" aria-label="Own script" spellcheck="false" placeholder="document.querySelector(&quot;.comments&quot;)?.remove();"></textarea>
+    <p id="boost-problem" role="alert"></p>
+    <div class="row">
+      <button class="text">Save and reload</button>
+      <button id="reset" type="button" class="text">Back to the original</button>
+      <button id="share-boost" type="button" class="text">Copy to share</button>
+    </div>
+    <h2>Boost of somebody else</h2>
+    <input id="shared-boost" aria-label="Boost of somebody else" placeholder="Paste a shared boost here" autocomplete="off" spellcheck="false">
+  </form>
+  <div id="blocker" hidden>
+    <h2>My rules</h2>
+    <p>One per line, in the format of uBlock Origin. "Hide an element of this page" in the options for a site, in the address bar, adds rules for elements you click.</p>
+    <textarea id="rules" aria-label="My rules" spellcheck="false" placeholder="||ads.example.com^"></textarea>
+    <button id="save" class="text">Save rules</button>
+    <h2>More filter lists</h2>
+    <p>Alp already uses the default lists of uBlock Origin.</p>
+    <form id="add">
+      <input id="list" type="text" aria-label="Address of a filter list" placeholder="https://" autocomplete="off" spellcheck="false">
+      <button class="text">Add list</button>
+    </form>
+    <ul id="lists-added" class="added"></ul>
+    <h2>Sites with ads allowed</h2>
+  </div>

@@ -1,0 +1,235 @@
+<p align="center"><img src="assets/logo.svg" alt="Alp logo: a blue gentian, a flower of alpine meadows" width="144"></p>
+
+<h1 align="center">Alp Browser</h1>
+
+<p align="center"><strong>The web, with a view.</strong></p>
+
+<p align="center">
+  A small, free web browser for Windows, macOS and Linux.<br>
+  It blocks ads and trackers, and your history stays on your computer.
+</p>
+
+<p align="center">
+  <a href="https://github.com/PierrunoYT/alp-browser/actions/workflows/ci.yml"><img src="https://github.com/PierrunoYT/alp-browser/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2F6BFF" alt="Platforms: Windows, macOS and Linux">
+  <img src="https://img.shields.io/badge/made%20with-Rust-dea584?logo=rust" alt="Made with Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-4c1" alt="License: GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="#why-alp">Why Alp</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#get-alp">Get Alp</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#your-data">Your data</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+## Why Alp
+
+On an alp, a mountain pasture, you are above the noise and see far. Alp wants to give you that on the web:
+
+- **Calm.** Ads and trackers are gone from the start. Tabs you no longer need can move to an archive by themselves.
+- **Order.** Spaces and folders keep work and private life apart, even with separate logins.
+- **Small.** Alp brings no web engine of its own, but uses the one of your system.
+- **Open.** The source code is free, and Alp has no accounts and collects nothing about you.
+
+The window, tabs and controls are built in Rust, with [wry](https://github.com/tauri-apps/wry) and
+[tao](https://github.com/tauri-apps/tao). The pages are displayed by:
+
+| System | Engine | Websites behave as in |
+| --- | --- | --- |
+| Windows | Microsoft Edge WebView2 (Chromium) | Edge and Chrome |
+| macOS | WebKit | Safari |
+| Linux | WebKitGTK | GNOME Web |
+
+Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/).
+
+## Features
+
+### Tabs in order
+
+- **Sidebar.** Turn it on in the settings to have your tabs and the address bar on the left. Favorites are always at
+  hand, and pinned tabs can be in folders.
+- **Spaces.** Sort your tabs into spaces with their own name, icon and color. A space can have its own cookies and
+  logins, to use two accounts of one website.
+- **Command bar.** With the sidebar, Ctrl+T finds tabs, bookmarks, visited pages and commands.
+- **Split view.** Up to four pages share the window. Drag the gap between them to give one more room.
+- **Previews.** Shift+click a link to look at its page in front of the one you are on.
+- **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
+- **Undo.** Closed or moved a tab by mistake? Bring it back.
+
+### Pages your way
+
+- **Ad blocking.** Alp uses the filter lists and scripts of [uBlock Origin](https://github.com/gorhill/uBlock), and also
+  blocks trackers and known malicious sites. The shield in the address bar allows ads on a site.
+- **Hide anything.** Click a part of a page to hide it, now and on later visits.
+- **Boosts.** Change the colors, the font or the look of a website for yourself, and share it as a text.
+- **One box for everything.** Type an address or a search. `@bing ferrets` uses another search engine once, and
+  `@wikipedia ferrets` searches on Wikipedia right away. You can add your own searches.
+- **Zoom.** Alp keeps the size that you choose for a site.
+- **Captures.** Save an area of a page, what you see of it, or the whole page.
+
+### More than pages
+
+- **Private windows** forget their pages, cookies and logins when you close them.
+- **Notes** hold texts, pictures and links that you can move as you like.
+- **Calendar.** The sidebar shows your next event, with a button to join its call.
+- **Player.** Control what plays in other tabs. On Windows and macOS, a video goes on in a small window.
+- **Live folders** show the pull requests of somebody on GitHub.
+- **Your own language model.** Ask about a page, or let it sort and name your tabs. This is off until you choose a
+  service, or a model on your computer.
+- **Extensions, on Windows.** Add them from the Chrome Web Store or Edge Add-ons. Those that need the tabs or buttons of
+  Chrome may not work.
+
+### Easy to move in
+
+- **Import** bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Chromium, Firefox and Arc, and the spaces
+  and pinned tabs of Arc.
+- **Several computers** share bookmarks, spaces, pinned tabs and more through a folder, such as one in OneDrive, iCloud
+  Drive or Syncthing. Alp encrypts what it puts there with your password.
+- **Share** a space, a folder or a split view as a text that others paste into the address bar of their Alp.
+
+## Get Alp
+
+**There is no download yet.** The first version, 1.0.0, is being prepared. Until then, you can
+[build Alp yourself](#build-and-run).
+
+| System | You need |
+| --- | --- |
+| Windows | Windows 10 (version 1809 or later) or Windows 11, x64, with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it |
+| macOS | macOS 12 or later, on Apple silicon or Intel. Spaces with their own logins need macOS 14 |
+| Linux | WebKitGTK 4.1 and `curl`, on X11 or Wayland |
+
+On Linux, websites run in a sandbox that keeps them away from your files. It needs user namespaces, and Alp does not
+start without them. Ubuntu 24.04 and later only allow them for programs with an AppArmor profile, which the package
+installs. If you build Alp yourself there, put [that profile](installer/linux/apparmor) with the path of your `alp` in
+`/etc/apparmor.d` and load it with `sudo apparmor_parser --replace <file>`.
+
+## Keyboard shortcuts
+
+You can change most of these in the settings.
+
+| Windows and Linux | macOS | Action |
+| --- | --- | --- |
+| Ctrl+T | ⌘T | New tab, or the command bar if the sidebar is on |
+| Shift+click | ⇧+click | Look at the page of a link |
+| Ctrl+Shift+N | ⇧⌘N | New private window |
+| Ctrl+W, Ctrl+F4 | ⌘W | Close tab |
+| Ctrl+Shift+T | ⇧⌘T | Reopen closed tab |
+| Ctrl+Shift+K | ⇧⌘K | Duplicate the tab |
+| Ctrl+Tab | ⌃Tab | Next tab, or the one used last with the sidebar |
+| Ctrl+Shift+Tab | ⌃⇧Tab | Previous tab, or the other way with the sidebar |
+| Ctrl+Page Down, Ctrl+Page Up | | Next tab, previous tab |
+| Ctrl+Shift+Page Up, Ctrl+Shift+Page Down | ⌃⇧Page Up, ⌃⇧Page Down | Move the tab to the left, to the right |
+| Ctrl+1 to Ctrl+8 | ⌘1 to ⌘8 | Go to that tab |
+| Ctrl+9 | ⌘9 | Go to the last tab |
+| Ctrl+M | ⌃M | Mute the tab, or stop muting it |
+| Ctrl+L, Alt+D, F6 | ⌘L | Go to the address bar |
+| Alt+Left, Alt+Right | ⌘[, ⌘] | Back, forward |
+| Ctrl+R, F5 | ⌘R | Reload |
+| Ctrl+Shift+R, Ctrl+F5 | ⇧⌘R | Reload without the cache |
+| Ctrl+F | ⌘F | Find text in the page |
+| F3, Shift+F3 | ⌘G, ⇧⌘G | Next match, previous match |
+| Ctrl+D | ⌘D | Add or remove a bookmark |
+| Ctrl+Shift+O | ⌥⌘B | Show bookmarks |
+| Ctrl+Shift+B | ⇧⌘B | Show or hide the bookmarks bar |
+| Ctrl+Shift+L | ⇧⌘L | Show or hide the sidebar |
+| Alt+1 to Alt+8 | ⌃1 to ⌃8 | Go to a space of the sidebar |
+| Ctrl+Alt+Left, Ctrl+Alt+Right | ⌥⌘←, ⌥⌘→ | Previous space, next space |
+| Ctrl+Shift+C | ⇧⌘C | Copy the address |
+| Ctrl+Shift+D | ⇧⌘D | Show another tab next to this one |
+| Ctrl+H | ⌘Y | Show history |
+| Ctrl+J | ⌥⌘L | Show downloads |
+| Ctrl+, | ⌘, | Show settings |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | ⌘+, ⌘−, ⌘0 | Zoom in, out, reset |
+| Ctrl+P | ⌘P | Print |
+| F11 | ⌃⌘F | Fullscreen |
+| F12, Ctrl+Shift+I | ⌥⌘I | Developer tools |
+
+## Your data
+
+Cookies, bookmarks, history, open tabs and everything else that Alp keeps are on your computer. Uninstalling Alp does not
+delete them. To erase them, close Alp and delete these folders:
+
+| System | Location |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Alp` |
+| macOS | `Application Support/dev.pierruno.alp`, `WebKit/dev.pierruno.alp`, `Caches/dev.pierruno.alp` and `HTTPStorages/dev.pierruno.alp.binarycookies` in `~/Library` |
+| Linux | `$XDG_DATA_HOME/alp`, or `~/.local/share/alp` if `XDG_DATA_HOME` is not set |
+
+What websites save in a private window does not go there. On Linux, it is in memory, in a folder in `/dev/shm` that Alp
+deletes when the window closes, or at the next start if the window could not close properly. If memory runs low, Linux
+may move parts of it to the swap space on the disk. Without such a folder, private windows do not open.
+
+Websites and your network still see your visits, also those of private windows.
+
+### Whom Alp contacts
+
+Besides the websites that you open:
+
+| Who | When | Turn it off |
+| --- | --- | --- |
+| Your search engine, at first DuckDuckGo | You search | |
+| Microsoft SmartScreen, on Windows | It checks sites and downloads for known threats | |
+| ublockorigin.github.io, malware-filter.gitlab.io, pgl.yoyo.org and the lists you add | Once a day, for new filter lists | Turn off ad blocking |
+| github.com | Once a day, for the number of the latest version | "Updates" in the settings |
+| The store of your extensions, at Google or Microsoft | Once a day, for new versions | Remove the extensions |
+| api.github.com | Every ten minutes, for each live folder | Remove the folder |
+| Your calendar | Every ten minutes | Remove the calendar |
+| Your language model | You ask about a page, or let it sort or name tabs. It gets the page, or titles and sites of the tabs | Remove the model |
+| Google Translate | You translate a page. It gets the address | |
+
+## Build and run
+
+You need [Rust](https://rustup.rs/) 1.92 or later, and:
+
+- **Windows:** Visual Studio Build Tools with **Desktop development with C++**
+- **macOS:** the Xcode Command Line Tools (`xcode-select --install`)
+- **Debian and Ubuntu:**
+  `sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev`
+
+```sh
+cargo run --release
+```
+
+Addresses after `--` open at the start, and `--private` opens a private window:
+
+```sh
+cargo run --release -- example.com https://www.rust-lang.org
+```
+
+### Packages
+
+Each package is built on its own system and written to `target/installer`.
+
+| System | Command | Result |
+| --- | --- | --- |
+| Windows, with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later | `powershell -ExecutionPolicy Bypass -File installer\build.ps1` | `Alp-Setup.exe` |
+| macOS | `installer/macos/build.sh` | `Alp.dmg` |
+| Debian and Ubuntu | `installer/linux/build.sh` | `alp.deb`, for the release it was built on and later ones |
+
+The packages are not code-signed, so Windows and macOS warn about them. On Windows, choose **More info → Run anyway**. On
+macOS, allow Alp in **System Settings → Privacy & Security → Open Anyway**.
+
+## Development
+
+Run the checks before pushing:
+
+```sh
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+`tests/app.py` uses the running app with real clicks and key presses. [AGENTS.md](AGENTS.md) explains what is in each
+file, and has the rules for changing the code, for people and coding agents alike.
+
+## License
+
+Copyright (C) 2026 PierrunoYT
+
+Alp is free software, licensed under the [GNU General Public License v3.0 or later](LICENSE), with an
+[additional permission](LICENSE-EXCEPTION.md) to combine it with Microsoft Edge WebView2, which is not free software. It
+comes with no warranty; see [LICENSE](LICENSE) for details.
+
+The licenses of the open-source software included in Alp are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

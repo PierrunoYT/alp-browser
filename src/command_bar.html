@@ -1,0 +1,149 @@
+<!doctype html>
+<!--
+  Copyright (C) 2026 PierrunoYT
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+-->
+<html lang="en">
+<meta charset="utf-8">
+<title>Command bar</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bar: #fbf9f7; --field: #eee8e4; --hover: #0000001a; --text: #2b211c; --muted: #6d5d54; --accent: #1f4fe0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bar: #2b2522; --field: #1b1715; --hover: #ffffff1f; --text: #f3ebe6; --muted: #b3a49b; --accent: #8aa4ff; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; overflow: hidden; background: var(--bar); color: var(--text); font: 14px "Segoe UI", system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  main { max-height: 100vh; display: flex; flex-direction: column; border: 2px solid var(--accent); }
+  input {
+    flex: none; width: 100%; height: 52px; padding: 0 18px; border: 0; outline: 0; background: none; color: inherit;
+    font: 17px "Segoe UI", system-ui, sans-serif; -webkit-user-select: text; user-select: text;
+  }
+  #hint { position: absolute; top: 2px; right: 18px; line-height: 52px; background: var(--bar); color: var(--muted); font-size: 12px; pointer-events: none; }
+  ul { margin: 0; padding: 0 8px 8px; overflow-y: auto; list-style: none; }
+  ul:empty { display: none; }
+  li { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: 8px; }
+  li[aria-selected=true] { background: var(--hover); }
+  li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li span + span { flex: 1; color: var(--muted); font-size: 12px; }
+  li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
+</style>
+
+<main>
+  <input role="combobox" aria-label="Command bar" aria-controls="offers" aria-expanded="true" aria-autocomplete="list"
+    placeholder="Search, open an address, or find a tab or command" autocomplete="off" spellcheck="false">
+  <span id="hint" role="status" hidden></span>
+  <ul id="offers" role="listbox" aria-label="Suggestions"></ul>
+</main>
+
+<script>
+  const send = (type, value) => window.ipc.postMessage(JSON.stringify({ type, value }));
+  const field = document.querySelector("input");
+  const list = document.querySelector("ul");
+  const hint = document.getElementById("hint");
+  // The name of the search that Tab chooses.
+  let search = null;
+  function hintAt(name) {
+    search = name;
+    hint.hidden = !name;
+    if (name) hint.textContent = `Tab to search with ${name}`;
+  }
+  let chosen = 0;
+  let open = false;
+  // Whether the bar has had the keyboard since it opened.
+  let focused = false;
+  // Whether the offers belong to an earlier text.
+  let outdated = false;
+
+  function choose(index) {
+    chosen = index;
+    for (const [place, item] of [...list.children].entries()) {
+      item.ariaSelected = String(place === index);
+      if (place === index) {
+        field.setAttribute("aria-activedescendant", item.id);
+        item.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+  // Alp knows the offers by their place. A quick user gets the first one for the new text.
+  function take(index) {
+    if (!outdated && !list.children[index]) return;
+    open = false;
+    send("takeOffer", outdated ? 0 : index);
+  }
+
+  window.show = () => {
+    open = true;
+    focused = document.hasFocus();
+    // The last offers are gone, also for Alp.
+    outdated = true;
+    chosen = 0;
+    list.replaceChildren();
+    field.value = "";
+    hintAt(null);
+    field.focus();
+    send("askCommandBar", "");
+  };
+  window.leave = () => { open = false; };
+  window.offer = ({ input, offers, search }) => {
+    // The answer may arrive after the user has typed on.
+    if (input !== field.value) return;
+    outdated = false;
+    hintAt(search);
+    field.ariaExpanded = String(offers.length > 0);
+    if (!offers.length) field.removeAttribute("aria-activedescendant");
+    list.replaceChildren(...offers.map(({ title, detail, kind }, index) => {
+      const item = document.createElement("li");
+      item.id = `offer-${index}`;
+      item.role = "option";
+      for (const text of [title, detail]) {
+        const part = document.createElement("span");
+        part.textContent = text;
+        item.append(part);
+      }
+      if (kind) {
+        const part = document.createElement("strong");
+        part.textContent = kind;
+        item.append(part);
+      }
+      item.onmousemove = () => { if (chosen !== index) choose(index); };
+      item.onclick = () => { if (!outdated) take(index); };
+      return item;
+    }));
+    list.scrollTop = 0;
+    choose(0);
+    send("resizeCommandBar", field.offsetHeight + (offers.length ? list.scrollHeight : 0) + 4);
+  };
+
+  field.oninput = () => { outdated = true; hintAt(null); choose(0); send("askCommandBar", field.value); };
+  field.onkeydown = event => {
+    const count = list.children.length;
+    const next = { ArrowDown: chosen + 1, ArrowUp: chosen + count - 1 }[event.key];
+    if (next !== undefined && count) choose(next % count);
+    else if (event.key === "Tab" && !event.shiftKey && search) {
+      field.value = `@${search} `;
+      field.oninput();
+    }
+    else if (event.key === "Enter") take(chosen);
+    else if (event.key === "Escape") send("hideCommandBar");
+    else return;
+    event.preventDefault();
+  };
+  // Leaves the keyboard in the field.
+  list.onmousedown = event => event.preventDefault();
+  window.onfocus = () => { focused = true; };
+  // The toolbar tells first if it has the keyboard now, and keeps it then. If the bar opens again right away, it may
+  // hear only now that it has lost the keyboard before.
+  window.onblur = () => setTimeout(() => {
+    if (open && focused && !document.hasFocus()) { open = false; send("hideCommandBar"); }
+  }, 100);
+  oncontextmenu = ondragover = ondrop = event => { if (event.target !== field) event.preventDefault(); };
+  send("barReady");
+</script>
+</html>

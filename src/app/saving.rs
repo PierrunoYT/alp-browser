@@ -1,0 +1,134 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! Keeping the tabs and the place of the window for the next start, and copying links to the tabs.
+
+use crate::{
+    App, links,
+    placement::{Moves, Place},
+    platform,
+    session::{SavedSplit, Session, SpaceId},
+    split::Split,
+    tab::{Tab, TabId},
+};
+#[cfg(not(target_os = "macos"))]
+use crate::{UserEvent, handover};
+
+impl App {
+    /// Opens what other running copies of Alp hand over from now on.
+    #[cfg(not(target_os = "macos"))]
+    pub fn take_from_others(&mut self, profile: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+        let folder = handover::folder(profile);
+        std::fs::create_dir_all(&folder)?;
+        let proxy = &self.factory.proxy;
+        let watch = platform::watch_folder(&folder, proxy, || UserEvent::HandedOver)?;
+        // One may have waited since before.
+        let _ = proxy.send_event(UserEvent::HandedOver);
+        self._handover = Some(watch);
+        Ok(())
+    }
+
+    /// Keeps the open tabs for the next start.
+    pub fn save_session(&mut self, closing: bool) {
+        let active = self.behind_peek().unwrap_or(self.active);
+        let Some(file) = &mut self.session else { return };
+        // The index without the tabs that cannot be saved.
+        let saved_index = |index: usize| self.tabs[..index].iter().filter_map(Tab::save).count();
+        let place = |id: TabId| self.tabs.iter().position(|tab| tab.id == id);
+        let last = |(space, id): (&SpaceId, &TabId)| Some((*space, saved_index(place(*id)?)));
+        let split = |Split { tabs, stacked, shares }: &Split| {
+            let is_saved = |index: &usize| self.tabs[*index].save().is_some();
+            let tabs = tabs.iter().zip(shares).filter_map(|(id, share)| Some((place(*id).filter(is_saved)?, *share)));
+            let (tabs, shares) = tabs.map(|(index, share)| (saved_index(index), share)).unzip();
+            SavedSplit { tabs, stacked: *stacked, shares }
+        };
+        let session = Session {
+            splits: self.splits.iter().map(split).collect(),
+            tabs: self.tabs.iter().filter_map(Tab::save).collect(),
+            active: saved_index(active.min(self.tabs.len())),
+            next_space: self.next_space,
+            deleted_spaces: self.deleted_spaces.clone(),
+            last: self.last_tabs.iter().filter_map(last).collect(),
+            spaces: self.spaces.clone(),
+            space: self.space,
+            folders: self.folders.clone(),
+        };
+        if let Err(error) = file.save(session, closing) {
+            eprintln!("alp: cannot save the open tabs: {error}");
+        }
+    }
+
+    /// Whether the window is minimized or in fullscreen, and will go back to what it was before.
+    pub fn is_away(&self) -> bool {
+        let window = &self.factory.window;
+        window.is_minimized() || self.is_fullscreen() || window.fullscreen().is_some()
+    }
+
+    /// Where the window is, unless it only is there for now.
+    pub fn place(&self) -> Option<Place> {
+        let window = &self.factory.window;
+        if self.is_away() || window.is_maximized() {
+            return None;
+        }
+        let size = window.inner_size().to_logical(window.scale_factor());
+        let position = window.outer_position().ok().map(|place| (place.x, place.y));
+        Some(Place { position, size: (size.width, size.height) })
+    }
+
+    /// Keeps the size and place of the window for the next start.
+    pub fn save_placement(&mut self) {
+        self.placement_due = None;
+        self.moves = Moves::default();
+        if self.session.is_none() {
+            return;
+        }
+        if !self.is_away() {
+            self.placement.maximized = self.factory.window.is_maximized();
+        }
+        if let Some(place) = self.place() {
+            self.placement.set_place(place);
+        }
+        if let Err(error) = self.placement_file.save(self.placement) {
+            eprintln!("alp: cannot save the size of the window: {error}");
+        }
+    }
+
+    /// Puts text into the clipboard, and tells the user what that was.
+    pub fn copy(&self, text: &str, what: &str) -> wry::Result<()> {
+        if let Err(error) = platform::copy_text(&self.factory.window, text) {
+            eprintln!("alp: cannot copy: {error}");
+            return self.notify("Could not copy");
+        }
+        self.notify(&format!("Copied {what}"))
+    }
+
+    /// Links to these tabs, in the order of the sidebar.
+    pub fn links(&self, is_wanted: impl Fn(&Tab) -> bool) -> String {
+        let mut tabs: Vec<&Tab> = self.tabs.iter().filter(|tab| is_wanted(tab)).collect();
+        tabs.sort_by_key(|tab| self.group(tab));
+        let saved = tabs.iter().filter_map(|tab| Some((tab.shown_name(), tab.save()?.url)));
+        let saved: Vec<(&str, String)> = saved.filter(|(_, url)| !url.is_empty()).collect();
+        links::list(saved.iter().map(|(title, url)| (*title, &**url)))
+    }
+
+    /// Links to all tabs, by space and folder.
+    pub fn links_of_spaces(&self) -> String {
+        let mut text = String::new();
+        let mut add = |level, name: &str, links: String| {
+            if !links.is_empty() {
+                text += &(links::heading(level, name) + &links + "\n");
+            }
+        };
+        add(1, "Favorites", self.links(|tab| tab.favorite));
+        for space in &self.spaces {
+            let is_here = |tab: &Tab| !tab.favorite && tab.space == space.id;
+            add(1, &space.name, self.links(|tab| is_here(tab) && tab.folder.is_none()));
+            for folder in self.folders.iter().filter(|folder| folder.space == space.id) {
+                let name = format!("{} / {}", space.name, self.folder_path(folder));
+                add(2, &name, self.links(|tab| is_here(tab) && tab.folder == Some(folder.id)));
+            }
+        }
+        text
+    }
+}

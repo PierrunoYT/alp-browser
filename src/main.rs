@@ -1,0 +1,690 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+compile_error!("Alp supports Windows, macOS and Linux");
+
+mod address;
+mod ai;
+mod app;
+mod archive;
+mod blocker;
+mod bookmarks;
+mod boosts;
+mod calendar;
+mod capture;
+mod command;
+mod devices;
+mod directives;
+#[cfg(windows)]
+mod extensions;
+mod downloads;
+mod engine;
+mod factory;
+#[cfg(not(target_os = "macos"))]
+mod handover;
+mod history;
+mod import;
+mod launch;
+mod library;
+mod links;
+mod live;
+mod media;
+mod notes;
+mod placement;
+mod platform;
+mod profile;
+#[cfg(windows)]
+mod reopen;
+mod routes;
+mod searches;
+mod session;
+mod settings;
+mod share;
+mod shell;
+mod shortcuts;
+mod split;
+mod sqlite;
+mod sync;
+mod start;
+mod tab;
+mod undo;
+mod version;
+mod zoom;
+
+use std::{
+    borrow::Cow,
+    cell::{Cell, OnceCell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+#[cfg(not(windows))]
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use app::{Picker, SETTINGS_CHECK};
+use archive::Archive;
+use blocker::Blocker;
+use bookmarks::Bookmarks;
+#[cfg(not(windows))]
+use command::FindQuery;
+use command::{Command, Panel};
+#[cfg(target_os = "linux")]
+use factory::with_downloads;
+use factory::{TabFactory, own_page};
+use history::History;
+use launch::arguments;
+#[cfg(windows)]
+use launch::restart;
+#[cfg(not(target_os = "macos"))]
+use launch::{Handover, hand_over};
+use placement::{Moves, Placement, PlacementFile};
+use routes::Routes;
+use searches::Searches;
+use session::{Folder, SavedSplit, Session, SessionFile, Space, SpaceId};
+use settings::SettingsFile;
+use shell::{Offer, SHELL_PAGE};
+use shortcuts::Shortcuts;
+use start::START;
+use split::{Side, Split};
+use tab::{ClosedTab, Page, Tab, TabId};
+use undo::Steps;
+use version::LatestVersion;
+use zoom::ZoomLevels;
+use tao::{
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoop, EventLoopBuilder},
+    window::WindowBuilder,
+};
+#[cfg(target_os = "linux")]
+use wry::WebViewBuilder;
+use wry::WebContext;
+
+/// The size of the command bar in logical pixels until its page tells how high it is.
+const COMMAND_BAR: (f64, f64) = (640.0, 56.0);
+/// Height of the tab strip and toolbar in logical pixels; must match `#strip` and `#bar` in `shell/style.css`.
+const SHELL_HEIGHT: f64 = 82.0;
+/// The size of a small window for a link in logical pixels.
+const SMALL_WINDOW: (f64, f64) = (900.0, 680.0);
+
+/// A line of a menu that the system shows at the mouse.
+struct MenuEntry {
+    text: Cow<'static, str>,
+    enabled: bool,
+    command: Command,
+}
+
+enum UserEvent {
+    Command(Command),
+    /// The URL or history of a tab changed.
+    Changed(TabId),
+    Title(TabId, String),
+    Loading(TabId, bool),
+    /// A page started or stopped to play sound.
+    Playing(TabId, bool),
+    /// The size of a page changed. WebView2 lets the user do that with the mouse wheel, too.
+    #[cfg(windows)]
+    Zoomed(TabId),
+    /// Something to tell the user if this tab is on screen.
+    #[cfg(windows)]
+    Notice(TabId, &'static str),
+    /// An error replaced the page at this address. Arrives before the tab stops loading.
+    Failed(TabId, String),
+    /// A tab started to load this address.
+    #[cfg(windows)]
+    Navigating(TabId, String),
+    /// The text of a page for a question about it.
+    PageRead {
+        id: TabId,
+        url: String,
+        text: String,
+        question: String,
+    },
+    /// WebView2 has given an extension a name of its own, or could not load it.
+    #[cfg(windows)]
+    ExtensionLoaded(String, Result<String, String>),
+    /// The ad blocker stopped more requests of a tab. WebKitGTK does not tell.
+    #[cfg(not(target_os = "linux"))]
+    Blocked(TabId),
+    /// WebKit reports another address, maybe of a page that has yet to answer.
+    #[cfg(not(windows))]
+    AddressReported(TabId),
+    /// The page at this address replaced the previous one.
+    #[cfg(not(windows))]
+    Committed(TabId, String),
+    /// How often a page contains the text to find, or `None` if it does but nobody knows how often.
+    #[cfg(not(windows))]
+    Found(TabId, Option<u32>, Option<String>),
+    /// WebKit has loaded the filter lists, or failed to.
+    #[cfg(not(windows))]
+    FilterChanged {
+        failed: bool,
+    },
+    /// A page entered or left fullscreen. WebKit handles this alone on macOS.
+    #[cfg(not(target_os = "macos"))]
+    Fullscreen(TabId, bool),
+    Closed(TabId),
+    /// The user went to a page, which may be one of several on screen.
+    #[cfg(not(target_os = "macos"))]
+    PageFocused(TabId),
+    #[cfg(target_os = "macos")]
+    FocusMoved,
+    /// The process that draws the toolbar crashed.
+    ShellCrashed,
+    /// The one that draws the command bar crashed.
+    FrontCrashed,
+    /// The main process of WebView2 crashed, which closed every webview.
+    #[cfg(windows)]
+    EngineCrashed,
+    /// The download from this address has ended.
+    Downloaded { url: String, path: Option<std::path::PathBuf>, success: bool },
+    /// A download goes to this file.
+    DownloadStarted(String, std::path::PathBuf),
+    /// A download could harm the computer, so the user has to decide.
+    #[cfg(windows)]
+    AskToKeep(platform::KeepRequest),
+    Captured(TabId, Result<capture::Picture, String>),
+    /// What a page does after an action of the sidebar.
+    MediaControlled {
+        id: TabId,
+        action: media::Action,
+        answer: media::Answer,
+    },
+    /// Another Alp may have handed addresses over.
+    #[cfg(not(target_os = "macos"))]
+    HandedOver,
+    /// A page asks for a popup, which needs a tab.
+    #[cfg(windows)]
+    NewWindow(platform::PopupRequest),
+    /// A page opened a popup, whose tab exists already.
+    #[cfg(not(windows))]
+    Opened {
+        tab: Box<Tab>,
+        /// Whether the user only wants to have a look at the page.
+        peek: bool,
+    },
+    /// The user wants to have a look at the page of a link in this tab.
+    PeekAt(TabId, String),
+    /// Nobody has used this small window for long, and its pages are in the archive.
+    Expired,
+}
+
+/// A deleted space, and whether its logins are gone.
+#[cfg(not(windows))]
+type Deletion = (SpaceId, bool);
+
+struct App {
+    /// Goes before the pages that ask.
+    #[cfg(windows)]
+    keep_requests: Vec<platform::KeepRequest>,
+    /// `shown_tabs` has the order on screen.
+    tabs: Vec<Tab>,
+    /// The last one was closed last.
+    closed_tabs: Vec<ClosedTab>,
+    /// How many of them the current command has closed.
+    closed_now: usize,
+    steps: Steps,
+    /// There is at least one.
+    spaces: Vec<Space>,
+    /// The one on screen.
+    space: SpaceId,
+    folders: Vec<Folder>,
+    /// Whether spaces can have their own logins. Only the window that keeps its tabs knows the spaces of the user.
+    has_own_logins: bool,
+    /// The number of the next space.
+    next_space: SpaceId,
+    /// Deleted spaces whose logins may still be there.
+    deleted_spaces: Vec<SpaceId>,
+    /// Tells for a deleted space whether its logins are gone. Windows does that right away.
+    #[cfg(not(windows))]
+    deletions: (Sender<Deletion>, Receiver<Deletion>),
+    /// How many answers are missing there.
+    #[cfg(not(windows))]
+    deleting: usize,
+    /// How often to try again until the next start.
+    #[cfg(not(windows))]
+    deletion_tries: u32,
+    /// Pages that are only there until the web engine has deleted the data of their websites.
+    clearing: Vec<(Instant, Page)>,
+    /// The tab that was active last in each space.
+    last_tabs: HashMap<SpaceId, TabId>,
+    /// All tabs that were active, the last one first.
+    recent: Vec<TabId>,
+    /// Tabs whose sound the user has controlled from the sidebar.
+    controlled: Vec<media::Controlled>,
+    live: live::Live,
+    calendar: calendar::Calendar,
+    ai: ai::Ai,
+    devices: devices::Devices,
+    /// Reads another browser.
+    import: Option<import::Import>,
+    #[cfg(windows)]
+    extensions: extensions::Extensions,
+    /// Tabs whose video is in a small window.
+    floating: Vec<TabId>,
+    /// The recent tabs that the user goes through, the place of the active one, and since when it is that.
+    cycle: Option<(Vec<TabId>, usize, Instant)>,
+    splits: Vec<Split>,
+    /// Where the tab goes for which the command bar is open, if that is for a split.
+    splitting: Option<Side>,
+    /// Where the mouse is in the window itself, which only sees it between the pages.
+    mouse: (f64, f64),
+    /// The gap that the user moves, as the place of the tab before it.
+    dragged_gap: Option<usize>,
+    /// Whether to forget everything when the window closes, except for what the user keeps on purpose, such as
+    /// bookmarks. A private window has its own process.
+    private: bool,
+    /// Whether this is a small window for a link of another program.
+    small: bool,
+    /// When the user came to this window or left it last.
+    used_at: Instant,
+    /// `None` if another running Alp keeps its tabs there, if the profile cannot be written, or if the
+    /// window is private.
+    session: Option<SessionFile>,
+    archive: Archive,
+    next_archive_check: Instant,
+    /// Only the window that keeps its tabs saves this.
+    placement_file: PlacementFile,
+    placement: Placement,
+    moves: Moves,
+    /// When to save the placement, after the window has moved or changed its size.
+    placement_due: Option<Instant>,
+    /// When to show the titles that have changed.
+    titles_due: Option<Instant>,
+    bookmarks: Bookmarks,
+    history: History,
+    settings: SettingsFile,
+    routes: Routes,
+    searches: Searches,
+    shortcuts: Shortcuts,
+    notes: notes::Notes,
+    /// When the window closes at the latest, while it waits for the end of a note.
+    closing: Option<Instant>,
+    zoom_levels: ZoomLevels,
+    next_settings_check: Instant,
+    latest: LatestVersion,
+    downloads: downloads::Downloads,
+    /// The pages of closed tabs with running downloads.
+    #[cfg(windows)]
+    closed_pages: Vec<Page>,
+    /// Tells when another Alp hands addresses over. Only the window that keeps its tabs takes them.
+    #[cfg(not(target_os = "macos"))]
+    _handover: Option<platform::FolderWatch>,
+    /// Covers the page while it is shown.
+    panel: Option<Panel>,
+    picker: Option<Picker>,
+    suggestions_height: f64,
+    /// The height of the command bar while it is open.
+    command_bar: Option<f64>,
+    /// When a click on the toolbar has closed the command bar.
+    command_bar_left: Option<Instant>,
+    /// Whether the mouse went down on the button for a new tab while the command bar was open.
+    new_tab_closes: bool,
+    offers: Vec<Offer>,
+    /// Whether the user has hidden the sidebar for now.
+    sidebar_hidden: bool,
+    /// The width of the sidebar while the user changes it.
+    dragged_width: Option<f64>,
+    factory: Rc<TabFactory>,
+    active: usize,
+    /// Whether the user put the browser in fullscreen.
+    fullscreen: bool,
+    /// Whether the active page, such as a video, is in fullscreen.
+    page_fullscreen: bool,
+    /// When to hide the note that tells which site is in fullscreen.
+    fullscreen_note: Option<Instant>,
+    /// The addresses to open in a new process after WebView2 crashed.
+    #[cfg(windows)]
+    reopen: Option<Vec<String>>,
+    /// Whether the toolbar has the keyboard, rather than the page.
+    shell_focused: Rc<Cell<bool>>,
+    /// When Alp itself has given the keyboard to a page.
+    focused_at: Cell<Instant>,
+    /// The page that has told of the keyboard so soon after that that it may be late, and when to believe it.
+    late_focus: Cell<Option<(TabId, Instant)>>,
+    /// How many times the toolbar has crashed in a row, and when it did last.
+    shell_crashes: (u32, Instant),
+}
+
+impl App {
+    fn new(event_loop: &EventLoop<UserEvent>, small: bool) -> Result<Self, Box<dyn std::error::Error>> {
+        let (private, arguments) = arguments();
+        let folder = platform::profile_dir().ok_or("the folder for the browser profile is unknown")?;
+        #[cfg(target_os = "linux")]
+        if let Err(error) = platform::keep_from_others(&folder) {
+            eprintln!("alp: other users may read the browser profile: {error}");
+        }
+        let blocker = Rc::new(Blocker::open(&folder));
+        let session = if private || small { Ok(None) } else { SessionFile::open(&folder) };
+        let session = session.unwrap_or_else(|error| {
+            eprintln!("alp: cannot save the open tabs: {error}");
+            None
+        });
+        let placement_file = PlacementFile::open(&folder);
+        let placement = placement_file.saved();
+        let size = if small { SMALL_WINDOW.into() } else { placement.size() };
+        let mut window = WindowBuilder::new()
+            .with_title("Alp")
+            .with_inner_size(size)
+            .with_min_inner_size(placement::MIN_SIZE);
+        // Other windows would cover the first one exactly.
+        let screens = event_loop
+            .available_monitors()
+            .map(|screen| (screen.position(), screen.size(), screen.scale_factor()));
+        let position = placement.position_on(screens).filter(|_| session.is_some());
+        if let Some(position) = position {
+            window = window.with_position(position);
+        }
+        #[cfg(target_os = "linux")]
+        let window = window.with_maximized(placement.maximized && session.is_some());
+        // Hides that the window moves once more.
+        #[cfg(windows)]
+        let window = window.with_visible(false);
+        let window = platform::with_icon(window, event_loop)?.build(event_loop)?;
+        #[cfg(not(target_os = "linux"))]
+        {
+            // On macOS, `with_position` leaves out the title bar, so the window would move up at every start. On
+            // Windows, it does nothing if the corner of the window is on no screen.
+            if let Some(position) = position {
+                window.set_outer_position(position);
+            }
+            if placement.maximized && session.is_some() {
+                window.set_maximized(true);
+            }
+        }
+        #[cfg(windows)]
+        window.set_visible(true);
+        let proxy = event_loop.create_proxy();
+        let shell_focused = Rc::new(Cell::new(false));
+
+        // The menu bar of macOS already needs them.
+        let shortcuts = Shortcuts::open(&folder);
+        let host = platform::Host::new(&window, &proxy, &shell_focused, private)?;
+        #[cfg(not(target_os = "linux"))]
+        let mut context = WebContext::new(platform::data_dir());
+        #[cfg(target_os = "linux")]
+        platform::delete_left_private_data();
+        #[cfg(target_os = "linux")]
+        let private_data = private.then(platform::PrivateData::new).transpose()?;
+        #[cfg(target_os = "linux")]
+        let mut context = WebContext::new(match &private_data {
+            Some(data) => Some(data.folder().to_owned()),
+            None => platform::data_dir(),
+        });
+        // WebKitGTK reports the downloads of all webviews of a context together.
+        #[cfg(target_os = "linux")]
+        platform::enable_sandbox(with_downloads(
+            WebViewBuilder::new_with_web_context(&mut context),
+            &proxy,
+        ))?;
+        let shell_load = Rc::default();
+        let shell = host.build_shell(&window, own_page(&mut context, &SHELL_PAGE, &proxy, &shell_load))?;
+        let has_own_logins = session.is_some() && platform::has_own_logins(&shell);
+        let bookmarks = Bookmarks::open(&folder);
+        if let Some(list) = blocker.first_list() {
+            platform::install_list(&blocker, list, &proxy);
+        }
+
+        let mut app = Self {
+            #[cfg(windows)]
+            keep_requests: Vec::new(),
+            tabs: Vec::new(),
+            closed_tabs: Vec::new(),
+            closed_now: 0,
+            steps: Steps::default(),
+            spaces: vec![Space::new(0, "Main".into())],
+            space: 0,
+            folders: Vec::new(),
+            has_own_logins,
+            next_space: 1,
+            deleted_spaces: Vec::new(),
+            #[cfg(not(windows))]
+            deletions: mpsc::channel(),
+            #[cfg(not(windows))]
+            deleting: 0,
+            #[cfg(not(windows))]
+            deletion_tries: 20,
+            clearing: Vec::new(),
+            last_tabs: HashMap::new(),
+            recent: Vec::new(),
+            controlled: Vec::new(),
+            live: live::Live::default(),
+            calendar: calendar::Calendar::open(&folder),
+            ai: ai::Ai::open(&folder),
+            devices: devices::Devices::open(&folder),
+            import: None,
+            #[cfg(windows)]
+            extensions: extensions::Extensions::open(&folder),
+            floating: Vec::new(),
+            cycle: None,
+            splits: Vec::new(),
+            splitting: None,
+            mouse: (0.0, 0.0),
+            dragged_gap: None,
+            private,
+            small,
+            used_at: Instant::now(),
+            session,
+            archive: Archive::new(&folder),
+            next_archive_check: Instant::now(),
+            placement_file,
+            placement,
+            moves: Moves::default(),
+            placement_due: None,
+            titles_due: None,
+            history: History::open(&folder),
+            settings: SettingsFile::open(&folder),
+            routes: Routes::open(&folder),
+            searches: Searches::open(&folder),
+            shortcuts,
+            notes: notes::Notes::new(&folder),
+            closing: None,
+            zoom_levels: ZoomLevels::open(&folder, private),
+            next_settings_check: Instant::now() + SETTINGS_CHECK,
+            latest: LatestVersion::open(&folder),
+            downloads: Default::default(),
+            #[cfg(windows)]
+            closed_pages: Vec::new(),
+            #[cfg(not(target_os = "macos"))]
+            _handover: None,
+            panel: None,
+            picker: None,
+            suggestions_height: 0.0,
+            command_bar: None,
+            command_bar_left: None,
+            new_tab_closes: false,
+            offers: Vec::new(),
+            sidebar_hidden: false,
+            dragged_width: None,
+            factory: Rc::new(TabFactory {
+                command_bar: OnceCell::new(),
+                shell,
+                host,
+                window,
+                context: RefCell::new(context),
+                #[cfg(target_os = "linux")]
+                own_contexts: RefCell::default(),
+                shell_load,
+                command_bar_load: Rc::default(),
+                next_id: Cell::new(0),
+                proxy,
+                blocker,
+                #[cfg(target_os = "linux")]
+                _private_data: private_data,
+            }),
+            bookmarks,
+            active: 0,
+            fullscreen: false,
+            page_fullscreen: false,
+            fullscreen_note: None,
+            #[cfg(windows)]
+            reopen: None,
+            shell_focused,
+            focused_at: Cell::new(Instant::now()),
+            late_focus: Cell::new(None),
+            shell_crashes: (0, Instant::now()),
+        };
+        #[cfg(windows)]
+        let left = if private { Vec::new() } else { reopen::left(platform::data_dir().as_deref()) };
+        let engine = app.settings.get().search;
+        // The addresses to open, and their spaces if these are known already.
+        let urls = arguments.into_iter().map(|argument| (None, argument));
+        #[cfg(windows)]
+        let urls = urls.chain(left.iter().flat_map(|left| left.tabs().map(|(space, url)| (space, url.to_owned()))));
+        let urls: Vec<(Option<SpaceId>, String)> =
+            urls.filter_map(|(space, url)| Some((space, address::resolve(&url, engine)?))).collect();
+        let mut active = 0;
+        let restore_all = app.settings.get().restore_tabs;
+        if let Some(session) = &app.session {
+            let Session { tabs, active: last, spaces, space, folders, last: last_tabs, splits, .. } = session.saved();
+            app.next_space = session.saved().next_space;
+            app.deleted_spaces = session.saved().deleted_spaces.clone();
+            app.spaces = spaces.clone();
+            app.space = *space;
+            app.folders = folders.clone();
+            let tabs = tabs.iter().filter(|tab| restore_all || tab.pinned);
+            // An empty tab is of no use next to the addresses to open, unless it is pinned.
+            if urls.is_empty() || tabs.clone().any(|tab| !tab.url.is_empty() || tab.pinned) {
+                app.tabs = tabs.map(|tab| app.factory.restore(tab)).collect();
+                if restore_all {
+                    let tab = |(space, index): (&SpaceId, &usize)| Some((*space, app.tabs.get(*index)?.id));
+                    app.last_tabs = last_tabs.iter().filter_map(tab).collect();
+                    let split = |SavedSplit { tabs, stacked, shares }: &SavedSplit| {
+                        let tabs = tabs.iter().filter_map(|index| Some(app.tabs.get(*index)?.id)).collect();
+                        Split::new(tabs, *stacked, shares.clone())
+                    };
+                    app.splits = splits.iter().map(split).filter(|split| split.tabs.len() > 1).collect();
+                }
+                active = *last;
+            }
+        }
+        for (space, url) in &urls {
+            match space {
+                Some(space) => app.enter_space(*space),
+                None => app.enter_space_for(url),
+            }
+            app.open_tab(Some(url))?;
+        }
+        #[cfg(windows)]
+        left.into_iter().for_each(reopen::Left::delete);
+        if urls.is_empty() {
+            if app.tabs.is_empty() || !restore_all {
+                app.open_tab(Some(START))?;
+                app.focus_address()?;
+            } else {
+                app.select(active.min(app.tabs.len() - 1))?;
+                if app.tabs[app.active].url == START {
+                    app.focus_address()?;
+                }
+            }
+        }
+        for space in app.deleted_spaces.clone() {
+            if let Err(error) = app.delete_logins(space) {
+                eprintln!("alp: cannot delete the logins of a space: {error}");
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        if app.session.is_some()
+            && let Err(error) = app.take_from_others(&folder)
+        {
+            eprintln!("alp: cannot take links from others: {error}");
+        }
+        Ok(app)
+    }
+}
+
+fn unix_time() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn main() {
+    #[cfg(not(target_os = "macos"))]
+    let small = match hand_over() {
+        Handover::Done => return,
+        Handover::Small => true,
+        Handover::None => false,
+    };
+    // macOS hands links to the running app.
+    #[cfg(target_os = "macos")]
+    let small = false;
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[cfg(windows)]
+    let app = platform::retry(|| App::new(&event_loop, small), |error| &**error);
+    #[cfg(not(windows))]
+    let app = App::new(&event_loop, small);
+    let mut app = match app {
+        Ok(app) => Some(app),
+        Err(error) => {
+            platform::show_error(&format!(
+                "Alp could not start.\n\n{error}\n\n{}",
+                platform::START_HINT
+            ));
+            return;
+        }
+    };
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        let Some(browser) = &mut app else { return };
+        let next = browser.update();
+        #[cfg(target_os = "linux")]
+        platform::wake_at(next);
+        *control_flow = ControlFlow::WaitUntil(next);
+        let keep_running = match event {
+            _ if browser.closing.is_some_and(|due| Instant::now() >= due) => Ok(false),
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => Ok(browser.waits_for_note()),
+            // On macOS, quitting from the menu ends the loop without closing the window.
+            Event::LoopDestroyed => Ok(false),
+            Event::WindowEvent { event, .. } => browser.window_event(event).map(|()| true),
+            Event::UserEvent(event) => {
+                let result = browser.handle(event);
+                browser.save_session(false);
+                result
+            }
+            #[cfg(target_os = "macos")]
+            Event::MainEventsCleared => browser.run_menu_commands(),
+            #[cfg(target_os = "macos")]
+            Event::Opened { urls } => {
+                let result = browser.open_from_others(urls.into_iter().map(String::from));
+                browser.save_session(false);
+                result.map(|()| true)
+            }
+            _ => Ok(true),
+        };
+        match keep_running {
+            Ok(true) => {
+                // Not every event is followed by another one that would look at this.
+                if let Some(due) = browser.closing {
+                    *control_flow = ControlFlow::WaitUntil(next.min(due));
+                }
+            }
+            Ok(false) => {
+                browser.note_last_changes();
+                browser.save_session(true);
+                browser.save_placement();
+                // The event loop exits the process without dropping its state, and the engines need
+                // a clean shutdown to save cookies.
+                #[cfg(windows)]
+                let (reopen, private) = (browser.reopen.take(), browser.private);
+                app = None;
+                *control_flow = ControlFlow::Exit;
+                #[cfg(windows)]
+                match reopen {
+                    // Its cookies are gone, and its addresses must not get into a file.
+                    Some(_) if private => platform::show_error(
+                        "Microsoft Edge WebView2, which displays the pages, stopped working.\n\n\
+                         The private window had to close.",
+                    ),
+                    Some(addresses) => restart(&addresses),
+                    None => {}
+                }
+            }
+            Err(error) => eprintln!("alp: {error}"),
+        }
+    });
+}
+

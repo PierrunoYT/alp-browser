@@ -1,0 +1,393 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! What WebKit asks and tells about the pages of a tab.
+
+use std::{cell::RefCell, ptr, rc::Rc};
+
+use block2::Block;
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+    rc::Retained,
+    runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
+};
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSEventModifierFlags, NSTextField};
+use objc2_foundation::{
+    NSError, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
+    NSURLErrorFailingURLErrorKey, NSURLRequest, ns_string,
+};
+use objc2_web_kit::{
+    WKBackForwardListItem, WKContentWorld, WKFrameInfo, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationType, WKUIDelegate, WKWebView,
+};
+use tao::event_loop::EventLoopProxy;
+
+use super::{
+    super::{
+        error_page,
+        rules::{TabScripts, Verdict, direction, judge_page, open_from_page},
+    },
+    Counter,
+    filter::{add_scripts, address, set_filter, set_filter_for_next_page},
+};
+use crate::{TabId, UserEvent, blocker::Blocker, engine};
+
+pub struct NavigationDelegateIvars {
+    pub inner: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
+    pub id: TabId,
+    pub proxy: EventLoopProxy<UserEvent>,
+    pub blocker: Rc<Blocker>,
+    pub scripts: TabScripts,
+    pub counter: Rc<Counter>,
+    /// The address of a blocked page whose notice is about to load, so that this is not blocked, too.
+    pub notice: RefCell<Option<String>>,
+    /// The entry of the page on screen in the history.
+    pub on_screen: RefCell<Option<Retained<WKBackForwardListItem>>>,
+}
+
+define_class!(
+    /// Reports which page is on screen, blocks its ads, and shows an error when one fails, which WebKit
+    /// leaves blank. The rest goes to wry's delegate.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = NavigationDelegateIvars]
+    pub struct NavigationDelegate;
+
+    unsafe impl NSObjectProtocol for NavigationDelegate {}
+
+    impl NavigationDelegate {
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            own || self.ivars().inner.respondsToSelector(selector)
+        }
+
+        #[unsafe(method(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _selector: Sel) -> *const AnyObject {
+            Retained::as_ptr(&self.ivars().inner).cast()
+        }
+    }
+
+    impl NavigationDelegate {
+        // WebKit has no public method for this. If a new version drops it, the toolbar shows no number.
+        #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
+        fn rules_applied(&self, _webview: &WKWebView, rules: &NSString, action: &NSObject, url: &NSURL) {
+            if !action.respondsToSelector(sel!(blockedLoad)) || !unsafe { msg_send![action, blockedLoad] } {
+                return;
+            }
+            let NavigationDelegateIvars { id, proxy, counter, .. } = self.ivars();
+            let url = url.absoluteString().map(|url| url.to_string()).unwrap_or_default();
+            let blocked = (url, rules.to_string());
+            // Several sets of rules can block the same request.
+            let last = counter.last.replace(blocked.clone());
+            if last.0 == blocked.0 && last.1 != blocked.1 {
+                return;
+            }
+            counter.count.set(counter.count.get() + 1);
+            if !counter.reported.replace(true) {
+                let _ = proxy.send_event(UserEvent::Blocked(*id));
+            }
+        }
+    }
+
+    unsafe impl WKNavigationDelegate for NavigationDelegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide(
+            &self,
+            webview: &WKWebView,
+            action: &WKNavigationAction,
+            decide: &Block<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            let NavigationDelegateIvars { inner, id, blocker, scripts, proxy, .. } = self.ivars();
+            // The page itself starts over with its own scripts, and a new window has none of these.
+            let is_page = unsafe { action.targetFrame() }.map(|frame| unsafe { frame.isMainFrame() });
+            let url = unsafe { action.request() }.URL().and_then(|url| url.absoluteString());
+            let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
+            let held = unsafe { action.modifierFlags() };
+            if is_link
+                && !held.contains(NSEventModifierFlags::Command)
+                && let Some(url) = url.as_ref().map(|url| url.to_string())
+                && (held.contains(NSEventModifierFlags::Shift)
+                    || is_page == Some(true) && blocker.leaves_pinned(*id, &url))
+                // WebKit decides about other addresses, such as those of files, which websites must not open.
+                && (url.starts_with("https://") || url.starts_with("http://"))
+            {
+                decide.call((WKNavigationActionPolicy::Cancel,));
+                let _ = proxy.send_event(UserEvent::PeekAt(*id, url));
+                return;
+            }
+            match (is_page, url.map(|url| url.to_string())) {
+                (Some(false), Some(url)) => {
+                    if let Some(page) = address(webview) {
+                        add_scripts(webview, scripts, blocker, &page, &url);
+                    }
+                }
+                (Some(true), Some(url)) if self.replace_page(webview, action, &url) => {
+                    decide.call((WKNavigationActionPolicy::Cancel,));
+                    return;
+                }
+                // WebKit hides elements by the rules it has when it asks for the page, before it starts.
+                (Some(true), Some(url))
+                    if !unsafe { action.shouldPerformDownload() } && !scripts.borrow().is_for(*id, &url) =>
+                {
+                    set_filter(webview, *id, scripts, blocker, &url);
+                }
+                _ => {}
+            }
+            unsafe {
+                inner.webView_decidePolicyForNavigationAction_decisionHandler(webview, action, decide);
+            }
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn started(&self, webview: &WKWebView, navigation: Option<&WKNavigation>) {
+            let NavigationDelegateIvars { inner, .. } = self.ivars();
+            if inner.respondsToSelector(sel!(webView:didStartProvisionalNavigation:)) {
+                unsafe { inner.webView_didStartProvisionalNavigation(webview, navigation) };
+            }
+            set_filter_for_next_page(webview, self.ivars());
+        }
+
+        #[unsafe(method(webView:didReceiveServerRedirectForProvisionalNavigation:))]
+        fn redirected(&self, webview: &WKWebView, _navigation: Option<&WKNavigation>) {
+            set_filter_for_next_page(webview, self.ivars());
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn committed(&self, webview: &WKWebView, navigation: Option<&WKNavigation>) {
+            let NavigationDelegateIvars { inner, id, proxy, counter, notice, on_screen, .. } = self.ivars();
+            *on_screen.borrow_mut() = unsafe { webview.backForwardList().currentItem() };
+            // The notice stands for one blocked request.
+            counter.count.set(notice.take().is_some().into());
+            unsafe { inner.webView_didCommitNavigation(webview, navigation) };
+            if let Some(url) = unsafe { webview.URL() }.and_then(|url| url.absoluteString()) {
+                let _ = proxy.send_event(UserEvent::Committed(*id, url.to_string()));
+            }
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn failed(&self, webview: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+            // Pages also "fail" when the user stops them or when they turn into a download.
+            let network = error.domain().isEqualToString(unsafe { NSURLErrorDomain });
+            if !network || error.code() == NSURLErrorCancelled {
+                return;
+            }
+            let address = error
+                .userInfo()
+                .objectForKey(unsafe { NSURLErrorFailingURLErrorKey })
+                .and_then(|url| url.downcast::<NSURL>().ok());
+            if let Some(address) = address {
+                if let Some(url) = address.absoluteString() {
+                    let NavigationDelegateIvars { id, proxy, .. } = self.ivars();
+                    let _ = proxy.send_event(UserEvent::Failed(*id, url.to_string()));
+                }
+                show_page_error(webview, &address, &error.localizedDescription().to_string());
+            }
+        }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn crashed(&self, webview: &WKWebView) {
+            if let Some(address) = unsafe { webview.URL() } {
+                if let Some(url) = address.absoluteString() {
+                    let NavigationDelegateIvars { id, proxy, .. } = self.ivars();
+                    let _ = proxy.send_event(UserEvent::Failed(*id, url.to_string()));
+                }
+                show_page_error(webview, &address, "The page crashed.");
+            }
+        }
+    }
+);
+
+impl NavigationDelegate {
+    pub fn new(mtm: MainThreadMarker, ivars: NavigationDelegateIvars) -> Retained<Self> {
+        let delegate = Self::alloc(mtm).set_ivars(ivars);
+        unsafe { msg_send![super(delegate), init] }
+    }
+
+    /// Loads a notice or a cleaner address in place of a page, if the ad blocker wants that. Returns whether
+    /// it does.
+    fn replace_page(&self, webview: &WKWebView, action: &WKNavigationAction, url: &str) -> bool {
+        let NavigationDelegateIvars { id, proxy, blocker, notice, on_screen, .. } = self.ivars();
+        if notice.borrow().as_deref() == Some(url) {
+            return false;
+        }
+        let request = unsafe { action.request() };
+        let method = request.HTTPMethod().map_or("GET".to_owned(), |method| method.to_string());
+        match judge_page(blocker, url, &method) {
+            Verdict::Show => false,
+            Verdict::Block => {
+                if unsafe { action.navigationType() } == WKNavigationType::BackForward {
+                    let history = unsafe { webview.backForwardList() };
+                    let item_at = |index: i32| unsafe { history.itemAtIndex(index as isize) };
+                    let is_shown = |index| Some(item_at(index)? == *on_screen.borrow().as_ref()?);
+                    if let Some(next) = direction(is_shown).and_then(item_at) {
+                        unsafe { webview.goToBackForwardListItem(&next) };
+                        return true;
+                    }
+                }
+                *notice.borrow_mut() = Some(url.to_owned());
+                let _ = proxy.send_event(UserEvent::Failed(*id, url.to_owned()));
+                let html = NSString::from_str(engine::BLOCKED_PAGE);
+                unsafe { webview.loadSimulatedRequest_responseHTMLString(&request, &html) };
+                true
+            }
+            Verdict::Clean(clean) => {
+                if method != "GET" {
+                    return false;
+                }
+                let source = unsafe { action.sourceFrame() };
+                let opener = source.as_ref().and_then(|frame| unsafe { frame.webView() });
+                let is_popup = opener.is_some_and(|opener| *opener != *webview);
+                // The tab has the address beforehand if Alp asked for it.
+                if !is_popup && address(webview).as_deref() == Some(url) {
+                    let Some(clean) = NSURL::URLWithString(&NSString::from_str(&clean)) else { return false };
+                    unsafe { webview.loadRequest(&NSURLRequest::requestWithURL(&clean)) };
+                    return true;
+                }
+                // Links that hide where the visit comes from stay as they are.
+                let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated
+                    && source.is_some_and(|frame| unsafe { frame.isMainFrame() })
+                    && request.valueForHTTPHeaderField(ns_string!("Referer")).is_some();
+                let replaces = is_popup || is_link;
+                if replaces {
+                    unsafe {
+                        webview.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                            &NSString::from_str(&open_from_page(&clean)),
+                            None,
+                            &WKContentWorld::defaultClientWorld(self.mtm()),
+                            None,
+                        );
+                    }
+                }
+                replaces
+            }
+        }
+    }
+}
+
+/// Keeps the address, so that reloading tries it again.
+fn show_page_error(webview: &WKWebView, address: &NSURL, reason: &str) {
+    let host = address.host().map(|host| host.to_string()).unwrap_or_default();
+    let html = error_page(&host, reason);
+    let request = NSURLRequest::requestWithURL(address);
+    unsafe {
+        webview.loadSimulatedRequest_responseHTMLString(&request, &NSString::from_str(&html))
+    };
+}
+
+pub struct UiDelegateIvars {
+    inner: Retained<ProtocolObject<dyn WKUIDelegate>>,
+    id: TabId,
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+define_class!(
+    /// Shows JavaScript dialogs, which wry leaves out. The rest goes to wry's delegate.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = UiDelegateIvars]
+    pub struct UiDelegate;
+
+    unsafe impl NSObjectProtocol for UiDelegate {}
+
+    impl UiDelegate {
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, selector: Sel) -> bool {
+            let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            own || self.ivars().inner.respondsToSelector(selector)
+        }
+
+        #[unsafe(method(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _selector: Sel) -> *const AnyObject {
+            Retained::as_ptr(&self.ivars().inner).cast()
+        }
+    }
+
+    unsafe impl WKUIDelegate for UiDelegate {
+        #[unsafe(method(webViewDidClose:))]
+        fn closed(&self, _webview: &WKWebView) {
+            let _ = self.ivars().proxy.send_event(UserEvent::Closed(self.ivars().id));
+        }
+
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn alert(
+            &self,
+            _webview: &WKWebView,
+            message: &NSString,
+            frame: &WKFrameInfo,
+            done: &Block<dyn Fn()>,
+        ) {
+            dialog(self.mtm(), frame, message, false).runModal();
+            done.call(());
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn confirm(
+            &self,
+            _webview: &WKWebView,
+            message: &NSString,
+            frame: &WKFrameInfo,
+            done: &Block<dyn Fn(Bool)>,
+        ) {
+            let answer = dialog(self.mtm(), frame, message, true).runModal();
+            done.call((Bool::new(answer == NSAlertFirstButtonReturn),));
+        }
+
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn prompt(
+            &self,
+            _webview: &WKWebView,
+            message: &NSString,
+            default: Option<&NSString>,
+            frame: &WKFrameInfo,
+            done: &Block<dyn Fn(*mut NSString)>,
+        ) {
+            let mtm = self.mtm();
+            let dialog = dialog(mtm, frame, message, true);
+            let field = NSTextField::initWithFrame(
+                NSTextField::alloc(mtm),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(280.0, 24.0)),
+            );
+            field.setStringValue(default.unwrap_or(ns_string!("")));
+            dialog.setAccessoryView(Some(&field));
+            dialog.window().setInitialFirstResponder(Some(&field));
+            if dialog.runModal() == NSAlertFirstButtonReturn {
+                done.call((Retained::as_ptr(&field.stringValue()).cast_mut(),));
+            } else {
+                done.call((ptr::null_mut(),));
+            }
+        }
+    }
+);
+
+impl UiDelegate {
+    pub fn new(
+        mtm: MainThreadMarker,
+        inner: Retained<ProtocolObject<dyn WKUIDelegate>>,
+        id: TabId,
+        proxy: EventLoopProxy<UserEvent>,
+    ) -> Retained<Self> {
+        let delegate = Self::alloc(mtm).set_ivars(UiDelegateIvars { inner, id, proxy });
+        unsafe { msg_send![super(delegate), init] }
+    }
+}
+
+/// Names the site, so that a page cannot pass its dialog off as one of Alp's.
+fn dialog(
+    mtm: MainThreadMarker,
+    frame: &WKFrameInfo,
+    message: &NSString,
+    can_cancel: bool,
+) -> Retained<NSAlert> {
+    let host = unsafe { frame.securityOrigin().host() }.to_string();
+    let site = if host.is_empty() { "This page" } else { &host };
+    let dialog = NSAlert::new(mtm);
+    dialog.setMessageText(&NSString::from_str(&format!("{site} says")));
+    dialog.setInformativeText(message);
+    dialog.addButtonWithTitle(ns_string!("OK"));
+    if can_cancel {
+        dialog.addButtonWithTitle(ns_string!("Cancel"));
+    }
+    dialog
+}

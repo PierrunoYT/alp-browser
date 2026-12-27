@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<!--
+  Copyright (C) 2026 PierrunoYT
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>New tab</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #fbf9f7;
+    --field: #eee8e4;
+    --text: #2b211c;
+    --muted: #6d5d54;
+    --accent: #1f4fe0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #2b2522;
+      --field: #1b1715;
+      --text: #f3ebe6;
+      --muted: #b3a49b;
+      --accent: #8aa4ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; margin: 0; padding: 24px 24px 12vh;
+    background: var(--page); color: var(--text); font: 16px "Segoe UI", system-ui, sans-serif;
+  }
+  svg { width: 96px; height: 96px; }
+  h1 { margin: 12px 0 28px; font-size: 28px; font-weight: 600; }
+  form { width: 100%; max-width: 560px; }
+  input {
+    width: 100%; height: 48px; padding: 0 22px; border: 0; border-radius: 24px; outline: 0;
+    -webkit-appearance: none; appearance: none; background: var(--field); color: inherit; font: inherit;
+  }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  input:focus, a:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  p { max-width: 560px; margin: 20px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; text-align: center; }
+  ul {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 174px)); gap: 8px; justify-content: center;
+    width: 100%; max-width: 720px; margin: 32px 0 0; padding: 0; list-style: none;
+  }
+  ul:empty { display: none; }
+  a {
+    display: block; overflow: hidden; padding: 10px 14px; border-radius: 8px; background: var(--field);
+    color: inherit; font-size: 14px; text-decoration: none; text-overflow: ellipsis; white-space: nowrap;
+  }
+  a:hover { color: var(--accent); }
+</style>
+{logo}
+<h1>Alp</h1>
+<!-- Alp adds the search engine after the page has loaded. A search before that waits for it. -->
+<form id="search" role="search" onsubmit="if (!('ready' in this.dataset)) { this.dataset.waiting = ''; return false; }">
+  <input id="query" aria-label="Search the web" placeholder="Search the web" autocomplete="off" required>
+</form>
+<p id="private" hidden>This window is private. When you close it, Alp forgets its pages, cookies and logins. Bookmarks, downloads and changed settings stay. Websites and your network still see your visits.</p>
+<ul id="bookmarks" aria-label="Bookmarks"></ul>
+</html>

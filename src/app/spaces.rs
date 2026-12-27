@@ -1,0 +1,251 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! Spaces, and what websites keep in them.
+
+use std::time::Instant;
+
+use wry::WebView;
+
+use crate::{
+    App, platform,
+    session::{Space, SpaceId},
+    start::START,
+    tab::TabId,
+    unix_time,
+};
+
+impl App {
+    /// Whether the sidebar shows one space at a time. The tabs at the top belong to all of them.
+    pub fn has_spaces(&self) -> bool {
+        self.settings.get().sidebar && !self.small
+    }
+
+    pub fn select_space(&mut self, space: SpaceId) -> wry::Result<()> {
+        if self.space == space || !self.spaces.iter().any(|other| other.id == space) {
+            return Ok(());
+        }
+        self.space = space;
+        let last = self.last_tabs.get(&space).and_then(|id| self.position(*id));
+        let is_here = |index: &usize| self.tabs[*index].favorite || self.tabs[*index].space == space;
+        let own = || self.shown_tabs().into_iter().find(|index| !self.tabs[*index].favorite);
+        match last.filter(is_here).or_else(own) {
+            Some(index) => self.select(index),
+            None => {
+                self.open_tab(Some(START))?;
+                self.focus_address()
+            }
+        }
+    }
+
+    pub fn take_space_number(&mut self) -> SpaceId {
+        // The data of a deleted space may still be there, so its number must not come back. The time makes sure of
+        // that even if the file with the last number was lost.
+        let id = self.next_space.max(unix_time() as SpaceId);
+        self.next_space = id + 1;
+        id
+    }
+
+    pub fn add_space(&mut self) -> wry::Result<()> {
+        let id = self.take_space_number();
+        self.spaces.push(Space::new(id, format!("Space {}", self.spaces.len() + 1)));
+        self.select_space(id)?;
+        self.call_shell("editSpace", &id)
+    }
+
+    /// Closes the tabs of a space for the user, except for the last space.
+    pub fn remove_space(&mut self, id: SpaceId) -> wry::Result<()> {
+        let Some(place) = self.spaces.iter().position(|space| space.id == id) else { return Ok(()) };
+        if self.spaces.len() == 1 {
+            return Ok(());
+        }
+        if self.space == id {
+            let next = if place == 0 { 1 } else { place - 1 };
+            self.select_space(self.spaces[next].id)?;
+        }
+        let rest = self.space;
+        // Those that every space shows stay.
+        for tab in self.tabs.iter_mut().filter(|tab| tab.favorite && tab.space == id) {
+            tab.space = rest;
+        }
+        let tabs: Vec<TabId> = self.tabs.iter().filter(|tab| tab.space == id).map(|tab| tab.id).collect();
+        for tab in tabs.into_iter().rev() {
+            if let Some(index) = self.position(tab) {
+                self.close_for_user(index)?;
+            }
+        }
+        let logins = self.spaces.iter().find(|space| space.id == id).map(Space::login_number);
+        let logins = logins.filter(|logins| self.used_logins().contains(logins));
+        self.spaces.retain(|space| space.id != id);
+        // If something fails, the next start tries again.
+        self.deleted_spaces.extend(logins);
+        self.folders.retain(|folder| folder.space != id);
+        self.last_tabs.remove(&id);
+        // Other windows have spaces of their own, but the rules are those of the main one.
+        if self.session.is_some()
+            && let Err(error) = self.routes.remove_space(id)
+        {
+            eprintln!("alp: cannot change the rules for links: {error}");
+        }
+        for index in 0..self.tabs.len() {
+            // Favorites of that space.
+            self.use_logins_of_space(index)?;
+        }
+        self.render()?;
+        let Some(logins) = logins else { return Ok(()) };
+        self.save_session(false);
+        // WebKit does not delete a store that it has used since the start, but empties it.
+        #[cfg(target_os = "macos")]
+        {
+            self.clear_unused_logins(Some(logins))
+        }
+        // This would end the downloads of closed pages, so it has to wait for the next start.
+        #[cfg(windows)]
+        if !self.closed_pages.is_empty() {
+            return Ok(());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.clearing.clear();
+            self.delete_logins(logins)
+        }
+    }
+
+    /// Deletes the data of the websites in a space that has no page now, or in all those without their own logins.
+    fn clear_unused_logins(&mut self, space: Option<SpaceId>) -> wry::Result<()> {
+        let page = self.factory.build_page(self.factory.new_id(), None, None, space)?;
+        // Nobody should see it or type there.
+        page.webview.set_visible(false)?;
+        let focused =
+            if self.shell_focused.get() { &self.factory.shell } else { self.tabs[self.active].webview() };
+        self.focus_webview(focused)?;
+        platform::clear_site_data(&page.webview)?;
+        self.clearing.push((Instant::now(), page));
+        Ok(())
+    }
+
+    /// The logins that websites have kept apart for spaces, also if the user has turned that off again.
+    fn used_logins(&self) -> Vec<SpaceId> {
+        let spaces = self.spaces.iter().filter(|space| self.has_own_logins && (space.own_logins || space.had_logins));
+        spaces.map(Space::login_number).collect()
+    }
+
+    /// Deletes what websites have kept in a space with its own logins. Its pages must be gone.
+    pub fn delete_logins(&mut self, space: SpaceId) -> wry::Result<()> {
+        #[cfg(windows)]
+        {
+            // WebView2 only deletes a profile through one of its pages.
+            let page = self.factory.build_page(self.factory.new_id(), None, None, Some(space))?;
+            platform::delete_logins(&page.webview)?;
+            self.deleted_spaces.retain(|deleted| *deleted != space);
+        }
+        #[cfg(target_os = "linux")]
+        self.factory.own_contexts.borrow_mut().remove(&space);
+        #[cfg(not(windows))]
+        {
+            self.deleting += 1;
+            platform::delete_logins(space, self.deletions.0.clone());
+        }
+        Ok(())
+    }
+
+    /// Takes note of the logins that are gone, and tries again with those that were still in use.
+    #[cfg(not(windows))]
+    pub fn finish_deletions(&mut self) -> wry::Result<()> {
+        while let Ok((space, is_gone)) = self.deletions.1.try_recv() {
+            self.deleting -= 1;
+            if is_gone {
+                self.deleted_spaces.retain(|deleted| *deleted != space);
+                self.save_session(false);
+            } else if self.deletion_tries > 0 {
+                self.deletion_tries -= 1;
+                self.delete_logins(space)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The address and page of the active tab, if it shows a website.
+    pub fn active_site(&self) -> Option<(url::Url, &WebView)> {
+        let tab = &self.tabs[self.active];
+        let url = url::Url::parse(&tab.lasting_url()?).ok()?;
+        matches!(url.scheme(), "http" | "https").then_some((url, tab.webview()))
+    }
+
+    pub fn clear_this_site(&self) -> wry::Result<()> {
+        let Some((url, page)) = self.active_site() else { return Ok(()) };
+        if let Err(error) = platform::clear_data_of_site(page, &url) {
+            eprintln!("alp: cannot delete the data of a site: {error}");
+            return self.notify("Could not delete the data of this site");
+        }
+        self.notify("Deleted the cookies and data of this site. Reload to see it without them.")
+    }
+
+    /// Deletes the cookies and other data of all websites, in every space.
+    pub fn clear_site_data(&mut self) -> wry::Result<()> {
+        if self.private {
+            return platform::clear_site_data(self.tabs[self.active].webview());
+        }
+        // All pages without own logins share their data. On Windows, the toolbar has a profile of its own.
+        let spaces = self.used_logins().into_iter().map(Some);
+        for space in std::iter::once(None).chain(spaces) {
+            let open = self.tabs.iter().filter(|tab| tab.logins == space).find_map(|tab| tab.page.as_ref());
+            match open {
+                Some(page) => platform::clear_site_data(&page.webview)?,
+                None => self.clear_unused_logins(space)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts a favorite, which was in all spaces, into the one where the user sees it.
+    pub fn bring_into(&mut self, index: usize, space: SpaceId) -> wry::Result<()> {
+        self.tabs[index].space = space;
+        let id = self.tabs[index].id;
+        let is_elsewhere = |other: &TabId| {
+            let other = self.position(*other).map(|index| &self.tabs[index]);
+            other.is_some_and(|other| !other.favorite && other.space != space)
+        };
+        if self.split_of(id).is_some_and(|split| split.tabs.iter().any(is_elsewhere)) {
+            self.leave_split(id);
+        }
+        self.use_logins_of_space(index)
+    }
+
+    pub fn move_to_space(&mut self, index: usize, space: SpaceId) -> wry::Result<()> {
+        let tab = &self.tabs[index];
+        if tab.favorite || tab.space == space || !self.spaces.iter().any(|other| other.id == space) {
+            return Ok(());
+        }
+        let id = tab.id;
+        if self.behind_peek() == Some(index) {
+            // This closes the page in front.
+            self.select(index)?;
+        }
+        let Some(index) = self.position(id) else { return Ok(()) };
+        if index == self.active {
+            let behind = self.behind_peek();
+            // A page that the user only had a look at becomes a tab.
+            self.tabs[index].peek_of = None;
+            match behind {
+                Some(behind) => self.select(behind)?,
+                // This space goes on with another tab.
+                None => {
+                    self.leave(index)?;
+                }
+            }
+        }
+        let index = self.position(id).expect("leaving a tab does not close it");
+        let was_beside = self.on_screen().contains(&index);
+        self.leave_split(id);
+        self.tabs[index].space = space;
+        self.tabs[index].folder = None;
+        self.use_logins_of_space(index)?;
+        if was_beside {
+            self.show_pages()?;
+            self.layout()?;
+        }
+        self.render()
+    }
+}

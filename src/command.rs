@@ -1,0 +1,414 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! What the user can ask for.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    TabId,
+    bookmarks::Bookmark,
+    boosts::Boost,
+    capture, media, notes,
+    session::{FolderId, Space, SpaceId},
+    settings::SearchEngine,
+    split::Side,
+};
+
+/// Something the user asked for, from the shell page or a keyboard shortcut.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum Command {
+    /// The shell page has loaded and can be rendered.
+    Ready,
+    /// Closes the window. The entry that macOS offers for this does not wait for the end of a note.
+    #[cfg(target_os = "macos")]
+    Quit,
+    NewTab,
+    /// The mouse is down on the button for that.
+    PressNewTab,
+    /// The user has clicked it, which closes the command bar if that was open.
+    ClickNewTab,
+    /// Opens a window that forgets everything when it is closed.
+    NewPrivateWindow,
+    SelectTab(TabId),
+    /// Selects a tab instead of opening its page here, and closes this tab if it is a new one.
+    SwitchToTab(TabId),
+    SelectTabAt(usize),
+    SelectLastTab,
+    NextTab,
+    PreviousTab,
+    /// Goes to the tab that was used last, or further back if this comes again right away.
+    NextRecentTab {
+        backwards: bool,
+    },
+    /// Whether that goes by the last use, rather than by the order of the tabs.
+    UseRecentTabs(bool),
+    ShowDeveloperTools,
+    /// Shows the source of the active page in a new tab. WebKit has no such view.
+    #[cfg(windows)]
+    ViewSource,
+    /// Whether all websites have a button for the developer tools.
+    SetDeveloperMode(bool),
+    /// Controls what a tab plays.
+    ControlMedia {
+        id: TabId,
+        action: media::Action,
+    },
+    ClosePlayer(TabId),
+    /// Whether a video goes on in a small window when the user leaves its tab.
+    FloatVideos(bool),
+    /// Saves a picture of the page.
+    Capture(capture::Kind),
+    /// Moves a tab to another place, counted from zero.
+    MoveTab {
+        id: TabId,
+        index: usize,
+    },
+    /// Moves the active tab by one place.
+    MoveActiveTab {
+        backwards: bool,
+    },
+    /// Mutes a tab, or the active one without an ID. Does the opposite if it is muted.
+    ToggleMute(Option<TabId>),
+    CloseTab(TabId),
+    CloseActiveTab,
+    ReopenTab,
+    /// Undoes the last closing or moving of tabs.
+    Undo,
+    /// Opens an empty tab, also where `NewTab` opens the command bar.
+    OpenStartPage,
+    /// Opens the address of a tab once more, next to it. Without an ID, that of the active one.
+    DuplicateTab(Option<TabId>),
+    CloseOtherTabs(TabId),
+    CloseTabsToRight(TabId),
+    /// Keeps a tab in front of the others, or stops that.
+    TogglePin(TabId),
+    /// Shows a tab in every space, or only pins it to its own one.
+    ToggleFavorite(TabId),
+    /// Goes back to the page that the user has pinned.
+    BackToPinned(TabId),
+    /// Pins the page on screen in place of the one before.
+    ReplacePinned(TabId),
+    SelectSpace(SpaceId),
+    SelectSpaceAt(usize),
+    SelectNextSpace {
+        backwards: bool,
+    },
+    /// Copies the address of the active page, or a link to it.
+    CopyAddress {
+        markdown: bool,
+    },
+    /// Copies links to the tabs in a folder, or in the space on screen.
+    CopyLinks(Option<FolderId>),
+    /// Copies links to all tabs, by space and folder.
+    CopySpaces,
+    /// Copies the space on screen, a folder or the split view on screen for somebody else.
+    ShareSpace,
+    ShareFolder(FolderId),
+    ShareSplit,
+    MuteAll(bool),
+    /// Makes a space and shows it.
+    AddSpace,
+    EditSpace(Space),
+    /// Closes the tabs of a space, too.
+    RemoveSpace(SpaceId),
+    MoveToSpace {
+        id: TabId,
+        space: SpaceId,
+    },
+    /// Pins a tab in a new folder.
+    AddFolder(TabId),
+    /// Moves a pinned tab to a folder, or out of it.
+    MoveToFolder {
+        id: TabId,
+        folder: Option<FolderId>,
+    },
+    /// Lets the user change the name and icon of a tab, or of the active one without an ID.
+    AskForTabName(Option<TabId>),
+    RenameTab {
+        id: TabId,
+        name: String,
+        icon: String,
+    },
+    /// Opens or closes a folder.
+    ToggleFolder(FolderId),
+    ShowFolderMenu(FolderId),
+    /// Lets the user type another name.
+    AskForFolderName(FolderId),
+    RenameFolder {
+        id: FolderId,
+        name: String,
+    },
+    /// Its tabs and folders stay.
+    RemoveFolder(FolderId),
+    AddFolderInside(FolderId),
+    /// Adds a folder with the open pull requests of somebody on GitHub.
+    AddLiveFolder(String),
+    OpenLive(String),
+    /// Shows the calendar at this address in the sidebar, or none for an empty one.
+    SetCalendar(String),
+    /// Shows the page in the language of the user.
+    Translate,
+    /// Chooses the language model, or none with an empty address.
+    SetModel {
+        address: String,
+        name: String,
+        key: String,
+    },
+    AskAboutPage(String),
+    /// Lets the language model sort the open tabs into folders, or name the one on screen.
+    TidyTabs,
+    NameTab,
+    /// Downloads the extension at this address in a store.
+    #[cfg(windows)]
+    AddExtension(String),
+    /// Runs an extension, or its new version.
+    #[cfg(windows)]
+    AcceptExtension(String),
+    #[cfg(windows)]
+    EnableExtension {
+        id: String,
+        enabled: bool,
+    },
+    #[cfg(windows)]
+    RemoveExtension(String),
+    /// Shows the window of an extension, or its options.
+    #[cfg(windows)]
+    OpenExtension {
+        id: String,
+        options: bool,
+    },
+    /// Moves a folder into another one, or out of all.
+    MoveFolder {
+        id: FolderId,
+        parent: Option<FolderId>,
+    },
+    /// Opens or closes all folders of the space on screen.
+    OpenAllFolders(bool),
+    /// Closes the tabs of the space that are not pinned.
+    CloseUnpinned,
+    /// Lets the user choose what to show on this side of the active tab.
+    AddToSplit(Side),
+    /// Gives the active tab another place in its split.
+    MoveInSplit {
+        backwards: bool,
+    },
+    /// Gives the active tab more or less room in its split.
+    ResizeInSplit {
+        larger: bool,
+    },
+    /// Gives all tabs of the split on screen the same room.
+    EvenSplit,
+    /// Shows a tab next to the active one.
+    SplitWith(TabId),
+    /// Makes a tab of the page that the user has a look at.
+    KeepPeek,
+    /// Shows that page next to the one with its link.
+    SplitPeek,
+    /// Changes the look of a site.
+    SetBoost {
+        site: String,
+        boost: Boost,
+    },
+    /// Copies a boost as a text for somebody else.
+    ShareBoost {
+        site: String,
+        boost: Boost,
+    },
+    /// The user goes on in the toolbar, such as with a click.
+    ToolbarFocused,
+    /// Opens a tab from the archive again.
+    OpenArchived(String),
+    /// After how many hours to archive tabs, or never.
+    ArchiveAfter(Option<u32>),
+    /// Whether to open links of other programs in small windows.
+    #[cfg(not(target_os = "macos"))]
+    UseSmallWindows(bool),
+    /// After how many hours without use small windows close, or never.
+    #[cfg(not(target_os = "macos"))]
+    CloseSmallWindowsAfter(Option<u32>),
+    /// Opens links of other programs to this site in a space.
+    AddRoute {
+        site: String,
+        space: SpaceId,
+    },
+    RemoveRoute(String),
+    /// Adds a search on a site. The address has `%s` in place of the text.
+    AddSearch {
+        name: String,
+        address: String,
+    },
+    RemoveSearch(String),
+    /// Whether the user presses keys for a new shortcut, which then do nothing else.
+    RecordShortcut(bool),
+    /// Gives an action another shortcut, or none for an empty text.
+    SetShortcut {
+        id: String,
+        keys: String,
+    },
+    ResetShortcut(String),
+    /// Whether links to other sites open as a preview in pinned tabs.
+    PeekFromPinned(bool),
+    /// Moves the page of a small window to the main one.
+    #[cfg(not(target_os = "macos"))]
+    MoveToMain,
+    /// Shows a tab alone again.
+    LeaveSplit(TabId),
+    /// Puts the tabs of a split above each other, or side by side again.
+    TurnSplit(TabId),
+    /// Shows what the user can do with a tab.
+    ShowTabMenu(TabId),
+    Navigate(String),
+    Back,
+    Forward,
+    Reload,
+    /// Asks the site for everything again, also for what is in the cache.
+    ReloadWithoutCache,
+    Stop,
+    FocusAddress,
+    ToggleFullscreen,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    Print,
+    /// Adds the active page to the bookmarks, or removes it.
+    ToggleBookmark,
+    /// Shows a list in place of the page, or hides it again.
+    TogglePanel(Panel),
+    HidePanel,
+    SearchPanel(String),
+    RemoveItem(String),
+    RenameBookmark {
+        url: String,
+        title: String,
+    },
+    /// Forgets the visits of the last hours, or everything.
+    ClearHistory {
+        hours: Option<u32>,
+    },
+    /// Deletes the cookies and everything else that websites keep.
+    ClearSiteData,
+    /// Blocks ads on the site of the active page, or allows them.
+    ToggleBlocking,
+    /// Blocks ads, except on the allowed sites, or nowhere.
+    EnableBlocking(bool),
+    /// Replaces the user's own rules for the ad blocker.
+    SetRules(String),
+    AddList(String),
+    RemoveList(String),
+    /// Shows what the user can do about the site of the active page.
+    ShowSiteMenu,
+    /// Deletes the cookies and other data of that site.
+    ClearThisSite,
+    /// Lets that site ask again for the camera and other things.
+    #[cfg(windows)]
+    ForgetPermissions,
+    /// Lets the user click an element of the page to hide it from now on, or stops that.
+    PickElement,
+    SetSearchEngine(SearchEngine),
+    /// Adds the bookmarks from a file of another browser.
+    ImportBookmarks(Vec<Bookmark>),
+    /// Takes over what the user has in the browser with this name.
+    ImportFrom(String),
+    /// Shares bookmarks, spaces and more with other devices through a folder.
+    ShareWithDevices {
+        folder: String,
+        password: String,
+    },
+    StopSharing,
+    /// Saves the bookmarks in a file for other browsers.
+    ExportBookmarks,
+    /// Whether to look for new versions of Alp.
+    CheckVersion(bool),
+    /// Whether to open the tabs of the last time at the start.
+    RestoreTabs(bool),
+    /// Whether to show the bookmarks below the address bar.
+    ShowBookmarksBar(bool),
+    ToggleBookmarksBar,
+    /// Whether to show the tabs and the address bar in a sidebar.
+    ShowSidebar(bool),
+    /// Hides the sidebar, or shows it again.
+    ToggleSidebar,
+    /// Sets the width of the sidebar in logical pixels. `done` tells that the user has let it go.
+    ResizeSidebar {
+        width: f64,
+        done: bool,
+    },
+    /// Has the system open links with Alp.
+    BecomeDefaultBrowser,
+    /// Keeps a download that could harm the computer.
+    #[cfg(windows)]
+    KeepDownload(std::path::PathBuf),
+    /// Shows a downloaded file in its folder.
+    ShowDownload(std::path::PathBuf),
+    /// Asks for a small picture of a capture.
+    ShowPreview(std::path::PathBuf),
+    OpenCapture(std::path::PathBuf),
+    /// Starts a note, or one with a picture.
+    AddNote,
+    /// Starts a note with a link to the page.
+    AddNoteWithPage,
+    AddNoteWithCapture(std::path::PathBuf),
+    ShowNote(String),
+    SaveNote(notes::Note),
+    /// The toolbar has sent what the user has written last.
+    NoteFinished,
+    DeleteNote(String),
+    /// Opens the page with the latest version.
+    ShowNewVersion,
+    OpenInNewTab(String),
+    /// Asks for pages that fit the text in the address bar.
+    Suggest(String),
+    /// Shows that many logical pixels of suggestions below the toolbar, in front of the page.
+    ResizeSuggestions(f64),
+    /// The page of the command bar has loaded.
+    BarReady,
+    /// Asks for what fits the text in the command bar.
+    AskCommandBar(String),
+    ResizeCommandBar(f64),
+    HideCommandBar,
+    /// Does what the command bar has offered at this place.
+    TakeOffer(usize),
+    /// Shows the field for finding text in the page. WebView2 has its own.
+    #[cfg(not(windows))]
+    ShowFind,
+    #[cfg(not(windows))]
+    Find(FindQuery),
+    /// Goes to the next match, or to the previous one.
+    #[cfg(not(windows))]
+    FindAgain {
+        backwards: bool,
+    },
+    #[cfg(not(windows))]
+    StopFind,
+}
+
+#[cfg(not(windows))]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct FindQuery {
+    pub text: String,
+    pub backwards: bool,
+    /// Whether to go on from the current match, rather than to check whether it still matches.
+    pub again: bool,
+}
+
+/// A list that the toolbar can show in place of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Panel {
+    Bookmarks,
+    History,
+    Downloads,
+    Archive,
+    Captures,
+    Notes,
+    /// The tabs of all spaces.
+    AllTabs,
+    Boost,
+    /// Questions about the page to a language model.
+    Ask,
+    AdBlocking,
+    Settings,
+}

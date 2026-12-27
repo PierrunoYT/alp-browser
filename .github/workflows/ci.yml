@@ -1,0 +1,303 @@
+# Copyright (C) 2026 PierrunoYT
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+name: CI
+
+on:
+  push:
+    # release.yml publishes the packages built here.
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      # Each system compiles its own module, so one failure says nothing about the others.
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Windows, runner: windows-latest }
+          - { system: macOS, runner: macos-latest }
+          # Machines of instabox.sh are paid, but faster. They have Ubuntu 24.04 and no Windows.
+          - { system: Linux, runner: instabox-medium }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev
+      - name: Update Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: node tests/calendar.js
+
+  package:
+    name: ${{ matrix.system }} package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Windows, runner: windows-latest, file: Alp-Setup.exe }
+          # A paid Mac of instabox.sh, which builds more than three times as fast. `macos-latest` works, too.
+          - { system: macOS, runner: instabox-macos, file: Alp.dmg }
+          # The package needs the release it was built on or a later one, so this is an old one.
+          - { system: Linux, runner: ubuntu-22.04, file: alp.deb }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev dpkg-dev xvfb
+      - name: Update Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build the installer
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: installer\build.ps1
+      - name: Install, update while running and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Programs\Alp"
+          $profileDir = "$env:LOCALAPPDATA\Alp"
+          function Install {
+            $setup = Start-Process target\installer\Alp-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+            if (-not $setup.WaitForExit(300000)) { throw 'The installer did not finish.' }
+            if ($setup.ExitCode) { throw "The installer failed with $($setup.ExitCode)." }
+          }
+
+          Install
+          foreach ($file in 'alp.exe', 'LICENSE.txt', 'LICENSE-EXCEPTION.md', 'THIRD-PARTY-LICENSES.txt') {
+            if (-not (Test-Path "$app\$file")) { throw "$file is missing." }
+          }
+          # An error message also keeps Alp running, but only a working page runs this script.
+          $page = New-Item -ItemType Directory "$env:RUNNER_TEMP\page"
+          Set-Content "$page\index.html" "<script>fetch('loaded' + location.search)</script>"
+          $requests = "$env:RUNNER_TEMP\requests.log"
+          $server = Start-Process python '-m', 'http.server', '8000', '--bind', '127.0.0.1', '--directory', $page -RedirectStandardError $requests -NoNewWindow -PassThru
+          Start-Sleep 3
+          $alp = Start-Process "$app\alp.exe" 'http://127.0.0.1:8000' -PassThru
+          for ($i = 0; -not (Select-String 'GET /loaded' $requests -Quiet) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          Get-Content $requests
+          if (-not (Select-String 'GET /loaded' $requests -Quiet)) { throw 'The page did not load.' }
+
+          # Alp loads nothing if WebView2 does not make the tab private.
+          $private = Start-Process "$app\alp.exe" '--private', 'http://127.0.0.1:8000/?private' -PassThru
+          for ($i = 0; -not (Select-String 'GET /loaded\?private' $requests -Quiet) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          if (-not (Select-String 'GET /loaded\?private' $requests -Quiet)) { throw 'The page did not load in a private window.' }
+          Start-Sleep 2
+          $private.CloseMainWindow() | Out-Null
+          if (-not $private.WaitForExit(10000)) { throw 'The private window did not close.' }
+          if (-not (Select-String '127.0.0.1:8000' "$profileDir\history.jsonl" -SimpleMatch -Quiet)) { throw 'The history is missing.' }
+          if (Select-String '?private' "$profileDir\*.json*" -SimpleMatch -Quiet) { throw 'Alp remembers the private window.' }
+          Stop-Process $server
+          if ($alp.HasExited) { throw "Alp exited with $($alp.ExitCode)." }
+          if (-not (Test-Path $profileDir)) { throw 'Alp did not create its profile.' }
+
+          Install
+          if (-not $alp.WaitForExit(10000)) { throw 'The update did not close Alp.' }
+
+          $profileSetup = Start-Process target\installer\Alp-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$profileDir" -PassThru
+          if (-not $profileSetup.WaitForExit(300000)) { throw 'The installer did not finish.' }
+          if (-not $profileSetup.ExitCode -or (Test-Path "$profileDir\alp.exe")) { throw 'Alp was installed into the browser profile.' }
+
+          $alp = Start-Process "$app\alp.exe" -PassThru
+          Start-Sleep 5
+          Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Sleep 10
+          if ($alp.HasExited -or -not (Test-Path "$app\unins000.exe")) { throw 'Uninstalling did not wait for Alp to close.' }
+          $alp.CloseMainWindow() | Out-Null
+          if (-not $alp.WaitForExit(10000)) { throw 'Alp did not close.' }
+
+          Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          for ($i = 0; (Test-Path $app) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          if (Test-Path $app) { throw 'The program folder was not removed.' }
+          if (-not (Test-Path $profileDir)) { throw 'Uninstalling removed the browser profile.' }
+
+      - name: Build the disk image
+        if: runner.os == 'macOS'
+        run: installer/macos/build.sh
+      - name: Install and start
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/image" target/installer/Alp.dmg
+          cp -R "$RUNNER_TEMP/image/Alp.app" /Applications
+          hdiutil detach "$RUNNER_TEMP/image"
+          codesign --verify --strict /Applications/Alp.app
+          lipo /Applications/Alp.app/Contents/MacOS/alp -verify_arch arm64 x86_64
+          # An error message also keeps Alp running, but only a working page runs this script.
+          mkdir page
+          echo "<script>fetch('loaded')</script>" > page/index.html
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory page 2> requests.log &
+          sleep 3
+          /Applications/Alp.app/Contents/MacOS/alp http://127.0.0.1:8000 &
+          for i in {1..60}; do
+            grep -q 'GET /loaded' requests.log && break
+            sleep 1
+          done
+          cat requests.log
+          grep -q 'GET /loaded' requests.log
+          kill $!
+
+      - name: Build the Debian package
+        if: runner.os == 'Linux'
+        run: installer/linux/build.sh
+      - name: Install, start and remove
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./target/installer/alp.deb
+          # An error message also keeps Alp running, but only a working page runs this script.
+          mkdir page
+          echo "<script>fetch('loaded').then(() => location = 'test.bin')</script>" > page/index.html
+          echo test > page/test.bin
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory page 2> requests.log &
+          sleep 3
+          # Without a session, Alp first waits about 30 seconds for desktop services.
+          xvfb-run -a dbus-run-session -- alp http://127.0.0.1:8000 &
+          for i in {1..60}; do
+            grep -q 'GET /loaded' requests.log && break
+            sleep 1
+          done
+          cat requests.log
+          grep -q 'GET /loaded' requests.log
+          sleep 5
+          cmp page/test.bin ~/Downloads/test.bin
+          pgrep -x alp
+          pgrep -f '/bwrap .*WebKitWebProcess'
+          pkill -x alp
+          sudo apt-get remove -y alp
+          test ! -e /usr/bin/alp
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: target/installer/${{ matrix.file }}
+          if-no-files-found: error
+
+  app:
+    name: ${{ matrix.system }} app
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Windows, runner: windows-latest, file: Alp-Setup.exe }
+          - { system: macOS, runner: macos-latest, file: Alp.dmg }
+          - { system: Linux, runner: instabox-medium, file: alp.deb }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.file }}
+      - name: Use the app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Start-Process .\Alp-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $setup.WaitForExit(300000)) { throw 'The installer did not finish.' }
+          if ($setup.ExitCode) { throw "The installer failed with $($setup.ExitCode)." }
+          python -u tests/app.py "$env:LOCALAPPDATA\Programs\Alp\alp.exe"
+      - name: Use the app
+        if: runner.os == 'macOS'
+        run: |
+          brew install cliclick
+          echo '127.0.0.1 a.test b.test ads.test bad.test shop.test' | sudo tee -a /etc/hosts
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/image" Alp.dmg
+          cp -R "$RUNNER_TEMP/image/Alp.app" /Applications
+          python3 -u tests/app.py /Applications/Alp.app/Contents/MacOS/alp
+      - name: Use the app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool imagemagick ./alp.deb
+          # instabox mounts a file over this one, and then Linux does not let the sandbox of WebKit start.
+          sudo umount /proc/sys/kernel/random/boot_id
+          # Without `-noreset`, the display is gone for a moment whenever a test restarts Alp. Without a
+          # session, every start takes about 30 seconds.
+          xvfb-run -a -s '-screen 0 1280x800x24 -noreset' \
+            dbus-run-session -- python3 -u tests/app.py /usr/bin/alp
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshots-${{ matrix.system }}
+          path: target/app-test
+
+  # Ubuntu 24.04 blocks the sandbox of programs without an AppArmor profile.
+  linux-sandbox:
+    name: Linux package on Ubuntu 24.04
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: alp.deb
+      - name: Install and start
+        run: |
+          # Runners turn this protection of Ubuntu off.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./alp.deb
+          if bwrap --ro-bind / / --unshare-user --unshare-net true; then
+            echo "::error::The protection is off, so this would test nothing."
+            exit 1
+          fi
+          # An error message also keeps Alp running, but only a working page runs this script.
+          mkdir page
+          echo "<script>fetch('loaded')</script>" > page/index.html
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory page 2> requests.log &
+          sleep 3
+          # Without a session, Alp first waits about 30 seconds for desktop services.
+          xvfb-run -a dbus-run-session -- alp http://127.0.0.1:8000 &
+          for i in {1..60}; do
+            grep -q 'GET /loaded' requests.log && break
+            sleep 1
+          done
+          cat requests.log
+          grep -q 'GET /loaded' requests.log
+          pgrep -x alp
+          pgrep -f '/bwrap .*WebKitWebProcess'
+          pkill -x alp
+      - name: Remove, upgrade the system and keep a changed profile
+        run: |
+          profile=/etc/apparmor.d/alp
+          loaded() { sudo grep -q '^alp ' /sys/kernel/security/apparmor/profiles; }
+          loaded
+          sudo apt-get remove -y alp
+          test ! -e $profile
+          if loaded; then echo "::error::The profile is still loaded."; exit 1; fi
+
+          # Like Ubuntu 22.04, which gets this file when it is upgraded to 24.04.
+          sudo rm /etc/apparmor.d/abi/4.0
+          sudo apt-get install -y ./alp.deb
+          test ! -e $profile
+          sudo apt-get install -y --reinstall -o Dpkg::Options::=--force-confmiss apparmor
+          test -e $profile
+          loaded
+
+          echo '# Changed by the user' | sudo tee -a $profile
+          sudo apt-get install -y --reinstall ./alp.deb
+          grep 'Changed by the user' $profile
+          sudo apt-get remove -y alp
+          grep 'Changed by the user' $profile

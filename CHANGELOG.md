@@ -1,0 +1,66 @@
+# Changelog
+
+Notable changes to Alp are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - Unreleased
+
+The first version, for Windows, macOS and Linux.
+
+### Tabs and windows
+
+- Tabs that you can move, duplicate, pin, mute, rename and reopen. They come back at the next start.
+- A sidebar in place of the bars at the top, with favorites, folders inside folders, and spaces with their own name,
+  icon and colors. A space can have its own cookies and logins.
+- A command bar that finds tabs, bookmarks, visited pages and everything that Alp can do.
+- Split view with up to four pages, and previews of links in front of the page you are on.
+- An archive for tabs that you have not looked at for a while.
+- Private windows that forget their pages, cookies and logins when you close them.
+- Small windows for links of other programs, on Windows and Linux. You can choose in which space such links open.
+- Undo for closing and moving tabs.
+
+### Pages
+
+- One box for addresses and searches, with seven search engines. `@wikipedia ferrets` searches on a website right away,
+  and you can add your own searches.
+- Ad blocking with the filter lists and scripts of uBlock Origin. You can also hide any part of a page.
+- Boosts, which change the colors, the font or the look of a website for you.
+- A button for each site, for its size, look, permissions, cookies and data.
+- Captures of an area, of what you see, or of a whole page.
+- Search in the page, zoom that Alp keeps for each site, printing, fullscreen and developer tools.
+- Translation of public pages with Google.
+- Sign-in popups open as tabs and stay connected to the page that opened them. Others are blocked.
+
+### More than pages
+
+- Bookmarks, history and downloads, with a search. They stay on your computer.
+- Notes with texts, pictures and links.
+- Your next event in the sidebar, with a button to join its call, and folders with the pull requests of somebody on
+  GitHub.
+- A player in the sidebar for tabs that play something. On Windows and macOS, a video goes on in a small window.
+- Questions to a language model of your choice about the page you are on. It can also sort and name your tabs. This is
+  off until you set it up.
+- Extensions from the Chrome Web Store and Edge Add-ons, on Windows.
+
+### Moving in and sharing
+
+- Import of bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Chromium, Firefox and Arc, and of the spaces
+  and pinned tabs of Arc.
+- Sharing of bookmarks, boosts, searches, spaces and pinned tabs between your computers, encrypted, through a folder of
+  your choice.
+- Sharing of a space, a folder or a split view with others, as a text.
+- Your own keyboard shortcuts.
+
+### Security
+
+- Pages loaded over plain HTTP are marked "Not secure".
+- Websites have to ask before they use the camera, microphone or location. On macOS, they cannot get the location yet.
+- On Windows, Microsoft Defender SmartScreen stays on, and Alp asks before it keeps a downloaded program.
+- On Linux, websites run in a sandbox that keeps them away from your files.
+
+### Packages
+
+- An installer for Windows in English and German, which needs no administrator rights.
+- A disk image for Macs with Apple silicon and Intel.
+- A package for Debian, Ubuntu and systems based on them.

@@ -1,0 +1,322 @@
+# Copyright (C) 2026 PierrunoYT
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+"""What Alp and websites keep: private windows, tabs, bookmarks, the history and sizes."""
+
+from .driver import *
+
+
+def check_kept(name, before):
+    """Checks that the site had what the page `before` kept when the page `name` opened, or nothing."""
+    stored = wait_for(f"the page {name!r} did not tell what it had kept",
+                      lambda: seen("a", f"/stored?by={name}&"))
+    cookie = seen("a", f"/{name}?")[0][4]
+    check(stored[0][2] == f"/stored?by={name}&had={before or 'undefined'}", f"the site had {stored[0][2]!r}")
+    check(cookie == (f"kept={before}" if before else ""), f"the site had the cookie {cookie!r}")
+    requests.clear()
+
+
+def visit_site_that_keeps(name, before):
+    """Opens a page that keeps a cookie and other data, and checks what the site still had."""
+    app.go(url("a", name, keep=1))
+    wait_title(name)
+    check_kept(name, before)
+
+
+def test_forgets_private_windows():
+    app.start_anew()
+    # On macOS, the site may still have something from another run of this test.
+    app.go(url("a", "public", keep=1))
+    wait_for("the page did not tell what it had kept", lambda: seen("a", "/stored?by=public&"))
+    wait_title("public")
+    requests.clear()
+    # WebKit saves what a page keeps a moment later.
+    time.sleep(1)
+    app.stop()
+    app.start("--private", url("a", "hidden"))
+    wait_title("hidden")
+    check(app.title().endswith(" - Private - Alp"), "the window does not look private")
+    visit_site_that_keeps("secret", None)
+    # The tabs of the window share what sites keep.
+    app.press("new tab")
+    wait_title("New tab - Private")
+    visit_site_that_keeps("private", "secret")
+    app.press("close tab")
+    wait_title("secret")
+    app.press("close tab")
+    wait_for("closing the last tab did not end Alp", lambda: app.process.poll() is not None)
+    app.start()
+    wait_title("public")
+    # The page from the last time has opened once more.
+    check_kept("public", "public")
+    visit_site_that_keeps("again", "public")
+    app.stop()
+    # Without a page, the toolbar might not be ready for the keys yet.
+    app.start("--private", url("a", "hidden"))
+    wait_title("hidden")
+    visit_site_that_keeps("later", None)
+    # Two private windows know nothing of each other.
+    other = subprocess.Popen([app.binary, "--private", url("a", "other", keep=1)], env=app.environment())
+    try:
+        check_kept("other", None)
+    finally:
+        close_window(other.pid) if WINDOWS else other.terminate()
+        other.wait(20)
+    app.stop()
+    names = [url("a", name) for name in ("public", "again", "hidden", "secret", "private", "later", "other")]
+    known = [name for name in names if name in saved("history.jsonl") + saved("session.json")]
+    check(known == names[:2], f"Alp remembers {known}")
+    app.start()
+
+
+def test_deletes_what_sites_keep():
+    app.start_anew()
+    # On macOS, the site may still have something from another test.
+    app.go(url("a", "first", keep=1))
+    wait_for("the page did not tell what it had kept", lambda: seen("a", "/stored?by=first&"))
+    wait_title("first")
+    requests.clear()
+    # The button asks before it does anything.
+    app.press_control("delete site data")
+    visit_site_that_keeps("second", "first")
+    app.press_control("delete site data", times=2)
+    time.sleep(2)
+    visit_site_that_keeps("third", None)
+
+
+def test_starts_without_the_last_tabs():
+    open_tabs("red", "green")
+    app.press_control("restore tabs")
+    wait_for("the setting was not saved", lambda: '"restore_tabs": false' in saved("settings.json"))
+    app.stop()
+    app.start()
+    wait_title("New tab")
+    app.press("first tab")
+    time.sleep(0.5)
+    check(app.title().startswith("New tab"), "a tab of the last time came back")
+    app.start_anew()
+
+
+def test_opens_the_window_where_it_was():
+    app.start_anew()
+    app.place(90, 70, 900, 620)
+    wait_for("the window did not move", lambda: app.bounds() == [90, 70, 900, 620])
+    wait_for("the place was not saved", lambda: "[900.0,620.0]" in saved("window.json") or MAC)
+    time.sleep(1.5)
+    app.stop()
+    app.start()
+    wait_title("home")
+    wait_for("the window is somewhere else", lambda: app.bounds() == [90, 70, 900, 620])
+    app.start_anew()
+
+
+def test_survives_crashed_pages():
+    if MAC:
+        # The processes of WebKit do not belong to Alp there.
+        return
+    app.go(url("a", "fragile"))
+    wait_title("fragile")
+    processes = wait_for("there are no processes of pages", app.processes_of_pages)
+    for process in processes:
+        # On Windows, every signal ends the process at once.
+        os.kill(process, signal.SIGTERM if WINDOWS else signal.SIGKILL)
+    if WINDOWS:
+        # WebView2 shows its own error, and the title stays. Only the toolbar gets a new process by itself.
+        wait_for("the toolbar did not come back", lambda: set(app.processes_of_pages()) - set(processes))
+        requests.clear()
+    else:
+        wait_title(f"a.{DOMAIN}")
+    time.sleep(1)
+    check(f'"a.{DOMAIN}"' not in saved("history.jsonl"), "the history has the title of the error")
+    # WebView2 does not answer when it should skip the cache for a crashed page.
+    app.press("reload without cache")
+    if WINDOWS:
+        wait_for("the page did not load again", lambda: seen("a", "/fragile"))
+    wait_title("fragile")
+    # The toolbar was gone, too.
+    time.sleep(1)
+    app.go(url("a", "after"))
+    wait_title("after")
+
+
+def test_opens_links_of_other_programs_in_a_tab():
+    open_tabs("red", "green")
+    link = url("a", "linked")
+    if MAC:
+        command = ["open", "-a", str(Path(app.binary).parent.parent.parent), link]
+    else:
+        command = [app.binary, link]
+    process = subprocess.run(command, env=app.environment(), timeout=30)
+    check(process.returncode == 0, "the second Alp failed")
+    wait_title("linked")
+    app.press("first tab")
+    wait_title("red")
+    app.press("last tab")
+    wait_title("linked")
+
+
+def test_renames_a_bookmark():
+    app.start_anew()
+    app.go(url("a", "dull"))
+    wait_title("dull")
+    app.press("bookmark")
+    wait_for("the bookmark was not saved", lambda: '"dull probe' in saved("bookmarks.json"))
+    app.press("bookmarks")
+    time.sleep(1)
+    left, top, width, _ = app.bounds()
+    # The button is next to the one that removes the first bookmark.
+    right = left + width - max(24, (width - 800) // 2)
+    # The search field is in a second line, below the names of the lists.
+    app.click(right - 48, top + TITLE_BAR + 214)
+    time.sleep(0.5)
+    app.script('keystroke "Great"') if MAC else app.type("Great")
+    time.sleep(0.3)
+    app.screenshot("rename")
+    app.script("key code 36") if MAC else app.key("Return")
+    wait_for("the bookmark has its old title", lambda: '"title": "Great"' in saved("bookmarks.json"))
+    app.press("bookmarks")
+
+
+def test_shows_a_bookmarks_bar():
+    app.start_anew()
+
+    def click_first_bookmark():
+        left, top, *_ = app.bounds()
+        app.click(left + 40, top + TITLE_BAR + TOOLBAR + 15)
+
+    app.go(url("a", "kept"))
+    wait_title("kept")
+    app.press("bookmark")
+    wait_for("the bookmark was not saved", lambda: '"kept probe' in saved("bookmarks.json"))
+    app.press("bookmarks bar")
+    wait_for("the setting was not saved", lambda: '"bookmarks_bar": true' in saved("settings.json"))
+    app.go(url("a", "links", link=url("a", "target")))
+    wait_title("links")
+    app.screenshot("bookmarks_bar")
+    # The page is below the bar. Its link begins at once.
+    left, top, *_ = app.bounds()
+    app.click(left + 200, top + TITLE_BAR + TOOLBAR + 34 + 8)
+    wait_title("target")
+    click_first_bookmark()
+    wait_title("kept")
+    app.go(url("a", "other"))
+    wait_title("other")
+    # The bar stays where it is while there are suggestions.
+    app.press("address")
+    time.sleep(0.5)
+    app.script(f'keystroke "a.{DOMAIN}"') if MAC else app.type(f"a.{DOMAIN}")
+    time.sleep(1)
+    app.screenshot("bookmarks_bar_with_suggestions")
+    click_first_bookmark()
+    wait_title("kept")
+    app.go(url("a", "other"))
+    wait_title("other")
+    left, top, *_ = app.bounds()
+    app.click_for_new_tab(left + 40, top + TITLE_BAR + TOOLBAR + 15)
+    wait_title("kept")
+    app.press("close tab")
+    wait_title("other")
+    app.stop()
+    app.start()
+    wait_title("other")
+    app.focus()
+    time.sleep(1)
+    click_first_bookmark()
+    wait_title("kept")
+    app.go(url("a", "links", link=url("a", "target")))
+    wait_title("links")
+    app.press("bookmarks bar")
+    wait_for("the setting was not saved", lambda: '"bookmarks_bar": false' in saved("settings.json"))
+    time.sleep(0.5)
+    # The place of the bar belongs to the page again.
+    click_first_bookmark()
+    wait_title("target")
+    app.start_anew()
+
+
+def clear_history(period):
+    """Clears a part of the history: 0 for the last hour, 1 for the last day and 2 for everything."""
+    app.press("history")
+    time.sleep(1)
+    left, top, width, _ = app.bounds()
+    # On macOS, the button is at the left of the second line. "Everything" is at the right of it, with "Last day"
+    # to its left.
+    margin, y = max(24, (width - 800) // 2), top + TITLE_BAR + TOOLBAR + 80
+    if MAC:
+        # The keyboard only goes to text fields there, until the first choice gets it.
+        app.click(left + margin + 48, y)
+    else:
+        app.key("shift+Tab")
+        time.sleep(0.2)
+        app.key("space")
+    time.sleep(0.5)
+    app.screenshot("clear_history")
+    if MAC and period:
+        app.click(left + width - margin - 84 - 96 * (2 - period), y)
+    else:
+        for _ in range(period):
+            app.key("Tab")
+            time.sleep(0.2)
+        app.script("key code 49") if MAC else app.key("space")
+    time.sleep(0.5)
+    app.press("history")
+
+
+def test_clears_parts_of_the_history():
+    app.start_anew()
+    app.stop()
+    # The oldest visit is first in this file.
+    file = app.profile / "history.jsonl"
+    often = url("a", "often")
+    old = [("https://older.test/", 30, 1), ("https://old.test/", 3, 1), (often, 2, 5)]
+    lines = [json.dumps({"url": address, "title": "Old", "time": int(time.time()) - hours * 3600, "visits": visits})
+             for address, hours, visits in old]
+    file.write_text("\n".join(lines) + "\n" + saved("history.jsonl"))
+    app.start()
+    # The title comes from the last time, so the toolbar may still be loading.
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    app.go(often)
+    wait_title("often")
+    # The last line of a page counts.
+    visits = lambda: [json.loads(line)["visits"] for line in saved("history.jsonl").splitlines() if often in line][-1:]
+    wait_for("the visit was not saved", lambda: visits() == [6])
+    clear_history(0)
+    wait_for("the last visit is still there", lambda: url("a", "home") not in saved("history.jsonl"))
+    check("https://old.test/" in saved("history.jsonl"), "an older visit is gone, too")
+    check(visits() == [5], "the older visits of a page are gone, too")
+    clear_history(1)
+    wait_for("the visits of the day are still there", lambda: "https://old.test/" not in saved("history.jsonl"))
+    check(not visits(), "one of the pages of the day is still there")
+    check("https://older.test/" in saved("history.jsonl"), "a visit of the day before is gone, too")
+    clear_history(2)
+    wait_for("the oldest visit is still there", lambda: "https://older.test/" not in saved("history.jsonl"))
+
+
+def test_keeps_the_size_of_each_site():
+    app.start_anew()
+    app.go(url("a", "normal", size=1))
+    full = wait_for("the page did not tell its width", lambda: width_of("normal"))
+    wait_title("normal")
+    large = range(int(full / 1.25) - 3, int(full / 1.25) + 4)
+    app.press("zoom in")
+    app.press("zoom in")
+    wait_for("the page did not get larger", lambda: width_of("normal") in large)
+    app.screenshot("zoom")
+    app.go(url("b", "other", size=1))
+    wait_for("another site got larger, too", lambda: abs(width_of("other") - full) < 3)
+    wait_title("other")
+    app.go(url("a", "next", size=1))
+    wait_for("the next page has another size", lambda: width_of("next") in large)
+    wait_title("next")
+    app.stop()
+    requests.clear()
+    app.start()
+    wait_for("Alp forgot the size", lambda: width_of("next") in large)
+    wait_title("next")
+    app.focus()
+    app.press("zoom reset")
+    wait_for("the page did not get its normal size back", lambda: abs(width_of("next") - full) < 3)
+    check(f"a.{DOMAIN}" not in saved("zoom.json"), "the normal size was saved")

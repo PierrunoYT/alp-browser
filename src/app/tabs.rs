@@ -1,0 +1,299 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! Opening tabs and going from one to another.
+
+use std::time::{Duration, Instant};
+
+use crate::{
+    App, address, platform,
+    session::{SavedTab, Space, SpaceId},
+    start::START,
+    tab::{Page, Tab, TabId, is_lasting},
+    unix_time,
+};
+
+/// How long the user can take to go on through the recent tabs.
+const CYCLE_REST: Duration = Duration::from_millis(1500);
+
+impl App {
+    pub fn position(&self, id: TabId) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+
+    /// Opens a tab and switches to it.
+    pub fn open_tab(&mut self, url: Option<&str>) -> wry::Result<()> {
+        let tab = self.factory.build(url, None, self.logins_of(self.space))?;
+        self.add(tab)
+    }
+
+    /// Returns the number of the logins of a space if it has its own.
+    pub fn logins_of(&self, space: SpaceId) -> Option<SpaceId> {
+        let has_own = |space: &&Space| space.own_logins && self.has_own_logins;
+        self.spaces.iter().find(|other| other.id == space).filter(has_own).map(Space::login_number)
+    }
+
+    /// Loads the page of a tab again if its space has other logins.
+    pub fn use_logins_of_space(&mut self, index: usize) -> wry::Result<()> {
+        let logins = self.logins_of(self.tabs[index].space);
+        let tab = &mut self.tabs[index];
+        if tab.page.is_none() || tab.logins == logins {
+            return Ok(());
+        }
+        let url = match tab.save() {
+            Some(SavedTab { url, .. }) => url,
+            // The user only has a look at it.
+            None if is_lasting(tab.address()) => address::without_password(tab.address()).into(),
+            None => String::new(),
+        };
+        tab.pending = (!url.is_empty()).then_some(url);
+        tab.url = if tab.pending.is_none() { START.to_owned() } else { String::new() };
+        tab.loading = false;
+        tab.playing = false;
+        tab.failed = None;
+        self.forget_media(self.tabs[index].id);
+        let tab = &mut self.tabs[index];
+        // The old page stays until there is a new one, as the active tab must have one.
+        let old = tab.page.take();
+        // What the old page still reports, such as that it is gone, is not about the new one.
+        let old_id = self.rename_tab(index, self.factory.new_id());
+        if self.on_screen().contains(&index) {
+            if let Err(error) = self.wake(index) {
+                self.tabs[index].page = old;
+                self.rename_tab(index, old_id);
+                return Err(error);
+            }
+            self.layout()?;
+            self.show_pages()?;
+            if index == self.active && !self.shell_focused.get() {
+                self.focus_page()?;
+            }
+        }
+        #[cfg(windows)]
+        if let Some(old) = old
+            && platform::keep_for_downloads(&old.webview, &old.hooks, &self.factory.proxy)
+        {
+            self.closed_pages.push(old);
+        }
+        Ok(())
+    }
+
+    /// Gives a tab another ID, and returns the one it had.
+    fn rename_tab(&mut self, index: usize, id: TabId) -> TabId {
+        let old = std::mem::replace(&mut self.tabs[index].id, id);
+        let splits = self.splits.iter_mut().flat_map(|split| &mut split.tabs);
+        let behind = self.tabs.iter_mut().filter_map(|tab| tab.peek_of.as_mut());
+        let known = splits.chain(self.last_tabs.values_mut()).chain(behind).chain(&mut self.recent);
+        known.filter(|tab| **tab == old).for_each(|tab| *tab = id);
+        self.steps.rename_tab(old, id);
+        old
+    }
+
+    /// Opens addresses that come from other programs, and shows the window.
+    pub fn open_from_others(&mut self, addresses: impl IntoIterator<Item = String>) -> wry::Result<()> {
+        let engine = self.settings.get().search;
+        let urls: Vec<String> =
+            addresses.into_iter().filter_map(|address| address::resolve(&address, engine)).collect();
+        if urls.is_empty() {
+            return Ok(());
+        }
+        self.factory.window.set_minimized(false);
+        self.factory.window.set_focus();
+        // On macOS, a link that starts Alp arrives after the start page, which may not have loaded yet.
+        let first = &self.tabs[0];
+        let is_loading = first.url.is_empty() && first.pending.is_none();
+        let is_unused = self.tabs.len() == 1 && (is_loading || self.is_new_tab()?);
+        for url in &urls {
+            self.enter_space_for(url);
+            if let Err(error) = self.open_tab(Some(url)) {
+                eprintln!("alp: cannot open {url}: {error}");
+            }
+        }
+        if is_unused && self.tabs.len() > 1 {
+            self.close(0)?;
+        }
+        Ok(())
+    }
+
+    /// Shows the space that the rules of the user name for an address, before a tab for it opens.
+    pub fn enter_space_for(&mut self, url: &str) {
+        if let Some(space) = self.routes.space_for(url).filter(|_| self.has_spaces()) {
+            self.enter_space(space);
+        }
+    }
+
+    /// Shows a space without going to one of its tabs, as a new one follows.
+    pub fn enter_space(&mut self, space: SpaceId) {
+        if self.spaces.iter().any(|other| other.id == space) {
+            self.space = space;
+        }
+    }
+
+    /// Whether the active tab shows the start page and nothing else before, and is not pinned.
+    pub fn is_new_tab(&self) -> wry::Result<bool> {
+        let tab = &self.tabs[self.active];
+        let page = tab.webview();
+        let is_start = tab.url == START && tab.pending.is_none() && !tab.pinned;
+        Ok(is_start && !page.can_go_back()? && !page.can_go_forward()?)
+    }
+
+    /// Adds a tab to the space on screen and switches to it.
+    pub fn add(&mut self, mut tab: Tab) -> wry::Result<()> {
+        tab.space = self.space;
+        if self.logins_of(self.space) != tab.logins {
+            // It comes from a favorite of another space, and has the logins of that one.
+            let has_same = |space: &&Space| self.logins_of(space.id) == tab.logins;
+            tab.space = self.spaces.iter().find(has_same).map_or(self.space, |space| space.id);
+        }
+        self.tabs.push(tab);
+        self.select(self.tabs.len() - 1)
+    }
+
+    /// Loads the page of a restored tab, unless that has happened.
+    pub fn wake(&mut self, index: usize) -> wry::Result<()> {
+        let logins = self.logins_of(self.tabs[index].space);
+        let tab = &mut self.tabs[index];
+        if tab.page.is_none() {
+            let page = self.factory.build_page(tab.id, Some(tab.address()), None, logins)?;
+            if tab.muted && platform::set_muted(&page.webview, true).is_err() {
+                tab.muted = false;
+            }
+            tab.page = Some(page);
+            tab.logins = logins;
+            tab.loading = true;
+        }
+        Ok(())
+    }
+
+    pub fn select(&mut self, index: usize) -> wry::Result<()> {
+        if index >= self.tabs.len() {
+            return Ok(());
+        }
+        let before: Vec<TabId> = match self.tabs.get(self.active) {
+            Some(_) => self.on_screen().into_iter().map(|index| self.tabs[index].id).collect(),
+            None => Vec::new(),
+        };
+        self.wake(index)?;
+        self.active = index;
+        self.tabs[index].used = unix_time();
+        let Tab { id, space, favorite, peek_of, .. } = self.tabs[index];
+        // A page that the user only has a look at does not lead to its space.
+        if !favorite && peek_of.is_none() {
+            self.space = space;
+        }
+        if peek_of.is_none() {
+            self.last_tabs.insert(self.space, id);
+            self.recent.retain(|tab| *tab != id);
+            self.recent.insert(0, id);
+        }
+        self.close_player(id);
+        // Before the page is out of sight.
+        self.move_videos(&before)?;
+        self.cycle = None;
+        self.panel = None;
+        self.close_command_bar()?;
+        self.show_shell()?;
+        for index in self.on_screen() {
+            self.wake(index)?;
+        }
+        self.apply_fullscreen()?;
+        self.show_pages()?;
+        self.focus_page()?;
+        // The user has gone on, or back.
+        let is_left = |tab: &&Tab| tab.peek_of.is_some() && tab.id != id;
+        let left: Vec<TabId> = self.tabs.iter().filter(is_left).map(|tab| tab.id).collect();
+        for id in left {
+            if let Some(index) = self.position(id) {
+                self.close(index)?;
+            }
+        }
+        self.render()
+    }
+
+    /// Goes to the tab that was active before this one. If the user goes on right away, that continues with the ones
+    /// before, rather than between the same two.
+    pub fn select_recent(&mut self, backwards: bool) -> wry::Result<()> {
+        let (tabs, place) = match self.cycle.take() {
+            Some((tabs, place, since)) if since.elapsed() < CYCLE_REST => (tabs, place),
+            _ => {
+                let shown: Vec<TabId> = self.shown_tabs().into_iter().map(|index| self.tabs[index].id).collect();
+                let recent = self.recent.iter().copied().filter(|id| shown.contains(id));
+                let mut tabs: Vec<TabId> = recent.collect();
+                // Those that nobody has looked at since the start come last.
+                tabs.extend(shown.iter().filter(|id| !self.recent.contains(id)));
+                let active = self.split_base();
+                let place = tabs.iter().position(|id| *id == active).unwrap_or_default();
+                (tabs, place)
+            }
+        };
+        // Some may be gone since.
+        let tabs: Vec<TabId> = tabs.into_iter().filter(|id| self.position(*id).is_some()).collect();
+        if tabs.is_empty() {
+            return Ok(());
+        }
+        let place = (if backwards { place + tabs.len() - 1 } else { place + 1 }) % tabs.len();
+        let id = tabs[place];
+        if let Some(index) = self.position(id) {
+            self.select(index)?;
+        }
+        // The ones on the way do not count as used. Those of other spaces keep their order behind them.
+        self.recent.retain(|tab| !tabs.contains(tab));
+        let rest = tabs.iter().copied().filter(|tab| *tab != id);
+        self.recent.splice(0..0, std::iter::once(id).chain(rest));
+        self.cycle = Some((tabs, place, Instant::now()));
+        Ok(())
+    }
+
+    /// Goes on with the active tab after the sidebar has come or gone, which decides about its space and split.
+    pub fn show_right_tabs(&mut self) -> wry::Result<()> {
+        let Tab { favorite, space, .. } = self.tabs[self.behind_peek().unwrap_or(self.active)];
+        if !favorite {
+            self.space = space;
+        }
+        for index in self.on_screen() {
+            self.wake(index)?;
+        }
+        self.show_pages()
+    }
+
+    /// Shows a page in front of the active tab, so that the user can have a look at it.
+    pub fn peek(&mut self, mut tab: Tab) -> wry::Result<()> {
+        let Tab { id, peek_of, .. } = self.tabs[self.active];
+        tab.peek_of = Some(peek_of.unwrap_or(id));
+        self.add(tab)
+    }
+
+    /// Shows the pages that belong on screen, and hides the others.
+    pub fn show_pages(&self) -> wry::Result<()> {
+        let on_screen = self.on_screen();
+        // Show the new pages before hiding the old ones so the window never flashes empty.
+        for index in &on_screen {
+            if let Some(Page { webview, .. }) = &self.tabs[*index].page {
+                webview.set_visible(self.panel.is_none())?;
+            }
+        }
+        for (index, tab) in self.tabs.iter().enumerate() {
+            if let Some(Page { webview, .. }) = &tab.page
+                && !on_screen.contains(&index)
+            {
+                // WebView2 refuses this for a page that has just closed itself, whose tab is about to go.
+                let _ = webview.set_visible(false);
+                #[cfg(not(windows))]
+                platform::stop_find(webview);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn mute_all(&mut self, muted: bool) -> wry::Result<()> {
+        for tab in &mut self.tabs {
+            let page = tab.page.as_ref().map(|page| platform::set_muted(&page.webview, muted));
+            if page.is_none_or(|result| result.is_ok()) {
+                // Pages that are not loaded yet get this when they are.
+                tab.muted = muted;
+            }
+        }
+        self.render()
+    }
+}

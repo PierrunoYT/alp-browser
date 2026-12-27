@@ -1,0 +1,469 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! Takes over what the user has in other browsers on this computer. They encrypt passwords and cookies for
+//! themselves, so those cannot move.
+
+use std::{
+    collections::HashMap,
+    env, fs, io,
+    path::{Path, PathBuf},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use serde_json::Value;
+
+use crate::{
+    App,
+    bookmarks::Bookmark,
+    history::OldVisit,
+    platform,
+    session::Space,
+    share::{Item, Link},
+    sqlite::Database,
+};
+
+/// How often to look whether the worker has finished.
+const WORKER_CHECK: Duration = Duration::from_millis(300);
+/// The history of Alp does not keep more.
+const MAX_VISITS: usize = 10_000;
+/// Seconds between the year 1601, from which Chrome counts, and 1970.
+const CHROME_EPOCH: i64 = 11_644_473_600;
+/// How deep folders of Arc can be in each other. Only a damaged file has more.
+const MAX_DEPTH: usize = 20;
+
+/// Something to take over from.
+#[derive(Clone, Debug, PartialEq)]
+struct Source {
+    /// What the user calls it.
+    name: String,
+    kind: Kind,
+    path: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// The folder of a profile of Chrome, or of a browser that comes from it.
+    Chrome,
+    /// The folder of a profile of Firefox.
+    Firefox,
+    /// The file with the sidebar of Arc.
+    Arc,
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct OldSpace {
+    name: String,
+    icon: String,
+    items: Vec<Item>,
+}
+
+/// What the worker has read.
+#[derive(Debug, Default)]
+pub struct Found {
+    bookmarks: Vec<Bookmark>,
+    visits: Vec<OldVisit>,
+    favorites: Vec<Item>,
+    spaces: Vec<OldSpace>,
+}
+
+pub type Import = JoinHandle<io::Result<Found>>;
+
+/// The folders in which browsers keep their profiles, by the name of the browser.
+fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
+    let mut folders = Vec::new();
+    let mut add = |base: Option<PathBuf>, list: &[(&'static str, Kind, &str)]| {
+        if let Some(base) = base {
+            folders.extend(list.iter().map(|(name, kind, path)| (*name, *kind, base.join(path))));
+        }
+    };
+    if cfg!(windows) {
+        let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        if let Some(packages) = local.as_ref().and_then(|local| fs::read_dir(local.join("Packages")).ok()) {
+            let is_arc = |path: &PathBuf| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                name.starts_with("TheBrowserCompany.Arc_")
+            };
+            let arc = packages.flatten().map(|package| package.path()).find(is_arc);
+            add(arc, &[
+                ("Arc", Kind::Arc, r"LocalCache\Local\Arc\StorableSidebar.json"),
+                ("Arc", Kind::Chrome, r"LocalCache\Local\Arc\User Data"),
+            ]);
+        }
+        add(local, &[
+            ("Chrome", Kind::Chrome, r"Google\Chrome\User Data"),
+            ("Edge", Kind::Chrome, r"Microsoft\Edge\User Data"),
+            ("Brave", Kind::Chrome, r"BraveSoftware\Brave-Browser\User Data"),
+            ("Vivaldi", Kind::Chrome, r"Vivaldi\User Data"),
+            ("Chromium", Kind::Chrome, r"Chromium\User Data"),
+        ]);
+        add(env::var_os("APPDATA").map(PathBuf::from), &[
+            ("Opera", Kind::Chrome, r"Opera Software\Opera Stable"),
+            ("Firefox", Kind::Firefox, r"Mozilla\Firefox\Profiles"),
+        ]);
+    } else if cfg!(target_os = "macos") {
+        add(env::home_dir().map(|home| home.join("Library/Application Support")), &[
+            ("Arc", Kind::Arc, "Arc/StorableSidebar.json"),
+            ("Arc", Kind::Chrome, "Arc/User Data"),
+            ("Chrome", Kind::Chrome, "Google/Chrome"),
+            ("Edge", Kind::Chrome, "Microsoft Edge"),
+            ("Brave", Kind::Chrome, "BraveSoftware/Brave-Browser"),
+            ("Vivaldi", Kind::Chrome, "Vivaldi"),
+            ("Chromium", Kind::Chrome, "Chromium"),
+            ("Opera", Kind::Chrome, "com.operasoftware.Opera"),
+            ("Firefox", Kind::Firefox, "Firefox/Profiles"),
+        ]);
+    } else {
+        let config = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
+        add(config.or_else(|| Some(env::home_dir()?.join(".config"))), &[
+            ("Chrome", Kind::Chrome, "google-chrome"),
+            ("Edge", Kind::Chrome, "microsoft-edge"),
+            ("Brave", Kind::Chrome, "BraveSoftware/Brave-Browser"),
+            ("Vivaldi", Kind::Chrome, "vivaldi"),
+            ("Chromium", Kind::Chrome, "chromium"),
+            ("Opera", Kind::Chrome, "opera"),
+        ]);
+        add(env::home_dir(), &[
+            ("Firefox", Kind::Firefox, ".mozilla/firefox"),
+            ("Firefox (Snap)", Kind::Firefox, "snap/firefox/common/.mozilla/firefox"),
+        ]);
+    }
+    folders
+}
+
+fn find_sources(folders: Vec<(&'static str, Kind, PathBuf)>) -> Vec<Source> {
+    let mut sources = Vec::new();
+    for (name, kind, folder) in folders {
+        if kind == Kind::Arc {
+            if folder.is_file() {
+                sources.push(Source { name: "Spaces and pinned tabs of Arc".into(), kind, path: folder });
+            }
+            continue;
+        }
+        let file = if kind == Kind::Firefox { "places.sqlite" } else { "History" };
+        let mut profiles: Vec<PathBuf> =
+            fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        // Opera has only one profile, without a folder of its own.
+        profiles.push(folder);
+        profiles.retain(|profile| profile.join(file).is_file());
+        // Chrome keeps these for itself.
+        profiles.retain(|profile| !profile.ends_with("System Profile") && !profile.ends_with("Guest Profile"));
+        profiles.sort();
+        let several = profiles.len() > 1;
+        sources.extend(profiles.into_iter().map(|path| {
+            let profile = path.file_name().unwrap_or_default().to_string_lossy();
+            let name = if several { format!("{name} ({profile})") } else { name.to_owned() };
+            Source { name, kind, path }
+        }));
+    }
+    sources
+}
+
+/// Opens a copy of the database, as the other browser may be using it, and calls `read` with it.
+fn with_copy<T>(file: &Path, folder: &Path, read: impl FnOnce(&Database) -> io::Result<T>) -> io::Result<T> {
+    fs::create_dir_all(folder)?;
+    let copy = folder.join("copy.sqlite");
+    let result = (|| {
+        fs::copy(file, &copy)?;
+        // The last changes may only be there.
+        let log = PathBuf::from(format!("{}-wal", file.display()));
+        if log.is_file() {
+            fs::copy(log, folder.join("copy.sqlite-wal"))?;
+        }
+        read(&Database::open(&copy)?)
+    })();
+    // It contains the history of the user.
+    if let Err(error) = fs::remove_dir_all(folder) {
+        eprintln!("alp: cannot delete {}: {error}", folder.display());
+    }
+    result
+}
+
+/// Collects the bookmarks in a folder of Chrome, and in those inside of it.
+fn add_bookmarks(node: &Value, depth: usize, bookmarks: &mut Vec<Bookmark>) {
+    if let (Some("url"), Some(url)) = (node["type"].as_str(), node["url"].as_str()) {
+        bookmarks.push(Bookmark { title: node["name"].as_str().unwrap_or_default().to_owned(), url: url.to_owned() });
+    }
+    if depth < 100 {
+        for child in node["children"].as_array().into_iter().flatten() {
+            add_bookmarks(child, depth + 1, bookmarks);
+        }
+    }
+}
+
+fn read_chrome(profile: &Path, folder: &Path) -> io::Result<Found> {
+    let mut found = Found::default();
+    let bookmarks = match fs::read(profile.join("Bookmarks")) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Null,
+        bookmarks => serde_json::from_slice(&bookmarks?)?,
+    };
+    for root in ["bookmark_bar", "other", "synced"] {
+        add_bookmarks(&bookmarks["roots"][root], 0, &mut found.bookmarks);
+    }
+    let query = format!(
+        "SELECT url, title, visit_count, last_visit_time FROM urls WHERE hidden = 0 AND last_visit_time > 0 \
+         ORDER BY last_visit_time DESC LIMIT {MAX_VISITS}"
+    );
+    with_copy(&profile.join("History"), folder, |database| {
+        database.query(&query, |row| {
+            let time = row.number(3) / 1_000_000 - CHROME_EPOCH;
+            found.visits.push(OldVisit::new(row.text(0), row.text(1), time, row.number(2)));
+        })
+    })?;
+    Ok(found)
+}
+
+fn read_firefox(profile: &Path, folder: &Path) -> io::Result<Found> {
+    let mut found = Found::default();
+    let visits = format!(
+        "SELECT url, title, visit_count, last_visit_date FROM moz_places WHERE hidden = 0 AND last_visit_date > 0 \
+         ORDER BY last_visit_date DESC LIMIT {MAX_VISITS}"
+    );
+    with_copy(&profile.join("places.sqlite"), folder, |database| {
+        database.query(
+            "SELECT place.url, mark.title FROM moz_bookmarks mark JOIN moz_places place ON mark.fk = place.id \
+             WHERE mark.type = 1 ORDER BY mark.parent, mark.position",
+            |row| found.bookmarks.push(Bookmark { title: row.text(1), url: row.text(0) }),
+        )?;
+        database.query(&visits, |row| {
+            found.visits.push(OldVisit::new(row.text(0), row.text(1), row.number(3) / 1_000_000, row.number(2)));
+        })
+    })?;
+    Ok(found)
+}
+
+/// Reads the spaces of Arc. Its file has all things in one list, and they name each other.
+fn read_arc(file: &Value) -> Option<Found> {
+    let containers = file["sidebar"]["containers"].as_array()?;
+    let sidebar = containers.iter().find(|container| container["spaces"].is_array())?;
+    // The lists alternate between names and objects.
+    let objects = |list: &'_ str| sidebar[list].as_array().into_iter().flatten().filter(|entry| entry.is_object());
+    let items: HashMap<&str, &Value> = objects("items").filter_map(|item| Some((item["id"].as_str()?, item))).collect();
+    let mut found = Found::default();
+    for id in sidebar["topAppsContainerIDs"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        found.favorites.extend(items_in(id, &items, 0));
+    }
+    for space in objects("spaces") {
+        let containers = space["containerIDs"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let pinned = containers.windows(2).find(|pair| pair[0] == "pinned").and_then(|pair| pair[1].as_str());
+        found.spaces.push(OldSpace {
+            name: space["title"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or("Arc").trim().to_owned(),
+            icon: space["customInfo"]["iconType"]["emoji_v2"].as_str().unwrap_or_default().to_owned(),
+            items: pinned.map(|id| items_in(id, &items, 0)).unwrap_or_default(),
+        });
+    }
+    Some(found)
+}
+
+fn items_in(id: &str, items: &HashMap<&str, &Value>, depth: usize) -> Vec<Item> {
+    let Some(container) = items.get(id).filter(|_| depth < MAX_DEPTH) else { return Vec::new() };
+    let children = container["childrenIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut found = Vec::new();
+    for child in children {
+        let Some(item) = items.get(child) else { continue };
+        let name = item["title"].as_str().unwrap_or_default().trim().to_owned();
+        let (tab, data) = (&item["data"]["tab"], &item["data"]);
+        if let Some(url) = tab["savedURL"].as_str() {
+            let title = tab["savedTitle"].as_str().unwrap_or_default().to_owned();
+            found.push(Item::Tab(Link { name, title, url: url.to_owned(), pinned: true, ..Link::default() }));
+        } else if data["list"].is_object() {
+            let name = if name.is_empty() { "Folder".to_owned() } else { name };
+            found.push(Item::Folder { name, items: items_in(child, items, depth + 1) });
+        } else if data["splitView"].is_object() {
+            found.extend(items_in(child, items, depth + 1));
+        }
+    }
+    found
+}
+
+fn read_source(source: &Source, folder: &Path) -> io::Result<Found> {
+    match source.kind {
+        Kind::Chrome => read_chrome(&source.path, folder),
+        Kind::Firefox => read_firefox(&source.path, folder),
+        Kind::Arc => {
+            let file = serde_json::from_slice(&fs::read(&source.path)?)?;
+            read_arc(&file).ok_or_else(|| io::Error::other("the file of Arc has another structure"))
+        }
+    }
+}
+
+impl App {
+    /// Shows in the settings what there is to take over from.
+    pub fn show_browsers(&self) -> wry::Result<()> {
+        // A private window leaves nothing behind.
+        let folders = if self.private { Vec::new() } else { browser_folders() };
+        let names: Vec<_> = find_sources(folders).into_iter().map(|source| source.name).collect();
+        self.call_shell("showBrowsers", &names)
+    }
+
+    pub fn import_from(&mut self, name: &str) -> wry::Result<()> {
+        let source = find_sources(browser_folders()).into_iter().find(|source| source.name == name);
+        let can_import = self.import.is_none() && !self.private;
+        let (Some(source), Some(profile)) = (source.filter(|_| can_import), platform::profile_dir()) else {
+            return Ok(());
+        };
+        if source.kind == Kind::Arc && (self.session.is_none() || self.small) {
+            return self.notify("Only the window that keeps its tabs can take them over");
+        }
+        // Not in the shared folder for temporary files, as it is the history of the user. Another window may be
+        // importing, too.
+        let folder = profile.join(format!("import-{}", std::process::id()));
+        self.import = Some(thread::spawn(move || read_source(&source, &folder)));
+        self.notify("Reading the other browser…")
+    }
+
+    /// Takes over what the worker has read. Returns when to call this again.
+    pub fn update_import(&mut self) -> wry::Result<Option<Instant>> {
+        let Some(worker) = self.import.take_if(|worker| worker.is_finished()) else {
+            return Ok(self.import.is_some().then(|| Instant::now() + WORKER_CHECK));
+        };
+        let found = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")));
+        match found {
+            Ok(found) if !found.spaces.is_empty() || !found.favorites.is_empty() => self.add_old_spaces(found)?,
+            Ok(found) => self.add_old_pages(found)?,
+            Err(error) => {
+                eprintln!("alp: cannot read another browser: {error}");
+                self.notify("Could not read the other browser. Close it and try again.")?;
+            }
+        }
+        Ok(None)
+    }
+
+    fn add_old_pages(&mut self, Found { bookmarks, visits, .. }: Found) -> wry::Result<()> {
+        let mut added = 0;
+        self.change_bookmarks(|own| {
+            added = own.import(bookmarks)?.1;
+            Ok(())
+        })?;
+        let pages = match self.history.import(visits) {
+            Ok(pages) => pages,
+            Err(error) => {
+                eprintln!("alp: cannot save the history: {error}");
+                return self.notify("Could not save the history");
+            }
+        };
+        self.call_shell("refreshPanel", &())?;
+        self.notify(&match (added, pages) {
+            (0, 0) => "You already have everything of it".to_owned(),
+            _ => format!("Added to Alp: {added} of the bookmarks, {pages} of the visited pages"),
+        })
+    }
+
+    fn add_old_spaces(&mut self, found: Found) -> wry::Result<()> {
+        let (space, spaces) = (self.space, found.spaces.len());
+        let mut count = self.add_items(found.favorites, space, None, true, 0);
+        for OldSpace { name, icon, items } in found.spaces {
+            let id = self.take_space_number();
+            self.spaces.push(Space { icon, ..Space::new(id, name) });
+            count += self.add_items(items, id, None, false, 0);
+        }
+        self.hide_panel()?;
+        if !self.settings.get().sidebar {
+            self.show_sidebar()?;
+        }
+        self.render()?;
+        self.notify(&format!("Added from Arc: spaces: {spaces}, tabs: {count}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("alp-import-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn make_database(file: &Path, queries: &[&str]) {
+        fs::write(file, "").unwrap();
+        let database = Database::open(file).unwrap();
+        for query in queries {
+            database.query(query, |_| {}).unwrap();
+        }
+    }
+
+    #[test]
+    fn reads_a_profile_of_chrome() {
+        let folder = folder("chrome");
+        let profile = folder.join("User Data/Default");
+        fs::create_dir_all(&profile).unwrap();
+        make_database(&profile.join("History"), &[
+            "CREATE TABLE urls (url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER)",
+            "INSERT INTO urls VALUES ('https://a.test/', 'Fröschе', 3, 13300000000000000, 0)",
+            "INSERT INTO urls VALUES ('https://hidden.test/', NULL, 1, 13300000000000000, 1)",
+        ]);
+        let bookmark = json!({ "type": "url", "name": "B", "url": "https://b.test/" });
+        let bookmarks = json!({ "roots": { "bookmark_bar": { "type": "folder", "children": [
+            { "type": "folder", "name": "In", "children": [bookmark] }
+        ] } } });
+        fs::write(profile.join("Bookmarks"), bookmarks.to_string()).unwrap();
+
+        let sources = find_sources(vec![("Chrome", Kind::Chrome, folder.join("User Data"))]);
+        assert_eq!(sources, [Source { name: "Chrome".into(), kind: Kind::Chrome, path: profile }]);
+        let found = read_source(&sources[0], &folder.join("copy")).unwrap();
+        assert_eq!(found.visits, [OldVisit::new("https://a.test/".into(), "Fröschе".into(), 1_655_526_400, 3)]);
+        assert_eq!(found.bookmarks, [Bookmark { title: "B".into(), url: "https://b.test/".into() }]);
+        assert!(!folder.join("copy").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn reads_a_profile_of_firefox() {
+        let folder = folder("firefox");
+        make_database(&folder.join("places.sqlite"), &[
+            "CREATE TABLE moz_places (id INTEGER, url TEXT, title TEXT, visit_count INTEGER, last_visit_date INTEGER, hidden INTEGER)",
+            "CREATE TABLE moz_bookmarks (type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT)",
+            "INSERT INTO moz_places VALUES (1, 'https://a.test/', 'A', 2, 1700000000000000, 0)",
+            "INSERT INTO moz_places VALUES (2, 'https://b.test/', NULL, 0, NULL, 0)",
+            "INSERT INTO moz_bookmarks VALUES (1, 2, 1, 0, 'B'), (2, NULL, 1, 1, 'Folder')",
+        ]);
+        let found = read_firefox(&folder, &folder.join("copy")).unwrap();
+        assert_eq!(found.visits, [OldVisit::new("https://a.test/".into(), "A".into(), 1_700_000_000, 2)]);
+        assert_eq!(found.bookmarks, [Bookmark { title: "B".into(), url: "https://b.test/".into() }]);
+        fs::write(folder.join("places.sqlite"), "this is no database, but long enough to look at").unwrap();
+        assert!(read_firefox(&folder, &folder.join("copy")).is_err());
+        assert!(!folder.join("copy").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn reads_the_sidebar_of_arc() {
+        let item = |id: &str, title: Value, children: &[&str], data: Value| {
+            json!({ "id": id, "title": title, "childrenIds": children, "data": data })
+        };
+        let tab = |title: &str| json!({ "tab": { "savedTitle": title, "savedURL": format!("https://{title}.test/") } });
+        let items = [
+            item("top", Value::Null, &["mail"], json!({ "itemContainer": {} })),
+            item("mail", json!("My mail"), &[], tab("mail")),
+            item("pins", Value::Null, &["work", "gone"], json!({ "itemContainer": {} })),
+            // It is in itself.
+            item("work", json!("Work"), &["docs", "work"], json!({ "list": {} })),
+            item("docs", Value::Null, &[], tab("docs")),
+        ];
+        let items: Vec<Value> = items.into_iter().flat_map(|item| [item["id"].clone(), item]).collect();
+        let space = json!({
+            "title": "Home", "containerIDs": ["unpinned", "x", "pinned", "pins"],
+            "customInfo": { "iconType": { "emoji_v2": "🏠" } },
+        });
+        let file = json!({ "sidebar": { "containers": [{ "global": {} }, {
+            "items": items, "spaces": ["s", space], "topAppsContainerIDs": [{ "default": true }, "top"],
+        }] } });
+        let found = read_arc(&file).unwrap();
+        let link = |name: &str, title: &str| {
+            let (name, title, url) = (name.into(), title.into(), format!("https://{title}.test/"));
+            Item::Tab(Link { name, title, url, pinned: true, ..Link::default() })
+        };
+        assert_eq!(found.favorites, [link("My mail", "mail")]);
+        assert_eq!((&*found.spaces[0].name, &*found.spaces[0].icon), ("Home", "🏠"));
+        let Item::Folder { name, items } = &found.spaces[0].items[0] else { panic!("this is a folder") };
+        assert_eq!(name, "Work");
+        assert_eq!(items[0], link("", "docs"));
+        assert!(read_arc(&json!({ "sidebar": 5 })).is_none());
+    }
+}

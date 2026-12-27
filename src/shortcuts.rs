@@ -1,0 +1,365 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! Keyboard shortcuts that the user has chosen in place of those in `platform`.
+
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    fmt, io,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    Command, Panel, Side,
+    capture::Kind,
+    profile::{lock, read_json, replace_file},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Key {
+    /// A letter in lower case, a digit or a symbol.
+    Char(char),
+    Tab,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Function(u8),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Modifiers {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    /// Only on macOS.
+    pub cmd: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Combination {
+    pub modifiers: Modifiers,
+    pub key: Key,
+}
+
+impl fmt::Display for Combination {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Modifiers { ctrl, shift, alt, cmd } = self.modifiers;
+        for (held, name) in [(ctrl, "Ctrl+"), (alt, "Alt+"), (shift, "Shift+"), (cmd, "Cmd+")] {
+            if held {
+                f.write_str(name)?;
+            }
+        }
+        match self.key {
+            Key::Char(char) => write!(f, "{}", char.to_ascii_uppercase()),
+            Key::Tab => f.write_str("Tab"),
+            Key::Left => f.write_str("Left"),
+            Key::Right => f.write_str("Right"),
+            Key::PageUp => f.write_str("PageUp"),
+            Key::PageDown => f.write_str("PageDown"),
+            Key::Function(number) => write!(f, "F{number}"),
+        }
+    }
+}
+
+impl Combination {
+    /// Reads what `Display` writes.
+    fn parse(text: &str) -> Option<Self> {
+        let mut parts: Vec<&str> = text.split('+').collect();
+        let key = match parts.pop()? {
+            "Tab" => Key::Tab,
+            "Left" => Key::Left,
+            "Right" => Key::Right,
+            "PageUp" => Key::PageUp,
+            "PageDown" => Key::PageDown,
+            key => match (key.chars().next()?, key.get(1..)) {
+                (char, Some("")) => Key::Char(char.to_ascii_lowercase()),
+                ('F', Some(number)) => Key::Function(number.parse().ok()?),
+                _ => return None,
+            },
+        };
+        let mut modifiers = Modifiers::default();
+        for part in parts {
+            *match part {
+                "Ctrl" => &mut modifiers.ctrl,
+                "Alt" => &mut modifiers.alt,
+                "Shift" => &mut modifiers.shift,
+                "Cmd" => &mut modifiers.cmd,
+                _ => return None,
+            } = true;
+        }
+        Some(Self { modifiers, key })
+    }
+
+    /// Whether this can be a shortcut without keeping the user from typing and editing text.
+    fn is_possible(self) -> bool {
+        let Modifiers { ctrl, shift, alt, cmd } = self.modifiers;
+        if cmd && !cfg!(target_os = "macos") {
+            return false;
+        }
+        // The key that text fields use for copying and others.
+        let main = if cfg!(target_os = "macos") { cmd } else { ctrl };
+        match self.key {
+            Key::Function(number) => (1..=12).contains(&number),
+            Key::Char('a' | 'c' | 'v' | 'x' | 'y' | 'z') if main && !shift && !alt => false,
+            // Some keyboards type other characters with Shift.
+            Key::Char('0'..='9') if shift => false,
+            // AltGr is the same as Ctrl and Alt on Windows. On macOS, Alt alone types characters.
+            Key::Char('a'..='z' | '0'..='9' | ',') => {
+                cmd || if cfg!(target_os = "macos") { ctrl } else { ctrl != alt }
+            }
+            Key::Char(_) => false,
+            Key::Left | Key::Right => (ctrl && alt) || (cmd && alt) || (alt && !cfg!(target_os = "macos")),
+            Key::Tab => ctrl && !alt && !cmd,
+            Key::PageUp | Key::PageDown => ctrl || alt || cmd,
+        }
+    }
+}
+
+pub struct Action {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub command: Command,
+}
+
+/// What a shortcut can do.
+pub fn actions() -> Vec<Action> {
+    let panel = Command::TogglePanel;
+    [
+        ("newTab", "New tab", Command::NewTab),
+        ("closeTab", "Close tab", Command::CloseActiveTab),
+        ("reopenTab", "Reopen closed tab", Command::ReopenTab),
+        ("undo", "Undo closing or moving tabs", Command::Undo),
+        ("duplicateTab", "Duplicate tab", Command::DuplicateTab(None)),
+        ("privateWindow", "New private window", Command::NewPrivateWindow),
+        ("address", "Address bar", Command::FocusAddress),
+        ("copyAddress", "Copy address", Command::CopyAddress { markdown: false }),
+        ("copyMarkdown", "Copy address as Markdown", Command::CopyAddress { markdown: true }),
+        ("back", "Back", Command::Back),
+        ("forward", "Forward", Command::Forward),
+        ("reload", "Reload", Command::Reload),
+        ("reloadWithoutCache", "Reload without cache", Command::ReloadWithoutCache),
+        ("developerTools", "Developer tools", Command::ShowDeveloperTools),
+        ("captureArea", "Capture an area of the page", Command::Capture(Kind::Area)),
+        ("captureVisible", "Capture what is visible of the page", Command::Capture(Kind::Visible)),
+        ("captureWhole", "Capture the whole page", Command::Capture(Kind::Whole)),
+        ("recentTab", "Tab used last", Command::NextRecentTab { backwards: false }),
+        ("nextTab", "Next tab in the list", Command::NextTab),
+        ("previousTab", "Previous tab in the list", Command::PreviousTab),
+        ("mute", "Mute or unmute tab", Command::ToggleMute(None)),
+        ("muteAll", "Mute all tabs", Command::MuteAll(true)),
+        ("splitRight", "Split view, on the right", Command::AddToSplit(Side::Right)),
+        ("splitBelow", "Split view, below", Command::AddToSplit(Side::Below)),
+        ("sidebar", "Show or hide the sidebar", Command::ToggleSidebar),
+        ("nextSpace", "Next space", Command::SelectNextSpace { backwards: false }),
+        ("previousSpace", "Previous space", Command::SelectNextSpace { backwards: true }),
+        ("newSpace", "New space", Command::AddSpace),
+        ("renameTab", "Change name and icon of the tab", Command::AskForTabName(None)),
+        ("clearTabs", "Close all tabs that are not pinned", Command::CloseUnpinned),
+        ("bookmark", "Bookmark this page", Command::ToggleBookmark),
+        ("bookmarksBar", "Show or hide the bookmarks bar", Command::ToggleBookmarksBar),
+        ("bookmarks", "Bookmarks", panel(Panel::Bookmarks)),
+        ("history", "History", panel(Panel::History)),
+        ("downloads", "Downloads", panel(Panel::Downloads)),
+        ("archive", "Archive", panel(Panel::Archive)),
+        ("captures", "Captures", panel(Panel::Captures)),
+        ("notes", "Notes", panel(Panel::Notes)),
+        ("newNote", "New note", Command::AddNote),
+        ("newNoteWithPage", "New note with this page", Command::AddNoteWithPage),
+        ("allTabs", "Tabs of all spaces", panel(Panel::AllTabs)),
+        ("settings", "Settings", panel(Panel::Settings)),
+        ("boost", "Change the look of the site", panel(Panel::Boost)),
+        ("pickElement", "Hide an element of the page", Command::PickElement),
+        ("adBlocking", "Allow or block ads on the site", Command::ToggleBlocking),
+    ]
+    .map(|(id, title, command)| Action { id, title, command })
+    .into()
+}
+
+/// What the systems ask for each key. They do so in callbacks, all on the main thread.
+#[derive(Default)]
+struct Current {
+    /// Without a combination, the command has no shortcut at all.
+    own: Vec<(Option<Combination>, Command)>,
+    /// Whether the user presses keys for a new shortcut.
+    paused: bool,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Current> = RefCell::default();
+}
+
+/// What this combination does, if it does `usual` unless the user has changed that.
+pub fn resolve(pressed: Combination, usual: Option<Command>) -> Option<Command> {
+    CURRENT.with_borrow(|current| {
+        if current.paused {
+            return None;
+        }
+        let own = current.own.iter().find(|(own, _)| *own == Some(pressed));
+        own.map(|(_, command)| command.clone())
+            .or_else(|| usual.filter(|usual| !current.own.iter().any(|(_, command)| command == usual)))
+    })
+}
+
+/// The combinations that the user has chosen, with their commands.
+#[cfg(target_os = "macos")]
+pub fn own() -> Vec<(Combination, Command)> {
+    let chosen = |(own, command): &(Option<Combination>, Command)| Some(((*own)?, command.clone()));
+    CURRENT.with_borrow(|current| current.own.iter().filter_map(chosen).collect())
+}
+
+/// Leaves all keys to the page of the settings, or stops that. Returns whether this is new.
+pub fn pause(paused: bool) -> bool {
+    CURRENT.with_borrow_mut(|current| std::mem::replace(&mut current.paused, paused) != paused)
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_paused() -> bool {
+    CURRENT.with_borrow(|current| current.paused)
+}
+
+pub struct Shortcuts {
+    path: PathBuf,
+    /// By the ID of the action. An empty text stands for no shortcut.
+    own: BTreeMap<String, String>,
+}
+
+impl Shortcuts {
+    pub fn open(folder: &Path) -> Self {
+        let path = folder.join("shortcuts.json");
+        let own = read_json(&path).unwrap_or_else(|error| {
+            eprintln!("alp: cannot read the shortcuts: {error}");
+            None
+        });
+        let shortcuts = Self { own: own.unwrap_or_default(), path };
+        shortcuts.apply();
+        shortcuts
+    }
+
+    /// The combination that the user has chosen for an action. An empty text stands for none.
+    pub fn of(&self, id: &str) -> Option<&str> {
+        self.own.get(id).map(String::as_str)
+    }
+
+    /// Gives an action another shortcut, or none for an empty text. Another action loses it. Returns `false` if the
+    /// combination cannot be one.
+    pub fn set(&mut self, id: &str, keys: &str) -> io::Result<bool> {
+        let is_possible = keys.is_empty() || Combination::parse(keys).is_some_and(Combination::is_possible);
+        if !is_possible || !actions().iter().any(|action| action.id == id) {
+            return Ok(false);
+        }
+        self.change(|own| {
+            own.retain(|_, other| other != keys || keys.is_empty());
+            own.insert(id.to_owned(), keys.to_owned());
+        })?;
+        Ok(true)
+    }
+
+    /// Goes back to the usual shortcut.
+    pub fn reset(&mut self, id: &str) -> io::Result<()> {
+        self.change(|own| {
+            own.remove(id);
+        })
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut BTreeMap<String, String>)) -> io::Result<()> {
+        let _lock = lock(&self.path)?;
+        // Another running Alp may have changed them.
+        let mut own = read_json(&self.path)?.unwrap_or_default();
+        change(&mut own);
+        replace_file(&self.path, &serde_json::to_vec_pretty(&own)?)?;
+        self.own = own;
+        self.apply();
+        Ok(())
+    }
+
+    fn apply(&self) {
+        let own = actions().into_iter().filter_map(|action| {
+            let keys = self.own.get(action.id)?;
+            let combination = Combination::parse(keys).filter(|keys| keys.is_possible());
+            // One that is damaged leaves the usual shortcut.
+            (combination.is_some() || keys.is_empty()).then_some((combination, action.command))
+        });
+        let own = own.collect();
+        CURRENT.with_borrow_mut(|current| current.own = own);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(text: &str) -> Combination {
+        Combination::parse(text).unwrap()
+    }
+
+    #[test]
+    fn reads_what_it_writes() {
+        for text in ["Ctrl+E", "Ctrl+Alt+Left", "Ctrl+Shift+PageDown", "Alt+1", "F12", "Shift+Cmd+K", "Ctrl+,", "Ctrl+Tab"] {
+            assert_eq!(keys(text).to_string(), text);
+        }
+        for text in ["", "+", "Ctrl+", "Hyper+E", "Ctrl+Enter", "Fx", "Ctrl+ß"] {
+            let combination = Combination::parse(text);
+            assert!(combination.is_none_or(|keys| !keys.is_possible()), "{text}");
+        }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn leaves_typing_and_editing_alone() {
+        for text in ["E", "Shift+E", "Ctrl+C", "Ctrl+Z", "Ctrl+Alt+E", "Ctrl+Left", "Tab", "Ctrl+Shift+1", "Cmd+E", "F13", "Left"] {
+            assert!(!keys(text).is_possible(), "{text}");
+        }
+        for text in ["Ctrl+E", "Alt+E", "Ctrl+Shift+C", "Ctrl+Alt+Right", "Alt+Left", "F8", "Shift+F8", "Ctrl+1"] {
+            assert!(keys(text).is_possible(), "{text}");
+        }
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn replaces_usual_shortcuts() {
+        let folder = std::env::temp_dir().join(format!("alp-shortcuts-{}", std::process::id()));
+        let mut shortcuts = Shortcuts::open(&folder);
+        let usual = Some(Command::NewTab);
+        assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), usual);
+
+        assert!(shortcuts.set("newTab", "Ctrl+E").unwrap());
+        assert!(shortcuts.set("history", "Ctrl+T").unwrap());
+        assert!(!shortcuts.set("downloads", "Ctrl+C").unwrap());
+        assert!(!shortcuts.set("unknown", "Ctrl+U").unwrap());
+        assert_eq!(resolve(keys("Ctrl+E"), None), usual);
+        assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), Some(Command::TogglePanel(Panel::History)));
+        // The usual one of the history is free now.
+        assert_eq!(resolve(keys("Ctrl+H"), Some(Command::TogglePanel(Panel::History))), None);
+
+        // Only one action can have it.
+        assert!(shortcuts.set("downloads", "Ctrl+T").unwrap());
+        let mut shortcuts = Shortcuts::open(&folder);
+        assert_eq!((shortcuts.of("history"), shortcuts.of("downloads")), (None, Some("Ctrl+T")));
+        assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), Some(Command::TogglePanel(Panel::Downloads)));
+
+        // None at all, and the usual one again.
+        assert!(shortcuts.set("newTab", "").unwrap());
+        assert_eq!((resolve(keys("Ctrl+E"), None), resolve(keys("Ctrl+N"), usual.clone())), (None, None));
+        shortcuts.reset("newTab").unwrap();
+        shortcuts.reset("downloads").unwrap();
+        assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), usual);
+
+        pause(true);
+        assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), None);
+        pause(false);
+        assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), usual);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn names_each_action_once() {
+        let actions = actions();
+        for (index, action) in actions.iter().enumerate() {
+            let is_same = |other: &Action| other.id == action.id || other.command == action.command;
+            assert!(!actions[index + 1..].iter().any(is_same), "{}", action.id);
+        }
+    }
+}

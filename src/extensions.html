@@ -1,0 +1,63 @@
+<!-- A part of the toolbar, which `shell.html` includes on Windows. -->
+<style>
+  #extensions li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 10px 14px; border-radius: 8px; background: var(--field); }
+  #extensions li > div { flex: 1 1 260px; min-width: 0; }
+  #extensions li ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+  #extensions li li { display: list-item; margin: 0; padding: 0; background: none; }
+  #extensions li button { background: var(--hover); }
+  #extensions form { display: flex; gap: 8px; }
+  #extension { flex: 1; min-width: 0; padding: 8px 14px; border: 0; border-radius: 8px; outline: 0; background: var(--field); color: inherit; font: inherit; -webkit-user-select: text; user-select: text; }
+  #extension:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+</style>
+<section id="extensions" hidden>
+  <h2>Extensions</h2>
+  <p>Paste the address of one in the Chrome Web Store or in Edge Add-ons. Many work, but not those that need the tabs or buttons of Chrome. They never run in private windows. Alp looks for new versions once a day.</p>
+  <form>
+    <input id="extension" aria-label="Address of an extension" placeholder="https://chromewebstore.google.com/detail/…" autocomplete="off" spellcheck="false">
+    <button class="text">Add</button>
+  </form>
+  <p id="extension-state" role="status"></p>
+  <ul></ul>
+</section>
+<script>
+{
+  const section = $("extensions");
+  $("set-calendar").previousElementSibling.previousElementSibling.before(section);
+  section.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    send("addExtension", $("extension").value);
+    $("extension").value = "";
+  };
+  const make = (kind, text) => Object.assign(document.createElement(kind), { textContent: text });
+  const button = (text, command, value) => {
+    const button = make("button", text);
+    button.className = "text";
+    button.onclick = () => send(command, value);
+    return button;
+  };
+  window.showExtensions = ({ extensions, downloading, problem }) => {
+    section.hidden = false;
+    $("extension-state").textContent = downloading ? "Downloading…" : problem ?? "";
+    section.querySelector("ul").replaceChildren(...extensions.map(extension => {
+      const { id, name, version, asks, accepted, enabled, has_popup, has_options, wants } = extension;
+      const [item, text, list] = ["li", "div", "ul"].map(kind => document.createElement(kind));
+      const shown = accepted ? wants : asks;
+      const about = accepted ? "The new version wants to:" : shown.length ? "Add it? It can:" : "Add it? It has no special rights.";
+      text.append(make("strong", name), ` ${version}`);
+      if (!accepted || wants.length) text.append(make("div", about));
+      list.append(...shown.map(ask => make("li", ask)));
+      if (shown.length) text.append(list);
+      if (accepted && !wants.length && asks.length) text.title = asks.join("\n");
+      item.append(text);
+      if (!accepted) item.append(button("Add", "acceptExtension", id));
+      else if (wants.length) item.append(button("Allow", "acceptExtension", id));
+      if (has_popup) item.append(button("Open", "openExtension", { id, options: false }));
+      if (has_options) item.append(button("Options", "openExtension", { id, options: true }));
+      if (accepted) item.append(button(enabled ? "Turn off" : "Turn on", "enableExtension", { id, enabled: !enabled }));
+      item.append(button(accepted ? "Remove" : "Cancel", "removeExtension", id));
+      return item;
+    }));
+    if (extensions.some(({ accepted }) => !accepted)) section.scrollIntoView();
+  };
+}
+</script>

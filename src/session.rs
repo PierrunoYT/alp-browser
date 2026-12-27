@@ -1,0 +1,386 @@
+// Copyright (C) 2026 PierrunoYT
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+//! The open tabs, kept in the browser profile to restore them at the next start.
+
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::profile::{read_json, replace_file};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedTab {
+    /// Empty for the start page, whose address changes between versions.
+    pub url: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// Favorites are pinned tabs that every space shows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub favorite: bool,
+    /// The page that the user has pinned, while the tab may show another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    #[serde(default)]
+    pub space: SpaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<FolderId>,
+    /// When the user had it on screen last, in seconds since 1970. Older versions did not save this.
+    #[serde(default)]
+    pub used: u64,
+    /// What the user calls it. If it is empty, the title of the page takes its place.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// Usually an emoji.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+}
+
+pub type SpaceId = u32;
+pub type FolderId = u32;
+
+/// A group of tabs. The sidebar shows one at a time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Space {
+    pub id: SpaceId,
+    pub name: String,
+    /// Usually an emoji. If it is empty, the first letter of the name takes its place.
+    #[serde(default)]
+    pub icon: String,
+    /// The hue of the sidebar in degrees.
+    #[serde(default)]
+    pub color: Option<u16>,
+    /// The hue at the other end of the sidebar.
+    #[serde(default)]
+    pub second_color: Option<u16>,
+    /// How strong the colors are, up to 100.
+    #[serde(default = "usual_strength")]
+    pub strength: u8,
+    /// Whether the sidebar is dark. Without this, the system decides.
+    #[serde(default)]
+    pub dark: Option<bool>,
+    /// Whether websites know the user apart from the other spaces.
+    #[serde(default)]
+    pub own_logins: bool,
+    /// Whether this was so at some time, as the data of the websites is then still there.
+    #[serde(default)]
+    pub had_logins: bool,
+    /// The number of its logins if that is not the one of the space. A space can come back from another device, but
+    /// the number of its logins must never do so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logins: Option<SpaceId>,
+}
+
+fn usual_strength() -> u8 {
+    50
+}
+
+impl Space {
+    pub fn new(id: SpaceId, name: String) -> Self {
+        Self {
+            id,
+            name,
+            icon: String::new(),
+            color: None,
+            second_color: None,
+            strength: usual_strength(),
+            dark: None,
+            own_logins: false,
+            had_logins: false,
+            logins: None,
+        }
+    }
+
+    pub fn login_number(&self) -> SpaceId {
+        self.logins.unwrap_or(self.id)
+    }
+}
+
+/// Tabs that are on screen together, as indices of the saved tabs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedSplit {
+    pub tabs: Vec<usize>,
+    /// Whether they are above each other rather than side by side.
+    pub stacked: bool,
+    /// How much of the room each tab has, compared to the others. Older versions did not save this.
+    #[serde(default)]
+    pub shares: Vec<f64>,
+}
+
+/// Holds pinned tabs of a space.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: FolderId,
+    pub space: SpaceId,
+    pub name: String,
+    pub open: bool,
+    /// The folder that this one is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<FolderId>,
+    /// Whose pull requests on GitHub it shows below its tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<String>,
+}
+
+impl Folder {
+    pub fn new(id: FolderId, space: SpaceId, name: String, parent: Option<FolderId>) -> Self {
+        Self { id, space, name, open: true, parent, github: None }
+    }
+}
+
+/// Puts each folder behind the one that it is in, as the sidebar shows them.
+pub fn arrange_folders(folders: &mut Vec<Folder>) {
+    fn take(parent: Option<FolderId>, left: &mut Vec<Folder>, folders: &mut Vec<Folder>) {
+        while let Some(index) = left.iter().position(|folder| folder.parent == parent) {
+            let folder = left.remove(index);
+            let id = folder.id;
+            folders.push(folder);
+            take(Some(id), left, folders);
+        }
+    }
+
+    let known: Vec<(FolderId, SpaceId)> = folders.iter().map(|folder| (folder.id, folder.space)).collect();
+    let mut left = std::mem::take(folders);
+    for folder in &mut left {
+        let space = folder.space;
+        folder.parent.take_if(|parent| !known.contains(&(*parent, space)));
+    }
+    take(None, &mut left, folders);
+    // Only a damaged file has folders that are in each other.
+    while let Some(folder) = left.first_mut() {
+        folder.parent = None;
+        take(None, &mut left, folders);
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    pub tabs: Vec<SavedTab>,
+    pub active: usize,
+    /// Never empty once `repair` has run.
+    #[serde(default)]
+    pub spaces: Vec<Space>,
+    /// The space on screen.
+    #[serde(default)]
+    pub space: SpaceId,
+    #[serde(default)]
+    pub folders: Vec<Folder>,
+    /// The tab that was active last in each space, as an index of `tabs`.
+    #[serde(default)]
+    pub last: BTreeMap<SpaceId, usize>,
+    #[serde(default)]
+    pub splits: Vec<SavedSplit>,
+    /// The number of the next space. Those of deleted spaces do not come back.
+    #[serde(default)]
+    pub next_space: SpaceId,
+    /// Deleted spaces whose logins may still be there.
+    #[serde(default)]
+    pub deleted_spaces: Vec<SpaceId>,
+}
+
+impl Session {
+    /// Whether nothing but titles differs.
+    fn same_tabs(&self, other: &Self) -> bool {
+        let same = |(one, two): (&SavedTab, &SavedTab)| {
+            let SavedTab { url, title: _, pinned, favorite, home, space, folder, used: _, name, icon } = one;
+            (url, pinned, favorite, home, space, folder, name, icon)
+                == (&two.url, &two.pinned, &two.favorite, &two.home, &two.space, &two.folder, &two.name, &two.icon)
+        };
+        (self.active, self.space, self.tabs.len()) == (other.active, other.space, other.tabs.len())
+            && self.spaces == other.spaces
+            && self.folders == other.folders
+            && self.last == other.last
+            && self.splits == other.splits
+            && self.next_space == other.next_space
+            && self.deleted_spaces == other.deleted_spaces
+            && self.tabs.iter().zip(&other.tabs).all(same)
+    }
+
+    /// Makes sure that every tab is in a space that exists. Files of older versions have none.
+    fn repair(&mut self) {
+        if self.spaces.is_empty() {
+            self.spaces.push(Space::new(0, "Main".into()));
+        }
+        let next = self.spaces.iter().map(|space| space.id.max(space.login_number()) + 1).max().unwrap_or_default();
+        self.next_space = self.next_space.max(next);
+        let first = self.spaces[0].id;
+        let Self { tabs, spaces, space, folders, .. } = self;
+        let exists = |id: SpaceId| spaces.iter().any(|space| space.id == id);
+        if !exists(*space) {
+            *space = first;
+        }
+        folders.retain(|folder| exists(folder.space));
+        arrange_folders(folders);
+        for tab in tabs {
+            if !exists(tab.space) {
+                tab.space = first;
+            }
+            let holds = |folder: &Folder| Some(folder.id) == tab.folder && folder.space == tab.space;
+            if !tab.pinned || !folders.iter().any(holds) {
+                tab.folder = None;
+            }
+        }
+    }
+}
+
+pub struct SessionFile {
+    path: PathBuf,
+    saved: Session,
+    /// Locked as long as this Alp runs.
+    _lock: File,
+}
+
+impl SessionFile {
+    /// Returns `None` if another running Alp uses the file. Its tabs must neither be opened twice nor
+    /// be overwritten.
+    pub fn open(folder: &Path) -> io::Result<Option<Self>> {
+        fs::create_dir_all(folder)?;
+        let lock = File::create(folder.join("session.lock"))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(error)) => return Err(error),
+        }
+        let path = folder.join("session.json");
+        // Without knowing the tabs of the last time, do not replace them.
+        let mut saved: Session = read_json(&path)?.unwrap_or_default();
+        saved.repair();
+        Ok(Some(Self { path, saved, _lock: lock }))
+    }
+
+    /// Whether another Alp with these tabs is running.
+    #[cfg(not(target_os = "macos"))]
+    pub fn is_in_use(folder: &Path) -> bool {
+        let lock = File::options().write(true).open(folder.join("session.lock"));
+        lock.is_ok_and(|lock| matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)))
+    }
+
+    pub fn saved(&self) -> &Session {
+        &self.saved
+    }
+
+    /// Titles alone are only worth a write when Alp closes, because some pages change them all the time.
+    pub fn save(&mut self, session: Session, closing: bool) -> io::Result<()> {
+        let unchanged =
+            if closing { session == self.saved } else { session.same_tabs(&self.saved) };
+        if unchanged {
+            return Ok(());
+        }
+        replace_file(&self.path, &serde_json::to_vec(&session)?)?;
+        self.saved = session;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(url: &str, title: &str) -> Session {
+        let tab = SavedTab {
+            url: url.into(),
+            title: title.into(),
+            pinned: false,
+            favorite: false,
+            home: None,
+            space: 0,
+            folder: None,
+            used: 0,
+            name: String::new(),
+            icon: String::new(),
+        };
+        let mut session = Session { tabs: vec![tab], ..Session::default() };
+        session.repair();
+        session
+    }
+
+    #[test]
+    fn puts_tabs_of_missing_spaces_and_folders_somewhere_else() {
+        let mut lost = session("https://example.com/", "");
+        lost.space = 7;
+        lost.folders = vec![Folder::new(1, 7, "Gone".into(), None)];
+        lost.tabs[0] = SavedTab { pinned: true, space: 7, folder: Some(1), ..lost.tabs[0].clone() };
+        lost.repair();
+        assert_eq!((lost.space, lost.tabs[0].space, lost.tabs[0].folder), (0, 0, None));
+        assert!(lost.folders.is_empty());
+
+        // A folder only holds pinned tabs of its own space.
+        lost.spaces.push(Space::new(1, "Work".into()));
+        lost.folders = vec![Folder::new(1, 1, "News".into(), None)];
+        for (pinned, space, kept) in [(true, 1, Some(1)), (true, 0, None), (false, 1, None)] {
+            lost.tabs[0] = SavedTab { pinned, space, folder: Some(1), ..lost.tabs[0].clone() };
+            lost.repair();
+            assert_eq!(lost.tabs[0].folder, kept);
+        }
+    }
+
+    #[test]
+    fn puts_folders_behind_the_ones_that_they_are_in() {
+        let arranged = |list: &[(FolderId, SpaceId, Option<FolderId>)]| {
+            let folder = |&(id, space, parent)| Folder::new(id, space, String::new(), parent);
+            let mut folders: Vec<Folder> = list.iter().map(folder).collect();
+            arrange_folders(&mut folders);
+            folders.iter().map(|folder| (folder.id, folder.parent)).collect::<Vec<_>>()
+        };
+        let nested = [(3, 0, Some(2)), (1, 0, None), (2, 0, Some(1)), (4, 0, None), (5, 0, Some(1))];
+        assert_eq!(arranged(&nested), [(1, None), (2, Some(1)), (3, Some(2)), (5, Some(1)), (4, None)]);
+        // One that is gone, one in another space, and two that are in each other.
+        assert_eq!(arranged(&[(1, 0, Some(9)), (2, 1, Some(1))]), [(1, None), (2, None)]);
+        assert_eq!(arranged(&[(1, 0, Some(2)), (2, 0, Some(1))]), [(1, None), (2, Some(1))]);
+    }
+
+    #[test]
+    fn saves_pinned_tabs_at_once_and_reads_files_without_them() {
+        let folder = std::env::temp_dir().join(format!("alp-pinned-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let old = r#"{"tabs":[{"url":"https://example.com/","title":""}],"active":0}"#;
+        fs::write(folder.join("session.json"), old).unwrap();
+        let mut file = SessionFile::open(&folder).unwrap().unwrap();
+        let mut pinned = session("https://example.com/", "");
+        assert_eq!(*file.saved(), pinned);
+        pinned.tabs[0].pinned = true;
+        file.save(pinned, false).unwrap();
+        drop(file);
+        assert!(SessionFile::open(&folder).unwrap().unwrap().saved().tabs[0].pinned);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn restores_what_the_last_run_saved_and_shares_it_with_nobody() {
+        let folder = std::env::temp_dir().join(format!("alp-session-{}", std::process::id()));
+        let mut file = SessionFile::open(&folder).unwrap().unwrap();
+        let empty = || Session { spaces: vec![Space::new(0, "Main".into())], next_space: 1, ..Session::default() };
+        assert_eq!(*file.saved(), empty());
+        assert!(SessionFile::open(&folder).unwrap().is_none());
+        #[cfg(not(target_os = "macos"))]
+        assert!(SessionFile::is_in_use(&folder));
+
+        file.save(session("https://example.com/", ""), false).unwrap();
+        file.save(session("https://example.com/", "(1) Chat"), false).unwrap();
+        drop(file);
+        let mut file = SessionFile::open(&folder).unwrap().unwrap();
+        assert_eq!(*file.saved(), session("https://example.com/", ""));
+        file.save(session("https://example.com/", "Chat"), true).unwrap();
+        drop(file);
+        let file = SessionFile::open(&folder).unwrap().unwrap();
+        assert_eq!(*file.saved(), session("https://example.com/", "Chat"));
+        drop(file);
+
+        fs::write(folder.join("session.json"), "{").unwrap();
+        assert_eq!(*SessionFile::open(&folder).unwrap().unwrap().saved(), empty());
+        assert_eq!(fs::read_to_string(folder.join("session.json.damaged")).unwrap(), "{");
+
+        // A folder in its place cannot be read either.
+        fs::remove_file(folder.join("session.json")).unwrap();
+        fs::create_dir(folder.join("session.json")).unwrap();
+        assert!(SessionFile::open(&folder).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

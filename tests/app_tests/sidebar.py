@@ -1,0 +1,550 @@
+# Copyright (C) 2026 PierrunoYT
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+"""The sidebar with spaces and folders, the command bar, split views, previews, the archive and boosts."""
+
+from .driver import *
+
+
+def test_shows_tabs_in_a_sidebar():
+    app.start_anew()
+    app.go(url("a", "first", size=1))
+    full = wait_for("the page did not tell its width", lambda: width_of("first"))
+    wait_title("first")
+    narrow = lambda width: lambda: abs(full - width_of("first") - width) < 3
+    app.press("sidebar")
+    wait_for("there is no room for the sidebar", narrow(250))
+    app.open_with_command_bar(url("a", "second"))
+    wait_title("second")
+    app.screenshot("sidebar")
+    app.click(*app.in_sidebar(0))
+    wait_title("first")
+    app.drag(app.in_sidebar(0), app.in_sidebar(1))
+    app.press("first tab")
+    wait_title("second")
+    app.click(*app.in_sidebar(1))
+    wait_title("first")
+    left, top, *_ = app.bounds()
+    app.drag((left + 247, top + 400), (left + 347, top + 400))
+    wait_for("the sidebar did not get wider", narrow(350))
+    app.press("sidebar")
+    wait_for("the sidebar is still there", narrow(0))
+    app.press("settings")
+    time.sleep(1)
+    app.screenshot("settings_without_sidebar")
+    app.press("settings")
+    wait_for("the sidebar is back", narrow(0))
+    app.press("address")
+    wait_for("the sidebar did not come back for the address", narrow(350))
+    app.stop()
+    requests.clear()
+    app.start()
+    wait_title("first")
+    wait_for("Alp forgot the sidebar", narrow(350))
+    app.start_anew()
+
+
+def test_sorts_tabs_into_spaces():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "news"))
+    wait_title("news")
+    session = lambda: json.loads(saved("session.json"))
+    tab = lambda name: next(tab for tab in session()["tabs"] if url("a", name) in tab["url"])
+    app.choose_in_menu_at(*app.in_sidebar(0), "New folder with this tab")
+    app.enter("Reading")
+    wait_for("the folder has no name", lambda: [folder["name"] for folder in session()["folders"]] == ["Reading"])
+    check(tab("home")["pinned"] and "folder" in tab("home"), "the tab is not in the folder")
+    app.choose_in_menu_at(*app.in_sidebar(-2, 2), "New folder inside", menu=FOLDER_MENU)
+    app.enter("Later")
+    folders = lambda: {folder["name"]: folder for folder in session()["folders"]}
+    wait_for("there is no folder inside", lambda: folders().get("Later", {}).get("parent") == folders()["Reading"]["id"])
+    # The folder closes, and its tab is out of sight.
+    app.click(*app.in_sidebar(-2, 2))
+    wait_for("the folder is still open", lambda: not session()["folders"][0]["open"])
+    app.screenshot("folder")
+
+    left, top, _, height = app.bounds()
+    app.click(left + 58, top + height - 24)
+    wait_title("New tab")
+    time.sleep(0.5)
+    app.enter("Work")
+    wait_for("the space has no name", lambda: [space["name"] for space in session()["spaces"]] == ["Main", "Work"])
+    app.go(url("b", "work"))
+    wait_title("work")
+    app.screenshot("spaces")
+    app.press("first space")
+    wait_title("news")
+    # The other tab is in another space.
+    app.press("last tab")
+    time.sleep(0.5)
+    wait_title("news")
+    app.press("second space")
+    wait_title("work")
+    # After the last one comes the first.
+    app.press("next space")
+    wait_title("news")
+    app.press("previous space")
+    wait_title("work")
+    app.stop()
+    app.start()
+    wait_title("work")
+    app.press("first space")
+    wait_title("news")
+    app.start_anew()
+
+
+def test_undoes_closing_and_moving():
+    app.start_anew()
+    app.press("sidebar")
+    for name in ("one", "two"):
+        app.open_with_command_bar(url("a", name))
+        wait_title(name)
+    names = lambda: [tab["url"].split("/")[-1].split("?")[0] for tab in json.loads(saved("session.json"))["tabs"]]
+    wait_for("the tabs are not there", lambda: names() == ["home", "one", "two"])
+
+    def undo(what):
+        app.press("new tab")
+        time.sleep(1)
+        app.enter(f"undo {what}", suggestion=True)
+
+    app.choose_in_menu_at(*app.in_sidebar(0), "New folder with this tab")
+    app.enter("Reading")
+    wait_for("there is no folder", lambda: json.loads(saved("session.json")).get("folders"))
+    undo("moving")
+    wait_for("the folder is still there", lambda: not json.loads(saved("session.json")).get("folders"))
+    check(names() == ["home", "one", "two"], f"the tabs are {names()}")
+    # The sidebar has another name for this, by which the test finds it on macOS.
+    app.choose_in_menu_at(*app.in_sidebar(0), "Archive other tabs" if MAC else "Close other tabs")
+    wait_for("the others are still open", lambda: names() == ["home"])
+    undo("closing")
+    wait_for("the tabs are not back", lambda: names() == ["home", "one", "two"])
+    app.start_anew()
+
+
+def test_finds_tabs_and_commands_with_the_command_bar():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("b", "second"))
+    wait_title("second")
+    # The first offer would search for the word.
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("home", suggestion=True)
+    wait_title("home")
+    app.press("new tab")
+    time.sleep(1)
+    app.screenshot("command_bar")
+    app.enter("add tab to fav", suggestion=True)
+    favorites = lambda: [tab["url"] for tab in json.loads(saved("session.json"))["tabs"] if tab.get("favorite")]
+    wait_for("the tab is no favorite", lambda: favorites() == [url("a", "home")])
+    # Escape closes the bar, and the page has the keyboard again.
+    app.press("new tab")
+    time.sleep(1)
+    app.script("key code 53") if MAC else app.key("Escape")
+    time.sleep(0.5)
+    app.press("close tab")
+    wait_title("second")
+    app.start_anew()
+
+
+def test_copies_the_address():
+    app.start_anew()
+    app.go(url("a", "copied"))
+    wait_title("copied")
+    app.press("copy address")
+    time.sleep(0.5)
+    app.press("new tab")
+    wait_title("New tab")
+    requests.clear()
+    app.press("address")
+    time.sleep(0.5)
+    app.press("paste")
+    time.sleep(0.3)
+    app.script("key code 36") if MAC else app.key("Return")
+    wait_title("copied")
+    check(seen("a", "/copied"), "the page did not come from the address")
+
+
+def test_shares_a_space():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "shared"))
+    wait_title("shared")
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("copy this space to sh", suggestion=True)
+    time.sleep(1)
+    app.press("address")
+    time.sleep(0.5)
+    app.press("paste")
+    time.sleep(0.5)
+    app.screenshot("shares_a_space")
+    app.script("key code 36") if MAC else app.key("Return")
+    session = lambda: json.loads(saved("session.json"))
+    wait_for("there is no second space", lambda: len(session()["spaces"]) == 2)
+    own, added = [space["id"] for space in session()["spaces"]]
+    pages = lambda space: [tab["url"] for tab in session()["tabs"] if tab["space"] == space]
+    wait_for("the space has other pages", lambda: pages(added) == pages(own) == [url("a", "home"), url("a", "shared")])
+    app.start_anew()
+
+
+def test_gives_a_tab_a_name():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "news"))
+    wait_title("news")
+    app.choose_in_menu_at(*app.in_sidebar(0), "Change name and icon")
+    app.enter("Start")
+    session = lambda: json.loads(saved("session.json"))
+    wait_for("the tab has no name", lambda: session()["tabs"][0].get("name") == "Start")
+    app.screenshot("tab_name")
+    # The command bar finds it by that name.
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("start", suggestion=True)
+    wait_title("home")
+    app.stop()
+    app.start()
+    wait_title("home")
+    # Alp writes the file again while it starts.
+    wait_for("the name is gone", lambda: session()["tabs"][0].get("name") == "Start")
+    app.start_anew()
+
+
+def test_goes_through_recent_tabs():
+    app.start_anew()
+    app.press("sidebar")
+    for name in ("one", "two", "three"):
+        app.open_with_command_bar(url("a", name))
+        wait_title(name)
+    app.press("first tab")
+    wait_title("home")
+    app.press("next tab")
+    wait_title("three")
+    # After a while, it goes back and forth between two.
+    time.sleep(2)
+    app.press("next tab")
+    wait_title("home")
+    # Right away, it would go on from there.
+    time.sleep(2)
+    app.press("next tab")
+    app.press("next tab")
+    wait_title("two")
+    time.sleep(2)
+    app.press("next tab")
+    wait_title("home")
+    app.start_anew()
+
+
+def test_shows_tabs_next_to_each_other():
+    app.start_anew()
+    app.go(url("a", "left", size=1))
+    full = wait_for("the page did not tell its width", lambda: width_of("left"))
+    wait_title("left")
+    part = lambda name, count: lambda: abs(width_of(name) - (full - 6 * (count - 1)) / count) < 3
+    app.open_with_command_bar(url("a", "right", size=1), "split")
+    wait_title("right")
+    wait_for("the pages do not share the window", lambda: part("left", 2)() and part("right", 2)())
+    app.screenshot("split")
+    left, top, width, _ = app.bounds()
+    y = top + TITLE_BAR + TOOLBAR + 200
+    app.click(left + 100, y)
+    wait_title("left")
+    app.click(left + width - 100, y)
+    wait_title("right")
+    # The gap between them can be moved.
+    middle = left + width // 2
+    app.drag((middle, y), (middle - 100, y))
+    wait_for("the gap did not move", lambda: abs(width_of("left") - ((full - 6) / 2 - 100)) < 6)
+    check(abs(width_of("right") - ((full - 6) / 2 + 100)) < 6, "the other page has the wrong width")
+    app.drag((middle - 100, y), (middle, y))
+    wait_for("the gap did not move back", lambda: part("left", 2)() and part("right", 2)())
+    app.open_with_command_bar(url("a", "third", size=1), "split")
+    wait_title("third")
+    wait_for("the third page has another width", lambda: all(part(name, 3)() for name in ("left", "right", "third")))
+    app.press("close tab")
+    wait_for("the others did not take the room", lambda: part("left", 2)() and part("right", 2)())
+    # Another tab is alone, and does not end the split.
+    app.press("new tab")
+    wait_title("New tab")
+    app.go(url("a", "alone", size=1))
+    wait_for("another tab is in the split, too", part("alone", 1))
+    app.press("first tab")
+    wait_title("left")
+    app.stop()
+    requests.clear()
+    app.start()
+    wait_title("left")
+    wait_for("Alp forgot the split", lambda: part("left", 2)() and part("right", 2)())
+    app.press("close tab")
+    wait_title("right")
+    wait_for("the last page does not fill the window", part("right", 1))
+    app.start_anew()
+
+
+def test_has_a_look_at_a_link():
+    app.start_anew()
+    app.go(url("a", "list", size=1, link=url("a", "look", size=1)))
+    full = wait_for("the page did not tell its width", lambda: width_of("list"))
+    wait_title("list")
+    left, top, *_ = app.bounds()
+    place = left + 200, top + TITLE_BAR + TOOLBAR + 150
+    app.click_to_peek(*place)
+    wait_title("look")
+    app.screenshot("peek")
+    check(width_of("look") < full - 80, f"the page is {width_of('look')} wide, and not in front of the other one")
+    check(abs(width_of("list") - full) < 3, "the page behind has changed its size")
+    # A click next to it closes it. The page behind also gets that click, but there is no link.
+    app.click(left + 10, top + TITLE_BAR + TOOLBAR + 420)
+    wait_title("list")
+    app.press("last tab")
+    time.sleep(0.5)
+    wait_title("list")
+    app.click_to_peek(*place)
+    wait_title("look")
+    app.press("close tab")
+    wait_title("list")
+    app.start_anew()
+
+
+def test_keeps_pinned_tabs_on_their_site():
+    app.start_anew()
+    app.press("sidebar")
+    app.go(url("a", "list", size=1, link=url("b", "other", size=1)))
+    full = wait_for("the page did not tell its width", lambda: width_of("list"))
+    wait_title("list")
+    app.choose_in_menu_at(*app.in_sidebar(0), "Pin tab")
+    wait_for("the tab is not pinned", lambda: '"pinned":true' in saved("session.json"))
+    left, top, width, _ = app.bounds()
+    app.click(left + width - 200, top + TITLE_BAR + 150)
+    wait_title("other")
+    check(width_of("other") < full - 80, "the page is not in front of the pinned one")
+    app.press("close tab")
+    wait_title("list")
+    # An address that somebody types may go anywhere.
+    app.go(url("b", "typed", size=1))
+    wait_title("typed")
+    check(abs(width_of("typed") - full) < 3, "the page is in front of the pinned one")
+    app.start_anew()
+
+
+def test_archives_tabs():
+    app.start_anew()
+    app.press("new tab")
+    wait_title("New tab")
+    app.go(url("a", "old"))
+    wait_title("old")
+    app.press("new tab")
+    wait_title("New tab")
+    app.go(url("a", "recent"))
+    wait_title("recent")
+    app.press("first tab")
+    wait_title("home")
+    app.stop()
+    file = app.profile / "session.json"
+    session = json.loads(file.read_text(encoding="utf-8"))
+    for tab in session["tabs"]:
+        if "/old" in tab["url"] or "/home" in tab["url"]:
+            tab["used"] = int(time.time()) - 13 * 60 * 60
+    file.write_text(json.dumps(session), encoding="utf-8")
+    (app.profile / "settings.json").write_text('{"archive_after": 12, "check_version": false}')
+    app.start()
+    # The tab on screen stays, however old it is.
+    wait_title("home")
+    wait_for("the tab was not archived", lambda: url("a", "old") in saved("archive.json"), 30)
+    urls = lambda: [tab["url"] for tab in json.loads(saved("session.json"))["tabs"]]
+    wait_for("the tabs are not the right ones", lambda: urls() == [url("a", "home"), url("a", "recent")])
+    check(url("a", "recent") not in saved("archive.json"), "a tab was archived too early")
+    app.start_anew()
+
+
+def test_starts_with_a_link_in_its_space():
+    app.start_anew()
+    app.stop()
+    file = app.profile / "session.json"
+    session = json.loads(file.read_text(encoding="utf-8"))
+    session["spaces"].append({"id": 5, "name": "Work"})
+    file.write_text(json.dumps(session), encoding="utf-8")
+    (app.profile / "routes.json").write_text(json.dumps({f"b.{DOMAIN}": 5}))
+    (app.profile / "settings.json").write_text('{"sidebar": true, "check_version": false}')
+    app.start(url("b", "work"))
+    wait_title("work")
+    spaces = lambda: {tab["url"]: tab["space"] for tab in json.loads(saved("session.json"))["tabs"]}
+    expected = {url("a", "home"): 0, url("b", "work"): 5}
+    wait_for("the link is in the wrong space", lambda: spaces() == expected)
+    app.start_anew()
+
+
+def test_undoes_a_move_behind_a_link():
+    app.start_anew()
+    app.press("sidebar")
+    app.go(url("a", "list", size=1, link=url("a", "look", size=1)))
+    wait_title("list")
+    session = lambda: json.loads(saved("session.json"))
+    choose = lambda text: app.open_with_command_bar(text, suggestion=True)
+    choose("add tab to favorites")
+    wait_for("the tab is no favorite", lambda: session()["tabs"][0].get("favorite"))
+    choose("new space")
+    wait_title("New tab")
+    time.sleep(0.5)
+    app.enter("Work")
+    wait_for("there is no other space", lambda: [space["name"] for space in session()["spaces"]] == ["Main", "Work"])
+    # This leaves the new space without a tab of its own.
+    choose("list")
+    wait_title("list")
+    left, top, width, _ = app.bounds()
+    app.click_to_peek(left + width - 200, top + TITLE_BAR + 150)
+    wait_title("look")
+    choose("undo moving")
+    wait_title("list")
+    wait_for("the tab is still a favorite", lambda: not session()["tabs"][0].get("favorite"))
+    check(session()["space"] == 0, "the space without tabs is still there")
+    app.press("last tab")
+    time.sleep(1)
+    wait_title("list")
+    app.start_anew()
+
+
+def test_keeps_the_logins_of_spaces_apart():
+    app.start_anew()
+    app.press("sidebar")
+    time.sleep(0.5)
+
+    def visit(name, had):
+        app.go(url("a", name, keep=1))
+        wait_title(name)
+        told = wait_for("the page told nothing", lambda: seen("a", f"/stored?by={name}&"))
+        check(told[0][2].endswith(f"&had={had}"), f"{name} found something else than {had}")
+
+    app.go(url("a", "first", keep=1))
+    wait_title("first")
+    left, top, _, height = app.bounds()
+    app.click(left + 58, top + height - 24)
+    wait_title("New tab")
+    time.sleep(0.5)
+    app.enter("Work")
+    session = lambda: json.loads(saved("session.json"))
+    wait_for("the space has no name", lambda: [space["name"] for space in session()["spaces"]] == ["Main", "Work"])
+    app.go(url("a", "shared"))
+    wait_title("shared")
+
+    def click_in_editor(x, y):
+        app.click(left + x, top + TITLE_BAR + y)
+        time.sleep(0.5)
+
+    # The name of the space opens its settings.
+    click_in_editor(60, 99)
+    requests.clear()
+    click_in_editor(90, 231)
+    app.screenshot("own_logins")
+    wait_for("the space shares its logins", lambda: session()["spaces"][1]["own_logins"])
+    wait_for("the page did not load again", lambda: seen("a", "/shared"))
+    time.sleep(1)
+    wait_title("shared")
+    check(len(session()["tabs"]) == 2, "a tab is gone")
+    visit("second", "undefined")
+    check(not seen("a", "/second")[0][4], "the space has the cookies of the other one")
+    app.press("first space")
+    wait_title("first")
+    visit("third", "first")
+    app.press("second space")
+    wait_title("second")
+    visit("fourth", "second")
+    # They are still there after a restart.
+    time.sleep(2)
+    app.stop()
+    app.start()
+    wait_title("fourth")
+    # On macOS, the toolbar misses the first letters right after the start.
+    time.sleep(1)
+    visit("fifth", "fourth")
+    # Its data goes with the space.
+    space = session()["spaces"][1]["id"]
+    click_in_editor(60, 99)
+    click_in_editor(73, 266)
+    app.screenshot("delete_space")
+    click_in_editor(73, 266)
+    wait_title("third")
+    wait_for("the space is still there", lambda: len(session()["spaces"]) == 1)
+    if MAC:
+        # WebKit empties the store at once, but only deletes it at the next start.
+        time.sleep(2)
+        app.stop()
+        app.start()
+        wait_title("third")
+    wait_for("its logins are still there", lambda: session()["deleted_spaces"] == [], 30)
+    if MAC:
+        name = str(uuid.UUID(bytes=b"alp-space-id" + space.to_bytes(4, "big")))
+        stores = Path.home() / "Library/WebKit/dev.pierruno.alp/WebsiteDataStore"
+        left = [store.name for store in stores.iterdir() if store.name.lower() == name]
+        check(not left, "the store of the space is still there")
+    elif not WINDOWS:
+        check(not (app.profile / "spaces" / str(space)).exists(), "the data of the space is still there")
+    app.start_anew()
+
+
+def test_deletes_the_data_of_one_site():
+    app.start_anew()
+    app.press("sidebar")
+    time.sleep(0.5)
+
+    def visit(host, name):
+        app.go(url(host, name, keep=1))
+        wait_title(name)
+        told = wait_for("the page told nothing", lambda: seen(host, f"/stored?by={name}&"))
+        return told[0][2].split("&had=")[1], seen(host, f"/{name}")[0][4]
+
+    visit("a", "one")
+    visit("b", "two")
+    check(visit("a", "three") == ("one", "kept=one"), "the site kept nothing")
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("delete cookies and data of this", suggestion=True)
+    time.sleep(2)
+    had, cookies = visit("a", "four")
+    check(had == "undefined" and not cookies, f"the site still has {had!r} and {cookies!r}")
+    check(visit("b", "five") == ("two", "kept=two"), "another site lost its data")
+    app.start_anew()
+
+
+def test_goes_on_after_a_popup_has_closed_itself():
+    app.start_anew()
+    app.go(url("a", "opener", link=url("a", "brief", close=2000), target="_blank"))
+    wait_title("opener")
+    app.click_page()
+    wait_title("brief")
+    wait_title("opener")
+    wait_for("the tab is still there", lambda: len(json.loads(saved("session.json"))["tabs"]) == 1)
+
+
+def test_changes_the_look_of_a_site():
+    app.start_anew()
+    app.press("sidebar")
+    time.sleep(0.5)
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("change the look", suggestion=True)
+    time.sleep(1)
+    app.screenshot("boost")
+    # The keyboard starts at the first choice, which turns light and dark around.
+    app.script("key code 49") if MAC else app.key("space")
+    time.sleep(0.3)
+    app.script("key code 36") if MAC else app.key("Return")
+    boosts = lambda: json.loads(saved("boosts.json") or "{}")
+    wait_for("the look was not saved", lambda: boosts().get(f"a.{DOMAIN}", {}).get("invert"))
+    time.sleep(1)
+    app.screenshot("boosted")
+    app.stop()
+    boost = {"css": ".banner { display: none }", "js": "fetch('/boosted')"}
+    (app.profile / "boosts.json").write_text(json.dumps({f"a.{DOMAIN}": boost}))
+    # It does not depend on the ad blocker.
+    (app.profile / "adblock.json").write_text('{"enabled": false, "allowed_sites": []}')
+    app.start(url("a", "changed"))
+    wait_title("changed probe=undefined plain=block ads=0 banner=none")
+    wait_for("the script of the boost did not run", lambda: seen("a", "/boosted"))
+    app.go(url("b", "original"))
+    wait_title("original probe=undefined plain=block ads=0 banner=block")
+    check_no("b", "/boosted")
+    app.start_anew()

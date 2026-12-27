@@ -1,0 +1,98 @@
+<!-- A part of the toolbar, which `shell.html` includes. -->
+<style>
+  #event { display: none; }
+  :root.sidebar #event:not([hidden]) { display: flex; flex: none; align-items: center; gap: 6px; margin-top: auto; padding: 6px 4px 6px 10px; border-radius: 10px; background: var(--bar); }
+  :root.sidebar #players:not(:empty) ~ #event:not([hidden]) { margin-top: 6px; }
+  :root.sidebar #event:not([hidden]) ~ #spaces { margin-top: 0; }
+  #event div { flex: 1; min-width: 0; }
+  #event span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #event-time { color: var(--muted); font-size: 12px; }
+  #event.soon #event-time { color: var(--accent); font-weight: 600; }
+  #event-join { width: auto; padding: 0 12px; background: var(--accent); color: var(--bar); font-weight: 600; }
+  #event-join:hover { background: var(--accent); opacity: .85; }
+  #agenda { position: fixed; z-index: 2; left: 8px; width: calc(var(--sidebar) - 16px); padding: 10px 12px; border-radius: 10px; background: var(--bar); box-shadow: 0 4px 16px #0006; pointer-events: none; }
+  #agenda div { display: flex; gap: 8px; line-height: 22px; }
+  #agenda time { flex: none; color: var(--muted); }
+  #agenda span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+<div id="agenda" role="tooltip" hidden></div>
+<section id="event" aria-label="Next event" hidden>
+  <div><span id="event-title"></span><span id="event-time"></span></div>
+  <button id="event-join">Join</button>
+  <button id="event-close" aria-label="Hide this event" title="Hide this event"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+</section>
+<script>
+{
+  {calendar.js}
+
+  // How long before an event it is in the sidebar, and how long after its start if it goes on.
+  const BEFORE = HOUR, AFTER = 30 * MINUTE;
+  $("spaces").before($("event"));
+  let text = "", events = [], readAt = 0, shown = null;
+  const hiddenEvents = new Set();
+  const update = () => {
+    const now = Date.now();
+    // Reading a large calendar takes a moment.
+    if (now - readAt > HOUR || now < readAt) {
+      events = text ? eventsBetween(text, now - DAY, now + DAY + HOUR) : [];
+      readAt = now;
+    }
+    const isNear = ({ key, start, end }) => start - now <= BEFORE && now < Math.max(start + MINUTE, Math.min(end, start + AFTER)) && !hiddenEvents.has(key);
+    const near = events.filter(isNear);
+    // One that is about to start goes before one that is running.
+    shown = near.find(({ start }) => start >= now - MINUTE) ?? near.at(-1) ?? null;
+    $("event").hidden = !shown;
+    if (!shown) return;
+    const minutes = Math.ceil((shown.start - now) / MINUTE);
+    const at = new Date(shown.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    $("event-title").textContent = $("event-title").title = shown.title;
+    $("event-time").textContent = minutes > 0 ? `in ${minutes} min · ${at}` : `now · since ${at}`;
+    $("event").classList.toggle("soon", minutes <= 5);
+    $("event-join").hidden = !shown.meeting;
+  };
+  window.showCalendar = content => {
+    text = content;
+    readAt = 0;
+    update();
+  };
+  setInterval(update, 10_000);
+
+  // Shows the coming events below a favorite with a calendar.
+  let hover;
+  const hideAgenda = () => { clearTimeout(hover); $("agenda").hidden = true; };
+  const showAgenda = tab => {
+    const now = Date.now();
+    const coming = events.filter(({ start, end }) => end > now && start < now + DAY).slice(0, 6);
+    const lines = coming.map(({ title, start }) => {
+      const [line, time, name] = ["div", "time", "span"].map(kind => document.createElement(kind));
+      time.textContent = new Date(start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      name.textContent = title;
+      line.append(time, name);
+      return line;
+    });
+    $("agenda").replaceChildren(...lines.length ? lines : ["Nothing in the next 24 hours"]);
+    $("agenda").style.top = `${tab.getBoundingClientRect().bottom + 6}px`;
+    $("agenda").hidden = false;
+  };
+  $("tabs").addEventListener("pointerover", event => {
+    hideAgenda();
+    const tab = event.target.closest(".tab.calendar");
+    if (tab && text && state.sidebar) hover = setTimeout(showAgenda, 400, tab);
+  });
+  $("tabs").addEventListener("pointerleave", hideAgenda);
+  $("tabs").addEventListener("pointerdown", hideAgenda);
+  $("event-join").onclick = () => { if (shown?.meeting) send("openInNewTab", shown.meeting); };
+  $("event-close").onclick = () => { if (shown) hiddenEvents.add(shown.key); update(); };
+  $("set-calendar").onsubmit = event => {
+    event.preventDefault();
+    send("setCalendar", $("calendar").value);
+  };
+  $("remove-calendar").onclick = () => send("setCalendar", "");
+  // Its address is as good as a password, so the settings only tell that there is one.
+  window.calendarChanged = ({ has_calendar, problem }) => {
+    $("calendar").value = "";
+    $("remove-calendar").hidden = !has_calendar;
+    $("calendar-state").textContent = problem ?? (has_calendar ? "Alp has your calendar." : "");
+  };
+}
+</script>

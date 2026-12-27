@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Alp
+GenericName=Web Browser
+GenericName[de]=Webbrowser
+Comment=A small, simple web browser
+Comment[de]=Ein kleiner, einfacher Webbrowser
+Exec=alp %U
+Icon=alp
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=alp
+Actions=private-window;
+
+[Desktop Action private-window]
+Name=New Private Window
+Name[de]=Neues privates Fenster
+Exec=alp --private

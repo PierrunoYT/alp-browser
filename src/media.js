@@ -1,0 +1,52 @@
+(action => {
+  // Copyright (C) 2026 PierrunoYT
+  // SPDX-License-Identifier: GPL-3.0-or-later
+  // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
+
+  // Some sites keep their player in a shadow tree. Frames of other sites are out of reach.
+  const found = [];
+  const search = root => {
+    found.push(...root.querySelectorAll("video, audio"));
+    for (const element of root.querySelectorAll("*")) if (element.shadowRoot) search(element.shadowRoot);
+  };
+  search(document);
+  const plays = media => !media.paused && !media.ended;
+  // Silent videos are decoration, unless there is nothing else.
+  const playing = found.filter(plays);
+  const loud = playing.filter(media => !media.muted && media.volume > 0);
+  const size = media => media.clientWidth * media.clientHeight;
+  const stopped = found.filter(media => media.paused && media.currentTime > 0 && !media.ended);
+  const [main] = [...(loud.length ? loud : playing.length ? playing : stopped)].sort((a, b) => size(b) - size(a));
+  if (action === "land") {
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+    for (const media of found) {
+      if (media.webkitPresentationMode === "picture-in-picture") media.webkitSetPresentationMode("inline");
+    }
+    return "none";
+  }
+  if (action === "float" || action === "leave") {
+    // When the user leaves the page, only what they watch comes along.
+    const [video] = (action === "leave" ? loud : [...loud, ...playing, ...stopped])
+      .filter(media => media instanceof HTMLVideoElement && media.videoWidth > 0 && !media.disablePictureInPicture)
+      .sort((a, b) => size(b) - size(a));
+    if (!video) return "none";
+    if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
+      video.requestPictureInPicture().catch(() => {});
+    } else if (video.webkitSupportsPresentationMode?.("picture-in-picture")) {
+      video.webkitSetPresentationMode("picture-in-picture");
+    } else return "none";
+    return "floating";
+  }
+  if (!main) return "none";
+  if (action === "toggle") {
+    if (!plays(main)) {
+      main.play().catch(() => {});
+      return "playing";
+    }
+    for (const media of loud.length ? loud : [main]) media.pause();
+    return "paused";
+  }
+  const time = main.currentTime + (action === "back" ? -10 : 10);
+  main.currentTime = Math.max(0, Number.isFinite(main.duration) ? Math.min(time, main.duration) : time);
+  return plays(main) ? "playing" : "paused";
+})
