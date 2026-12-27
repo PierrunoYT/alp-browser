@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     blocker::site,
-    engine::{PageScript, quote},
+    engine::{PAGE_SCRIPT, PageScript, quote},
     profile::{lock, read_json, replace_file},
 };
 
@@ -178,8 +178,7 @@ impl Boosts {
         let source = format!(
             "const site = {}; if (window === top && /^https?:$/.test(location.protocol) \
              && [site, \"www.\" + site].includes(location.hostname)) {{ \
-             const sheet = new CSSStyleSheet(); sheet.replaceSync({}); \
-             document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; \
+             ({PAGE_SCRIPT})({}, []); \
              document.addEventListener(\"DOMContentLoaded\", () => {{\n{}\n}}, {{ once: true }}); }}",
             quote(&site),
             quote(&boost.to_css()),

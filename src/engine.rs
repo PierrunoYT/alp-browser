@@ -11,8 +11,8 @@ use crate::blocker::{ListText, parse_lists};
 
 /// The scripts of uBlock Origin, made by `assets/ublock/convert.mjs`.
 const RESOURCES: &str = include_str!("../assets/ublock/resources.json");
-/// A function that hides ads in a page.
-const PAGE_SCRIPT: &str = include_str!("page.js");
+/// A function that gives a page styles, and applies the rules that need more than those.
+pub const PAGE_SCRIPT: &str = include_str!("page.js");
 /// A function that gives a page Content Security Policies.
 const POLICY_SCRIPT: &str = include_str!("policy.js");
 /// Shown in place of a page that the lists block. It has the address of that page, so the shield allows it.
