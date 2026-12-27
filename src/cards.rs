@@ -119,6 +119,18 @@ pub struct Cards {
     mail: Option<Mail>,
 }
 
+impl Cards {
+    /// Follows a tab that has another ID now. Its page is gone, and so is what that has told.
+    pub fn rename_tab(&mut self, old: TabId, id: TabId) {
+        if let Some(Card { rest: Rest { target: Target::Tab(tab), .. }, .. }) = &mut self.open
+            && *tab == old
+        {
+            *tab = id;
+        }
+        self.mail.take_if(|mail| mail.tab == old);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Time {
@@ -481,6 +493,13 @@ impl App {
         let (sender, answers) = mpsc::channel();
         let now = Instant::now();
         self.cards.mail = Some(Mail { tab: tab.id, feed, since: now, next: now + MAIL_CHECK, sender, answers, state });
+    }
+
+    /// Forgets the messages in a tab that goes to another page, or those in any. The next ones may be of another
+    /// account.
+    pub fn forget_mail(&mut self, id: Option<TabId>) -> wry::Result<()> {
+        let mail = self.cards.mail.take_if(|mail| id.is_none_or(|id| mail.tab == id));
+        if mail.is_some() { self.fill_card() } else { Ok(()) }
     }
 
     /// Closes a card that the mouse has left, and gets what is missing in one. Returns when to call this again, unless

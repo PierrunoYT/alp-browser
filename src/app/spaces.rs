@@ -343,6 +343,7 @@ impl App {
         if self.private {
             return platform::clear_site_data(self.tabs[self.active].webview());
         }
+        self.forget_mail(None)?;
         // All pages without own logins share their data. On Windows, the toolbar has a profile of its own.
         let mut spaces = self.all_used_logins();
         // Undoing something could still bring these back.

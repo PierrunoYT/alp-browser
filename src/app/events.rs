@@ -64,6 +64,7 @@ impl App {
                     if loading {
                         // What it played goes with the page.
                         self.close_player(id);
+                        self.forget_mail(Some(id))?;
                     }
                     let tab = &mut self.tabs[index];
                     tab.loading = loading;
@@ -80,7 +81,9 @@ impl App {
                         }
                         // WebView2 may have gone back to the size of the page before.
                         #[cfg(windows)]
-                        self.apply_zoom(&self.tabs[index])?;
+                        {
+                            self.apply_zoom(&self.tabs[index])?;
+                        }
                         self.record_visit(index, true);
                         self.fill_start_page(&self.tabs[index])?;
                         #[cfg(target_os = "macos")]
@@ -148,6 +151,7 @@ impl App {
             #[cfg(not(windows))]
             UserEvent::Committed(id, url) => {
                 if let Some(index) = self.position(id) {
+                    self.forget_mail(Some(id))?;
                     let tab = &mut self.tabs[index];
                     tab.url = start::recognize(url);
                     tab.pending = None;
@@ -172,6 +176,7 @@ impl App {
                 }
             }
             UserEvent::SiteDataDeleted(Ok(())) => {
+                self.forget_mail(None)?;
                 self.notify("Deleted the cookies and data of this site. Reload to see it without them.")?;
             }
             UserEvent::SiteDataDeleted(Err(error)) => {
@@ -198,6 +203,7 @@ impl App {
                 if let Some(index) = self.position(id) {
                     // What it played goes with the page.
                     self.close_player(id);
+                    self.forget_mail(Some(id))?;
                     let tab = &mut self.tabs[index];
                     tab.loading = true;
                     tab.failed = None;

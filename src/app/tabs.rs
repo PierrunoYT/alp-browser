@@ -120,6 +120,7 @@ impl App {
         known.filter(|tab| **tab == old).for_each(|tab| *tab = id);
         self.steps.rename_tab(old, id);
         self.selection.rename(old, id);
+        self.cards.rename_tab(old, id);
         self.closed_now.iter_mut().for_each(|tab| tab.rename_in_split(old, id));
     }
 
