@@ -33,7 +33,7 @@ use webview2_com::{
     ZoomFactorChangedEventHandler, take_pwstr,
 };
 use windows::{
-    Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM},
+    Win32::Foundation::{GlobalFree, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM},
     Win32::Storage::FileSystem::{
         FILE_NOTIFY_CHANGE_FILE_NAME, FindFirstChangeNotificationW, FindNextChangeNotification,
     },
@@ -154,14 +154,18 @@ pub fn copy_text(window: &Window, text: &str) -> Result<(), Box<dyn Error>> {
             EmptyClipboard()?;
             let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(&*text))?;
             let target = GlobalLock(memory).cast::<u16>();
-            if target.is_null() {
-                return Err(windows::core::Error::from_thread());
-            }
-            target.copy_from_nonoverlapping(text.as_ptr(), text.len());
-            // This also reports that nobody holds the lock anymore, which is right.
-            let _ = GlobalUnlock(memory);
-            // From now on, the memory belongs to Windows.
-            SetClipboardData(CF_UNICODETEXT, Some(HANDLE(memory.0)))
+            let given = if target.is_null() {
+                Err(windows::core::Error::from_thread())
+            } else {
+                target.copy_from_nonoverlapping(text.as_ptr(), text.len());
+                // This also reports that nobody holds the lock anymore, which is right.
+                let _ = GlobalUnlock(memory);
+                SetClipboardData(CF_UNICODETEXT, Some(HANDLE(memory.0)))
+            };
+            // The memory only belongs to Windows if that has worked.
+            given.inspect_err(|_| {
+                let _ = GlobalFree(Some(memory));
+            })
         })();
         CloseClipboard()?;
         copied?;
