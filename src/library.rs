@@ -83,7 +83,8 @@ impl App {
     /// The tabs of all spaces, in the order of these.
     pub fn list_all_tabs(&self, search: &Search) -> Vec<LibraryItem> {
         let item = |space: Option<&str>, tab: &crate::Tab| {
-            let url = tab.lasting_url().unwrap_or_default().into_owned();
+            // Also for a tab whose page has not loaded since the start.
+            let url = tab.save().map(|tab| tab.url).unwrap_or_default();
             let note = match (space, tab.pinned) {
                 (None, _) => Some("Favorite".to_owned()),
                 (Some(space), true) => Some(format!("{space}, pinned")),
