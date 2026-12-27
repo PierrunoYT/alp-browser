@@ -394,6 +394,13 @@ impl Extensions {
         // One that the user has not accepted is only here to be asked about.
         let has_files = |extension: &Saved| extension.accepted || folder.join(format!("{}.new", extension.id)).exists();
         kept.extensions.retain(|extension| is_id(&extension.id) && has_files(extension));
+        for Saved { id, .. } in kept.extensions.iter().filter(|extension| extension.accepted) {
+            let (files, old) = (folder.join(id), folder.join(format!("{id}.old")));
+            // Alp may have ended while `replace_folder` ran.
+            if !files.exists() && old.exists() && let Err(error) = fs::rename(&old, &files) {
+                eprintln!("alp: cannot bring back {}: {error}", files.display());
+            }
+        }
         Self {
             folder,
             kept,
@@ -780,6 +787,21 @@ mod tests {
         assert!(replace_folder(&new, &used, &old).is_err());
         assert_eq!(version(), "2");
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn brings_back_an_extension_after_an_interrupted_update() {
+        let profile = env::temp_dir().join(format!("alp-interrupted-{}", std::process::id()));
+        let folder = profile.join("extensions");
+        let old = folder.join(format!("{ID}.old"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("manifest.json"), r#"{ "name": "Ferret", "version": "1" }"#).unwrap();
+        let saved = Saved { id: ID.into(), store: Store::Chrome, accepted: true, enabled: true, running: None };
+        let kept = Kept { extensions: vec![saved], ..Kept::default() };
+        fs::write(folder.join("list.json"), serde_json::to_vec(&kept).unwrap()).unwrap();
+        let extensions = Extensions::open(&profile);
+        assert_eq!(read_manifest(&extensions.files(ID)).unwrap().version, "1");
+        fs::remove_dir_all(profile).unwrap();
     }
 
     #[test]
