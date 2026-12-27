@@ -68,8 +68,10 @@ struct Kept {
 struct Manifest {
     name: String,
     version: String,
-    /// The permissions that matter to the user, and the patterns of the sites that it can change.
+    /// The permissions that matter to the user, and the patterns of the sites that all of it can reach.
     grants: BTreeSet<String>,
+    /// The patterns of the sites that only its scripts inside the pages can reach.
+    scripts: BTreeSet<String>,
     popup: Option<String>,
     options: Option<String>,
 }
@@ -327,13 +329,17 @@ fn describe<'a>(grants: impl Iterator<Item = &'a str> + Clone) -> BTreeSet<Strin
 impl Manifest {
     /// What it can do, for the user.
     fn asks(&self) -> BTreeSet<String> {
-        describe(self.grants.iter().map(String::as_str))
+        describe(self.grants.iter().chain(&self.scripts).map(String::as_str))
     }
 
     /// What it can do in addition to an older version, for the user.
     fn asks_beyond(&self, old: &Self) -> BTreeSet<String> {
         let is_new = |grant: &&str| !old.grants.iter().any(|old| covers(old, grant));
-        let new = self.grants.iter().map(String::as_str).filter(is_new);
+        // A site that only the scripts could reach may be new for the rest, but not the other way around.
+        let is_new_script =
+            |script: &&str| is_new(script) && !old.scripts.iter().any(|old| covers(old, script));
+        let scripts = self.scripts.iter().map(String::as_str).filter(is_new_script);
+        let new = self.grants.iter().map(String::as_str).filter(is_new).chain(scripts);
         let known = old.asks();
         // The words for it can be the same as before, and would tell nothing.
         let name = |grant: &str| describe([grant].into_iter()).is_subset(&known).then(|| format!("Use \"{grant}\""));
@@ -362,15 +368,14 @@ fn read_manifest(folder: &Path) -> io::Result<Manifest> {
     }
     let mut permissions = texts(&manifest["permissions"]);
     permissions.extend(texts(&manifest["host_permissions"]));
-    for script in manifest["content_scripts"].as_array().into_iter().flatten() {
-        permissions.extend(texts(&script["matches"]));
-    }
+    let scripts = manifest["content_scripts"].as_array().into_iter().flatten();
     let matters = |permission: &String| parts(permission).is_some() || meaning(permission).is_some();
     let action = if manifest["action"].is_object() { &manifest["action"] } else { &manifest["browser_action"] };
     Ok(Manifest {
         name,
         version: text(&manifest["version"]).unwrap_or_default(),
         grants: permissions.into_iter().filter(matters).collect(),
+        scripts: scripts.flat_map(|script| texts(&script["matches"])).filter(matters).collect(),
         popup: text(&action["default_popup"]),
         options: text(&manifest["options_ui"]["page"]).or_else(|| text(&manifest["options_page"])),
     })
@@ -885,6 +890,13 @@ mod tests {
             "Read and change everything on not-a.test",
         ]);
         assert_eq!(beyond(&["https://a.test/*"], &["*://*/*"]), ["Read and change everything on all websites"]);
+
+        // Outside of the pages, an extension can do more with a site than its scripts there.
+        let site = "https://a.test/*";
+        let in_pages = Manifest { scripts: BTreeSet::from([site.to_owned()]), ..Manifest::default() };
+        assert_eq!(Vec::from_iter(with(&[site]).asks_beyond(&in_pages)), [format!("Use \"{site}\"")]);
+        assert!(in_pages.asks_beyond(&in_pages).is_empty());
+        assert!(in_pages.asks_beyond(&with(&["*://*/*"])).is_empty());
     }
 
     #[test]
