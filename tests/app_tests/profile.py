@@ -249,6 +249,100 @@ def test_shares_with_other_computers():
     app.start_anew()
 
 
+def test_takes_over_pinned_tabs_of_other_computers():
+    folder = app.home / "shared-pins"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    app.start_anew()
+    app.stop()
+    session = lambda: json.loads(saved("session.json"))
+    records = lambda: json.loads(saved("sync.json"))["records"]
+    fresh = saved("session.json")
+    # The files of each computer.
+    computers = {name: {"session.json": fresh, "sync.json": json.dumps(
+        {"folder": str(folder), "password": "ferret 123", "device": name, "records": {}, "behind": {}})}
+        for name in ("one", "two")}
+
+    def use(computer, change=None):
+        """Starts Alp like on that computer, after a change to its tabs, and waits until the others can know it."""
+        files = computers[computer]
+        if change:
+            state = json.loads(files["session.json"])
+            change(state)
+            files["session.json"] = json.dumps(state)
+        for name, content in files.items():
+            (app.profile / name).write_text(content, encoding="utf-8")
+        file = folder / f"{computer}.alp-sync"
+        told = lambda: file.stat().st_mtime_ns if file.exists() else 0
+        before = told()
+        app.start()
+        wait_for("the computer tells the others nothing", lambda: told() != before, 30)
+
+    def leave(computer):
+        app.stop()
+        computers[computer] = {name: saved(name) for name in ("session.json", "sync.json")}
+
+    map_ = url("b", "map")
+    pinned = lambda: [tab["home"] for tab in session()["tabs"] if tab.get("pinned")]
+    folders = lambda: sorted(folder["name"] for folder in session()["folders"])
+    known = lambda text: next((record for name, record in records().items() if text in name), {"value": "unknown"})
+
+    def pin_twice(state):
+        state["folders"] = [{"id": number, "space": 0, "name": name, "open": True}
+                            for number, name in enumerate(("Work", "Twice", "Empty"), 1)]
+        state["tabs"] += [{"url": map_, "title": "map", "pinned": True, "home": map_, "space": 0, "folder": number}
+                          for number in (1, 2)]
+
+    def rename(state):
+        state["folders"][0]["name"] = "Projects"
+
+    def unpin(state):
+        state["tabs"] = [tab for tab in state["tabs"] if not tab.get("pinned")]
+        state["folders"] = []
+
+    use("one", pin_twice)
+    leave("one")
+    use("two")
+    wait_for("the pinned tab did not come", lambda: pinned() == [map_] and folders() == ["Work"], 30)
+    leave("two")
+    use("two", rename)
+    leave("two")
+    use("one")
+    wait_for("the folder has its old name", lambda: folders() == ["Empty", "Projects", "Twice"], 30)
+    check(pinned() == [map_, map_], f"the pinned tabs are {pinned()}")
+    leave("one")
+    use("two", unpin)
+    leave("two")
+    use("one")
+    wait_for("the tab is still pinned", lambda: pinned() == [] and folders() == ["Empty"], 30)
+    wait_for("the change was not saved", lambda: known(map_)["value"] is None)
+    leave("one")
+    # What is there now would be news for the others.
+    use("one")
+    check(known(map_)["value"] is None, "the pinned tab comes back")
+    leave("one")
+
+    # This one knows a pinned tab of a space that it has not heard of.
+    trip = url("b", "trip")
+
+    def add_space(state):
+        state["spaces"].append({"id": 5, "name": "Trip"})
+        state["next_space"] = 6
+        state["tabs"].append({"url": trip, "title": "trip", "pinned": True, "home": trip, "space": 5})
+
+    use("one", add_space)
+    [name] = [name for name in records() if trip in name]
+    record = records()[name]
+    leave("one")
+    sync = json.loads(computers["two"]["sync.json"])
+    sync["records"][name], sync["behind"][name] = record, None
+    computers["two"]["sync.json"] = json.dumps(sync)
+    use("two")
+    wait_for("the space did not come", lambda: "Trip" in [space["name"] for space in session()["spaces"]], 30)
+    wait_for("the space has no pinned tab", lambda: pinned() == [trip])
+    app.start_anew()
+
+
 def test_shows_a_bookmarks_bar():
     app.start_anew()
 

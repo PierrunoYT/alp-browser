@@ -238,6 +238,29 @@ fn give_keys(spaces: &mut [Space]) -> io::Result<()> {
     Ok(())
 }
 
+/// Adds the pinned tabs that this device could not take over without their space, which is among the names now.
+fn add_tabs_of_spaces(names: &mut BTreeSet<String>, behind: &Behind) {
+    let keys = names.iter().filter_map(|name| name.strip_prefix("space "));
+    let starts: Vec<String> = keys.map(|key| format!("tab {key} ")).collect();
+    names.extend(behind.keys().filter(|name| starts.iter().any(|start| name.starts_with(start))).cloned());
+}
+
+/// Removes these folders, which other devices have taken tabs out of, and those around them, unless something is left
+/// in them.
+fn remove_left_folders(folders: &mut Vec<Folder>, left: Vec<FolderId>, has_tabs: impl Fn(FolderId) -> bool) {
+    for id in left {
+        let mut next = Some(id);
+        while let Some(place) = next.and_then(|id| folders.iter().position(|folder| folder.id == id)) {
+            let Folder { id, parent, ref github, .. } = folders[place];
+            if github.is_some() || has_tabs(id) || folders.iter().any(|folder| folder.parent == Some(id)) {
+                break;
+            }
+            folders.remove(place);
+            next = parent;
+        }
+    }
+}
+
 /// A space without what is only true on this device.
 fn shared_space(space: &Space) -> Value {
     json!(Space { id: 0, key: String::new(), own_logins: false, had_logins: false, ..space.clone() })
@@ -385,7 +408,8 @@ impl App {
             let Some(space) = space else { continue };
             let (name, icon) = (tab.name.clone(), tab.icon.clone());
             let shared = SharedTab { name, icon, folder: self.folder_names(tab.folder) };
-            state.insert(format!("tab {space} {home}"), json!(shared));
+            // The user can pin a page twice. The first one stands for both, as `shared_tab` finds that.
+            state.entry(format!("tab {space} {home}")).or_insert_with(|| json!(shared));
         }
         state
     }
@@ -505,8 +529,10 @@ impl App {
             return Ok(());
         }
         let mut names = std::mem::take(&mut self.devices.due_names);
+        let Some(Kept { behind, .. }) = &self.devices.kept else { return Ok(()) };
         // The user may have changed some since.
-        names.retain(|name| self.devices.kept.as_ref().is_some_and(|kept| kept.behind.contains_key(name)));
+        names.retain(|name| behind.contains_key(name));
+        add_tabs_of_spaces(&mut names, behind);
         if names.is_empty() {
             return Ok(());
         }
@@ -567,13 +593,16 @@ impl App {
                 self.take_over_space(key, space);
             }
         }
+        let mut left = Vec::new();
         for (place, tab) in tabs {
             let Some((space, url)) = place.split_once(' ') else { continue };
             match tab {
-                Some(tab) => self.take_over_tab(space, url, tab),
-                None => self.drop_shared_tab(space, url)?,
+                Some(tab) => self.take_over_tab(space, url, tab, &mut left),
+                None => self.drop_shared_tab(space, url, &mut left)?,
             }
         }
+        let tabs = &self.tabs;
+        remove_left_folders(&mut self.folders, left, |id| tabs.iter().any(|tab| tab.folder == Some(id)));
         for (key, _) in spaces.iter().filter(|(_, space)| space.is_none()) {
             // One that this device still uses stays, and comes back on the others.
             if let Some(id) = self.space_with_key(key)
@@ -618,7 +647,8 @@ impl App {
         })
     }
 
-    fn take_over_tab(&mut self, space: &str, url: &str, tab: Value) {
+    /// Adds the folder that the tab leaves to `left`.
+    fn take_over_tab(&mut self, space: &str, url: &str, tab: Value, left: &mut Vec<FolderId>) {
         let Ok(SharedTab { name, icon, folder }) = serde_json::from_value(tab) else { return };
         let Ok(address) = url::Url::parse(url) else { return };
         if !matches!(address.scheme(), "http" | "https") {
@@ -631,6 +661,7 @@ impl App {
         let folder = if favorite { None } else { self.folder_with_names(space, &folder) };
         if let Some(index) = known {
             let tab = &mut self.tabs[index];
+            left.extend(tab.folder);
             (tab.name, tab.icon, tab.folder) = (name, icon, folder);
             return;
         }
@@ -664,14 +695,19 @@ impl App {
         parent
     }
 
-    /// Closes a tab that another device does not have anymore. One that the user has opened here only loses its pin.
-    fn drop_shared_tab(&mut self, space: &str, url: &str) -> wry::Result<()> {
-        let Some(index) = self.shared_tab(space, url) else { return Ok(()) };
-        if self.tabs[index].page.is_some() || self.tabs.len() == 1 {
-            // Also brings a favorite into the space on screen, which may have no other tab.
-            return self.toggle_pin(index);
+    /// Closes a tab that another device does not have anymore, also if the user has pinned the page here twice. One
+    /// that the user has opened here only loses its pin. Adds the folders that they leave to `left`.
+    fn drop_shared_tab(&mut self, space: &str, url: &str, left: &mut Vec<FolderId>) -> wry::Result<()> {
+        while let Some(index) = self.shared_tab(space, url) {
+            left.extend(self.tabs[index].folder);
+            if self.tabs[index].page.is_some() || self.tabs.len() == 1 {
+                // Also brings a favorite into the space on screen, which may have no other tab.
+                self.toggle_pin(index)?;
+            } else {
+                self.close(index)?;
+            }
         }
-        self.close(index).map(|_| ())
+        Ok(())
     }
 }
 
@@ -695,6 +731,46 @@ mod tests {
         one[1].own_logins = true;
         let there = Space { id: 7, key: "other".into(), ..Space::new(0, "Work".into()) };
         assert_eq!(shared_space(&one[1]), shared_space(&there));
+    }
+
+    #[test]
+    fn folders_go_with_their_last_tab_and_others_stay() {
+        let folder = |id, parent| Folder::new(id, 0, id.to_string(), parent);
+        let mut folders = vec![
+            // Two inside of the same one.
+            folder(1, None),
+            folder(2, Some(1)),
+            folder(3, Some(1)),
+            // The user keeps an empty one in this.
+            folder(4, None),
+            folder(5, Some(4)),
+            folder(6, Some(4)),
+            // Still has a tab.
+            folder(7, None),
+            Folder { github: Some("ferret".into()), ..folder(8, None) },
+            // Nobody has taken anything out of it.
+            folder(9, None),
+        ];
+        remove_left_folders(&mut folders, vec![1, 2, 3, 3, 5, 7, 8], |id| id == 7);
+        assert_eq!(folders.iter().map(|folder| folder.id).collect::<Vec<_>>(), [4, 6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn a_space_that_comes_back_brings_its_tabs() {
+        let mut records = Records::default();
+        let both = |tab: &str| BTreeMap::from([("space b".to_owned(), json!("Trip")), (tab.to_owned(), json!("1"))]);
+        records.note(&both("tab b https://map.test/"), &mut Behind::new(), 200);
+        // This device has no such space, and could take over only the space of the other one.
+        let tabs = ["tab b https://map.test/", "tab bc https://map.test/", "bookmark tab b "];
+        let mut behind: Behind = tabs.iter().map(|name| ((*name).to_owned(), None)).collect();
+        behind.insert("space b".to_owned(), None);
+        let mut names = BTreeSet::from(["space b".to_owned()]);
+        add_tabs_of_spaces(&mut names, &behind);
+        assert_eq!(names, BTreeSet::from(["space b".to_owned(), "tab b https://map.test/".to_owned()]));
+        // Then, nothing of that is left to do.
+        let current = both("tab b https://map.test/");
+        records.settle(&names, &BTreeSet::new(), &current, &mut behind);
+        assert_eq!(behind.len(), 2);
     }
 
     #[test]
