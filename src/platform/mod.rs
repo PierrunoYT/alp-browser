@@ -35,7 +35,7 @@ pub use macos::*;
 #[cfg(windows)]
 pub use requests::{
     Filter, PreparedList, apply_filter, blocked_requests, curl, engine, install_list, prepare_list,
-    reload_without_cache, run_script,
+    reload, reload_without_cache, run_script,
 };
 #[cfg(not(windows))]
 pub use rules::{Filter, PreparedList, curl, engine, prepare_list};
@@ -70,6 +70,12 @@ pub use data_dir as profile_dir;
 fn error_page(host: &str, reason: &str) -> String {
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;");
     include_str!("error.html").replace("{host}", &escape(host)).replace("{reason}", &escape(reason))
+}
+
+/// Loads the page again. Its scripts are up to date already.
+#[cfg(not(windows))]
+pub fn reload(tab: &wry::WebView, _hooks: &Hooks, _page: &str) -> wry::Result<()> {
+    tab.reload()
 }
 
 /// Deletes the cookies, other data and cache of all websites.

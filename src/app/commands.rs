@@ -213,7 +213,10 @@ impl App {
                 } else {
                     self.apply_filter();
                     self.hide_panel()?;
-                    self.tabs[self.active].webview().reload()?;
+                    let tab = &self.tabs[self.active];
+                    if let Some(Page { webview, hooks, .. }) = &tab.page {
+                        platform::reload(webview, hooks, &tab.url)?;
+                    }
                 }
             }
             Command::ShareBoost { site, boost } => {

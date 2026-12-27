@@ -196,6 +196,14 @@ pub fn apply_filter(tab: &WebView, hooks: &TabBlocker, _blocker: &Blocker, page:
     }
 }
 
+/// Loads the page at this address again when its scripts are up to date.
+pub fn reload(tab: &WebView, hooks: &TabBlocker, page: &str) -> wry::Result<()> {
+    let webview = tab.webview();
+    let target = webview.clone();
+    let reload = move || unsafe { target.Reload() };
+    Ok(if hooks.crashed.get() { reload() } else { hooks.refresh(&webview, page, reload) }?)
+}
+
 /// Loads the page at this address again with the current filter and settings.
 pub fn reload_without_cache(tab: &WebView, hooks: &TabBlocker, page: &str) -> wry::Result<()> {
     let webview = tab.webview();
