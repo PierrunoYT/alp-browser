@@ -6,12 +6,12 @@
 
 use serde::Serialize;
 
-use crate::{App, command::Panel, settings::SearchEngine};
+use crate::{App, command::Panel, import::OldBrowser, settings::SearchEngine};
 
 #[derive(Serialize)]
 struct Welcome {
     /// Those on this computer from which Alp can take over something.
-    browsers: Vec<String>,
+    browsers: Vec<OldBrowser>,
     sidebar: bool,
     search: SearchEngine,
     engines: [(SearchEngine, &'static str); SearchEngine::ALL.len()],

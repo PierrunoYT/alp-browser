@@ -907,7 +907,7 @@ impl App {
                 }
             }
             Command::ImportBookmarks(bookmarks) => self.import_bookmarks(bookmarks)?,
-            Command::ImportFrom(name) => self.import_from(&name)?,
+            Command::ImportFrom(id) => self.import_from(&id)?,
             Command::ShareWithDevices { folder, password } => self.share_with_devices(&folder, password)?,
             Command::StopSharing => self.stop_sharing()?,
             Command::ExportBookmarks => self.export_bookmarks()?,
