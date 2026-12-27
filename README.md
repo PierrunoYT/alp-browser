@@ -111,14 +111,15 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 
 ## Get Alp
 
-**There is no download yet.** The first version, 1.0.0, is being prepared. Until then, you can
-[build Alp yourself](#build-and-run).
+| System | Download | You need |
+| --- | --- | --- |
+| Windows | [Alp-Setup.exe](https://github.com/PierrunoYT/alp-browser/releases/latest/download/Alp-Setup.exe) | Windows 10 (version 1809 or later) or Windows 11, x64, with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it |
+| macOS | [Alp.dmg](https://github.com/PierrunoYT/alp-browser/releases/latest/download/Alp.dmg) | macOS 12 or later, on Apple silicon or Intel. Spaces with their own logins need macOS 14. Websites cannot get your location |
+| Debian, Ubuntu and systems based on them | [alp.deb](https://github.com/PierrunoYT/alp-browser/releases/latest/download/alp.deb) | x64, X11 or Wayland |
+| Other Linux systems | [Build it yourself](#build-and-run) | WebKitGTK 4.1 and `curl`, on X11 or Wayland |
 
-| System | You need |
-| --- | --- |
-| Windows | Windows 10 (version 1809 or later) or Windows 11, x64, with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it |
-| macOS | macOS 12 or later, on Apple silicon or Intel. Spaces with their own logins need macOS 14. Websites cannot get your location |
-| Linux | WebKitGTK 4.1 and `curl`, on X11 or Wayland |
+Windows and macOS warn about Alp, because it is not signed by a company they know. On Windows, choose **More info → Run
+anyway**. On macOS, allow it in **System Settings → Privacy & Security → Open Anyway**.
 
 On Linux, websites run in a sandbox that keeps them away from your files. It needs user namespaces, and Alp does not
 start without them. Ubuntu 24.04 and later only allow them for programs with an AppArmor profile, which the package
