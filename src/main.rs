@@ -301,8 +301,9 @@ struct App {
     /// How often to try again until the next start.
     #[cfg(not(windows))]
     deletion_tries: u32,
-    /// Pages that are only there until the web engine has deleted the data of their websites.
-    clearing: Vec<(Instant, Page)>,
+    /// Pages that are only there until the web engine has deleted the data of their websites, and the space whose own
+    /// logins these are, if they are.
+    clearing: Vec<(Instant, Option<SpaceId>, Page)>,
     /// The tab that was active last in each space.
     last_tabs: HashMap<SpaceId, TabId>,
     /// All tabs that were active, the last one first.

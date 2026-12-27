@@ -144,7 +144,7 @@ impl App {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            self.clearing.clear();
+            self.clearing.retain(|(_, space, _)| *space != Some(logins));
             self.delete_logins(logins)
         }
     }
@@ -258,7 +258,7 @@ impl App {
             if self.shell_focused.get() { &self.factory.shell } else { self.tabs[self.active].webview() };
         self.focus_webview(focused)?;
         platform::clear_site_data(&page.webview)?;
-        self.clearing.push((Instant::now(), page));
+        self.clearing.push((Instant::now(), space, page));
         Ok(())
     }
 
