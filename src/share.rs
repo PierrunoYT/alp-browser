@@ -112,7 +112,7 @@ impl App {
         if !has_right_size(shared) {
             return self.notify(&format!("This is too much to share. The most are {MAX_TABS} tabs and folders."));
         }
-        self.copy(&write(shared), "Copied. Others paste it into the address bar of Alp")
+        self.copy(&write(shared), "a text to share. Others paste it into the address bar of Alp")
     }
 
     pub fn share_space(&self) -> wry::Result<()> {

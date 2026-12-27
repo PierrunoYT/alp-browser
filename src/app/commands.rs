@@ -214,7 +214,7 @@ impl App {
                 }
             }
             Command::ShareBoost { site, boost } => {
-                self.copy(&boosts::to_share(&site, &boost), "Boost copied")?;
+                self.copy(&boosts::to_share(&site, &boost), "the boost")?;
             }
             Command::ToolbarFocused => {
                 if self.close_command_bar()? {
