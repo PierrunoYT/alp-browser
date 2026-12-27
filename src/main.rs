@@ -657,8 +657,12 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(windows)]
     let app = platform::retry(|| App::new(&event_loop, small), |error| &**error);
+    #[cfg(target_os = "macos")]
+    let pool = platform::event_pool();
     #[cfg(not(windows))]
     let app = App::new(&event_loop, small);
+    #[cfg(target_os = "macos")]
+    drop(pool);
     let mut app = match app {
         Ok(app) => Some(app),
         Err(error) => {
@@ -671,6 +675,8 @@ fn main() {
     };
 
     event_loop.run(move |event, _, control_flow| {
+        #[cfg(target_os = "macos")]
+        let _pool = platform::event_pool();
         *control_flow = ControlFlow::Wait;
         let Some(browser) = &mut app else { return };
         let next = browser.update();

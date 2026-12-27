@@ -30,7 +30,7 @@ use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
     NSWindowOrderingMode, NSWorkspace,
 };
-use objc2_foundation::{NSArray, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
+use objc2_foundation::{NSArray, NSAutoreleasePool, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
 use objc2_web_kit::{
     WKContentWorld, WKFindConfiguration, WKFindResult, WKMediaCaptureState, WKUserContentController, WKWebView, WKWebViewConfiguration,
     WKWebsiteDataRecord, WKWebsiteDataStore,
@@ -79,6 +79,12 @@ pub fn show_error(message: &str) {
         alert.setInformativeText(&NSString::from_str(message));
         alert.runModal();
     }
+}
+
+/// Lets go of what macOS only needs for a moment, when this is dropped. Otherwise, a closed page goes on until the user
+/// moves the mouse or presses a key, and the first ones after the start for as long as Alp runs.
+pub fn event_pool() -> Retained<NSAutoreleasePool> {
+    unsafe { NSAutoreleasePool::new() }
 }
 
 /// WebKit chooses the folder itself.
