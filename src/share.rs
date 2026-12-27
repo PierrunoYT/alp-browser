@@ -9,7 +9,7 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    App,
+    App, address,
     session::{self, Folder, FolderId, SavedTab, Space, SpaceId},
     split::{self, Split},
     unix_time,
@@ -75,20 +75,32 @@ fn has_right_size(shared: &Shared) -> bool {
     }
 }
 
+/// The address of a website as Alp keeps it, or `None` for others. These could be files on this computer, or pages of
+/// another browser.
+fn website(text: &str) -> Option<String> {
+    let url = url::Url::parse(text).ok().filter(|url| matches!(url.scheme(), "http" | "https"))?;
+    Some(address::without_password(url.as_str()).into_owned())
+}
+
 /// The number of tabs and folders.
 fn count(items: &[Item]) -> usize {
     let of = |item: &Item| if let Item::Folder { items, .. } = item { 1 + count(items) } else { 1 };
     items.iter().map(of).sum()
 }
 
+/// What others get to know of a tab. Returns `None` if it shows no website.
+fn link(tab: SavedTab) -> Option<Link> {
+    let SavedTab { url, title, name, icon, pinned, home, .. } = tab;
+    // What the user has pinned, and not where they went from there, which the title would tell.
+    let is_away = home.as_ref().is_some_and(|home| *home != url);
+    let url = website(&home.unwrap_or(url))?;
+    let title = if is_away { url::Url::parse(&url).ok()?.host_str()?.to_owned() } else { title };
+    Some(Link { url, title, name, icon, pinned })
+}
+
 impl App {
     fn link(&self, index: usize) -> Option<Link> {
-        let tab = &self.tabs[index];
-        let SavedTab { url, title, name, icon, pinned, home, .. } = tab.save()?;
-        // What the user has pinned, and not where they went from there.
-        let url = home.unwrap_or(url);
-        let is_page = url.starts_with("http://") || url.starts_with("https://");
-        is_page.then_some(Link { url, title, name, icon, pinned })
+        link(self.tabs[index].save()?)
     }
 
     /// The folders and tabs in a folder, or in the space itself.
@@ -194,9 +206,8 @@ impl App {
         let mut count = 0;
         for item in items {
             match item {
-                // Others could be files on this computer, or pages of another browser.
-                Item::Tab(link) if link.url.starts_with("http://") || link.url.starts_with("https://") => {
-                    let Link { url, title, name, icon, pinned } = link;
+                Item::Tab(Link { url, title, name, icon, pinned }) => {
+                    let Some(url) = website(&url) else { continue };
                     let tab = self.factory.restore(&SavedTab {
                         url,
                         title,
@@ -213,7 +224,6 @@ impl App {
                     self.tabs.push(tab);
                     count += 1;
                 }
-                Item::Tab(_) => {}
                 Item::Folder { items, .. } if favorite || depth >= MAX_DEPTH => {
                     count += self.add_items(items, space, folder, favorite, depth + 1);
                 }
@@ -251,6 +261,37 @@ mod tests {
         let (start, end) = text.split_at(40);
         assert!(read(&format!("  {start}\r\n {end}\n")).is_some());
         assert_eq!(read(&text[..text.len() - 3]), None);
+    }
+
+    #[test]
+    fn tells_nothing_of_where_the_user_went_from_a_pinned_page() {
+        let mut tab = SavedTab {
+            url: "https://mail.test/letter".into(),
+            title: "Secret letter".into(),
+            pinned: true,
+            favorite: false,
+            home: Some("https://mail.test/".into()),
+            space: 0,
+            folder: None,
+            used: 0,
+            name: "Mail".into(),
+            icon: String::new(),
+        };
+        let shared = link(tab.clone()).unwrap();
+        assert_eq!((&*shared.url, &*shared.title, &*shared.name), ("https://mail.test/", "mail.test", "Mail"));
+        tab.home = Some(tab.url.clone());
+        assert_eq!(link(tab.clone()).unwrap().title, "Secret letter");
+        (tab.url, tab.home) = (String::new(), None);
+        assert_eq!(link(tab), None);
+    }
+
+    #[test]
+    fn opens_only_websites_and_forgets_passwords() {
+        assert_eq!(website("https://me:secret@a.test/b?c#d").as_deref(), Some("https://a.test/b?c#d"));
+        assert_eq!(website("HTTP://a.test").as_deref(), Some("http://a.test/"));
+        for text in ["https://not a url", "https://", "file:///a", "chrome://settings", "javascript:alert()", ""] {
+            assert_eq!(website(text), None, "{text}");
+        }
     }
 
     #[test]
