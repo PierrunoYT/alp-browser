@@ -13,7 +13,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::{read_json, replace_file};
+use crate::profile::{read_json, replace_file, replace_file_often};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
@@ -288,7 +288,8 @@ impl SessionFile {
         if unchanged {
             return Ok(());
         }
-        replace_file(&self.path, &serde_json::to_vec(&session)?)?;
+        let replace = if closing { replace_file } else { replace_file_often };
+        replace(&self.path, &serde_json::to_vec(&session)?)?;
         self.saved = session;
         Ok(())
     }

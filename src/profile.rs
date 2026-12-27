@@ -40,15 +40,33 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     }
 }
 
-/// Writes the whole file. The old one stays intact if Alp stops halfway.
+/// Writes the whole file. The old one stays intact if Alp stops halfway, or the computer does.
 pub fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    replace(path, content, true)
+}
+
+/// Like `replace_file`, for a file that Alp writes all the time. Waiting for the disk would hold the window up, so the
+/// file can be damaged if the computer loses its power right then.
+pub fn replace_file_often(path: &Path, content: &[u8]) -> io::Result<()> {
+    replace(path, content, false)
+}
+
+fn replace(path: &Path, content: &[u8], wait: bool) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
     let new = with_suffix(path, ".new");
-    fs::write(&new, content)?;
+    let mut file = File::create(&new)?;
+    file.write_all(content)?;
+    if wait {
+        // The new name could otherwise be on the disk before the content.
+        file.sync_all()?;
+    }
+    // Windows does not rename a file that is open.
+    drop(file);
     fs::rename(new, path)
 }
+
 
 /// Adds a number to the name of the file if there is one with this name already.
 pub fn free_name(path: &Path) -> PathBuf {
@@ -73,7 +91,7 @@ pub fn write_new(path: &Path, content: &[u8]) -> io::Result<PathBuf> {
     }
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut path = path.as_os_str().to_owned();
     path.push(suffix);
     path.into()
