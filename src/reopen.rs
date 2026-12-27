@@ -75,6 +75,11 @@ impl Left {
     }
 }
 
+/// Whether this Alp replaces a window that has crashed.
+pub fn is_replacement() -> bool {
+    env::var_os(REOPEN).is_some()
+}
+
 /// What this Alp should open again.
 pub fn left(folder: Option<&Path>) -> Vec<Left> {
     match (env::var_os(REOPEN), folder) {

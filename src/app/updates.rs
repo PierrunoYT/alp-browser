@@ -113,6 +113,10 @@ impl App {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
         }
+        match self.update_moving() {
+            Ok(check) => next = check.map_or(next, |check| check.min(next)),
+            Err(error) => eprintln!("alp: {error}"),
+        }
         match self.update_devices() {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
@@ -236,6 +240,7 @@ impl App {
                 self.call_shell("refreshPanel", &())?;
             }
         }
+        self.update_anywhere();
         let changed = bookmarks_changed || blocker_changed || zoom_changed || settings != before;
         if changed { self.render() } else { Ok(()) }
     }

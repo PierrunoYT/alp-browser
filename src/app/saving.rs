@@ -5,7 +5,7 @@
 //! Keeping the tabs and the place of the window for the next start, and copying links to the tabs.
 
 use crate::{
-    App, links,
+    App, UserEvent, handover, links,
     placement::{Moves, Place},
     platform,
     session::{SavedSplit, SavedTab, Session, SpaceId, place_near, saved_places},
@@ -14,12 +14,9 @@ use crate::{
 };
 #[cfg(windows)]
 use crate::reopen;
-#[cfg(not(target_os = "macos"))]
-use crate::{UserEvent, handover};
 
 impl App {
     /// Opens what other running copies of Alp hand over from now on.
-    #[cfg(not(target_os = "macos"))]
     pub fn take_from_others(&mut self, profile: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
         let folder = handover::folder(profile);
         std::fs::create_dir_all(&folder)?;
@@ -34,6 +31,7 @@ impl App {
     /// Keeps the open tabs for the next start. Returns whether the file has them now.
     pub fn save_session(&mut self, closing: bool) -> bool {
         if self.session.is_none() {
+            self.save_open_tabs();
             return false;
         }
         let tabs: Vec<Option<SavedTab>> = self.tabs.iter().map(Tab::save).collect();

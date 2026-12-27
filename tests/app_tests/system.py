@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 import zlib
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -47,6 +48,21 @@ def output(*command):
     return subprocess.run(command, capture_output=True, text=True).stdout.strip()
 
 
+def ask_to_close(window):
+    """Does on Linux what a click on the button that closes the window does. The test has no window manager."""
+    import ctypes
+
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.restype, x11.XInternAtom.restype = ctypes.c_void_p, ctypes.c_ulong
+    display = ctypes.c_void_p(x11.XOpenDisplay(None))
+    atom = lambda name: x11.XInternAtom(display, name, False)
+    # An `XClientMessageEvent`, whose fields all start at a multiple of eight bytes.
+    fields = [33, 0, True, display.value, window, atom(b"WM_PROTOCOLS"), 32, atom(b"WM_DELETE_WINDOW")]
+    event = (ctypes.c_long * 24)(*fields)
+    x11.XSendEvent(display, ctypes.c_ulong(window), False, ctypes.c_long(0), ctypes.byref(event))
+    x11.XCloseDisplay(display)
+
+
 if WINDOWS:
     import ctypes
     import msvcrt
@@ -56,7 +72,7 @@ if WINDOWS:
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     for function in (user32.GetDC, user32.GetForegroundWindow, user32.GetAncestor, gdi32.CreateCompatibleDC,
-                     gdi32.CreateCompatibleBitmap, gdi32.SelectObject, kernel32.CreateFileW):
+                     gdi32.CreateCompatibleBitmap, gdi32.SelectObject, kernel32.CreateFileW, kernel32.OpenProcess):
         function.restype = wintypes.HANDLE
     # Otherwise, Windows changes all places and sizes if the screen is scaled.
     user32.SetProcessDpiAwarenessContext(wintypes.HANDLE(-4))
@@ -133,6 +149,15 @@ if WINDOWS:
 
     def close_window(process):
         user32.PostMessageW(wintypes.HWND(window_of(process)), WM_CLOSE, 0, 0)
+
+    def is_running(process):
+        """Whether there is a process with this ID that has not ended."""
+        handle = kernel32.OpenProcess(0x100000, False, process)
+        if not handle:
+            return False
+        ended = kernel32.WaitForSingleObject(wintypes.HANDLE(handle), 0) == 0
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+        return not ended
 
     def children(process, text):
         """The IDs of the processes that this one has started and that have the text in their command line."""

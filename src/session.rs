@@ -288,10 +288,14 @@ impl SessionFile {
     }
 
     /// Whether another Alp with these tabs is running.
-    #[cfg(not(target_os = "macos"))]
     pub fn is_in_use(folder: &Path) -> bool {
         let lock = File::options().write(true).open(folder.join("session.lock"));
         lock.is_ok_and(|lock| matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)))
+    }
+
+    /// The spaces of the window that keeps its tabs, for the others.
+    pub fn spaces(folder: &Path) -> io::Result<Vec<Space>> {
+        Ok(read_json::<Session>(&folder.join("session.json"))?.unwrap_or_default().spaces)
     }
 
     pub fn saved(&self) -> &Session {
@@ -447,7 +451,6 @@ mod tests {
         let empty = || Session { spaces: vec![Space::new(0, "Main".into())], next_space: 1, ..Session::default() };
         assert_eq!(*file.saved(), empty());
         assert!(SessionFile::open(&folder).unwrap().is_none());
-        #[cfg(not(target_os = "macos"))]
         assert!(SessionFile::is_in_use(&folder));
 
         file.save(session("https://example.com/", ""), false).unwrap();

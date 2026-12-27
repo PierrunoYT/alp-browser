@@ -9,19 +9,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(not(target_os = "macos"))]
-use crate::launch::open_in_main;
 use crate::{
     App, address,
     bookmarks::Bookmark,
     boosts,
     command::{Command, Panel},
     history::{self, History},
-    launch::open_private_window,
+    launch::Kind,
     links, notes, platform,
     session::{self, SavedTab},
     share,
     shell::{EditedTab, Offer, SuggestedPage, Suggestions},
+    shortcuts,
     split::{self, Side},
     start::START,
     tab::{Page, Tab, TabId},
@@ -233,14 +232,17 @@ impl App {
                 self.change_settings(|settings| settings.archive_after = hours)?;
                 self.next_archive_check = Instant::now();
             }
-            #[cfg(not(target_os = "macos"))]
             Command::UseSmallWindows(small) => {
                 self.change_settings(|settings| settings.small_windows = small)?;
                 self.refresh_settings()?;
             }
-            #[cfg(not(target_os = "macos"))]
             Command::CloseSmallWindowsAfter(hours) => {
                 self.change_settings(|settings| settings.small_windows_after = hours)?;
+            }
+            Command::OpenSmallAnywhere(open) => {
+                self.change_settings(|settings| settings.small_window_anywhere = open)?;
+                self.change_anywhere();
+                self.refresh_settings()?;
             }
             // Other windows have spaces of their own, and the rules are for those of the main one.
             Command::AddRoute { .. } | Command::RemoveRoute(_) if self.session.is_none() => {
@@ -283,12 +285,22 @@ impl App {
                 self.show_settings()?;
             }
             Command::RecordShortcut(records) => self.record_shortcut(records && self.panel == Some(Panel::Settings)),
+            // The system would take these keys away from what they do in Alp.
+            Command::SetShortcut { id, keys } if id == shortcuts::ANYWHERE && self.action_with(&keys).is_some() => {
+                let action = self.action_with(&keys).unwrap_or_default();
+                self.show_settings()?;
+                self.notify(&format!("Alp uses these keys for \"{action}\""))?;
+            }
             Command::SetShortcut { id, keys } => {
                 let result = self.shortcuts.set(&id, &keys);
                 self.record_shortcut(false);
                 self.update_menu_bar();
+                self.change_anywhere();
                 match result {
                     Ok(true) => {}
+                    Ok(false) if id == shortcuts::ANYWHERE => {
+                        self.notify("This needs a letter, a digit or F1 to F12, and two others such as Ctrl and Alt")?;
+                    }
                     Ok(false) => self.notify("These keys are needed for something else. Add Ctrl, Shift or others.")?,
                     Err(error) => {
                         eprintln!("alp: cannot save the shortcut: {error}");
@@ -309,15 +321,6 @@ impl App {
                 self.change_settings(|settings| settings.peek_from_pinned = peek)?;
                 self.render()?;
             }
-            #[cfg(not(target_os = "macos"))]
-            Command::MoveToMain => {
-                if let Some(url) = self.tabs[self.active].lasting_url().map(Cow::into_owned) {
-                    if open_in_main(&url) {
-                        return self.close(self.active);
-                    }
-                    self.notify("Could not open the page in the main window")?;
-                }
-            }
             Command::LeaveSplit(id) => {
                 self.leave_split(id);
                 if let Some(index) = self.position(id) {
@@ -331,10 +334,17 @@ impl App {
                 }
             }
             Command::AskCommandBar(_) | Command::ResizeCommandBar(_) => {}
-            Command::NewPrivateWindow => {
-                if let Err(error) = open_private_window() {
-                    eprintln!("alp: cannot open a private window: {error}");
-                    self.notify("Could not open a private window")?;
+            Command::NewWindow => self.open_window(Kind::Another)?,
+            Command::NewSmallWindow => self.open_window(Kind::Small)?,
+            Command::NewPrivateWindow => self.open_window(Kind::Private)?,
+            Command::MoveToNewWindow(id) => {
+                if let Some(index) = id.map_or(Some(main), |id| self.position(id)) {
+                    self.move_to_new_window(index)?;
+                }
+            }
+            Command::MoveToMain(id) => {
+                if let Some(index) = id.map_or(Some(main), |id| self.position(id)) {
+                    self.move_to_main(index);
                 }
             }
             Command::SelectTab(id) => {

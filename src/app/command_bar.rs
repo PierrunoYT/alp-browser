@@ -185,7 +185,13 @@ impl App {
         add(true, "Close all tabs that are not pinned", Command::CloseUnpinned);
         add(true, "New space", Command::AddSpace);
         add(true, "Show or hide sidebar", Command::ToggleSidebar);
+        add(true, "New window", Command::NewWindow);
+        add(true, "New small window", Command::NewSmallWindow);
         add(true, "New private window", Command::NewPrivateWindow);
+        let main = self.behind_peek().unwrap_or(self.active);
+        add(self.can_move_to_new(main), "Move tab to a new window", Command::MoveToNewWindow(None));
+        let to_main = self.can_move_to_main() && self.can_move(main);
+        add(to_main, "Move tab to the main window", Command::MoveToMain(None));
         add(tab.lasting_url().is_some(), "Bookmark this page, or remove its bookmark", Command::ToggleBookmark);
         add(true, "Show or hide bookmarks bar", Command::ToggleBookmarksBar);
         add(true, "Bookmarks", Command::TogglePanel(Panel::Bookmarks));

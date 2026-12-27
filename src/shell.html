@@ -41,6 +41,7 @@
   <div id="players"></div>
   <div id="spaces" role="toolbar" aria-label="Spaces"></div>
   <span id="private" title="Alp forgets the pages, cookies and logins of this window when you close it" hidden>Private</span>
+  <span id="another" title="Not the main window. Alp puts these tabs into the archive when you close it." hidden>Extra window</span>
 </div>
 <div id="bar">
   <button id="back" aria-label="Back"><svg viewBox="0 0 16 16"><path d="M13 8H3m4.5-4.5L3 8l4.500 4.500"/></svg></button>
@@ -153,6 +154,7 @@
     document.documentElement.classList.toggle("sidebar", next.sidebar !== null);
     document.documentElement.style.setProperty("--sidebar", `${next.sidebar}px`);
     $("private").hidden = !next.private;
+    $("another").hidden = !next.another;
     $("kept").textContent = next.private
       ? "Deletes what websites have kept in this private window, which logs you out of them. The other windows keep theirs."
       : "Deletes what websites keep on this computer, which logs you out of them. Bookmarks, history and downloads stay.";

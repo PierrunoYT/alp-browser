@@ -10,11 +10,15 @@ use wry::WebView;
 
 use crate::{
     App, UserEvent, platform,
-    session::{Space, SpaceId},
+    session::{SessionFile, Space, SpaceId},
     start::START,
     tab::TabId,
     unix_time,
 };
+
+fn logins_in(spaces: &[Space]) -> Vec<SpaceId> {
+    spaces.iter().filter(|space| space.own_logins || space.had_logins).map(|space| space.id).collect()
+}
 
 impl App {
     /// Whether the sidebar shows one space at a time. The tabs at the top belong to all of them.
@@ -171,8 +175,20 @@ impl App {
 
     /// The logins that websites have kept apart for spaces, also if the user has turned that off again.
     fn used_logins(&self) -> Vec<SpaceId> {
-        let spaces = self.spaces.iter().filter(|space| self.has_own_logins && (space.own_logins || space.had_logins));
-        spaces.map(|space| space.id).collect()
+        if self.has_own_logins { logins_in(&self.spaces) } else { Vec::new() }
+    }
+
+    /// The same for all windows, as only the main one knows the spaces of the user.
+    fn all_used_logins(&self) -> Vec<SpaceId> {
+        if self.session.is_some() || !platform::has_own_logins(&self.factory.shell) {
+            return self.used_logins();
+        }
+        let spaces = platform::profile_dir().map(|folder| SessionFile::spaces(&folder)).transpose();
+        let spaces = spaces.unwrap_or_else(|error| {
+            eprintln!("alp: cannot read the spaces of the main window: {error}");
+            None
+        });
+        logins_in(&spaces.unwrap_or_default())
     }
 
     /// Deletes what websites have kept in a space with its own logins. Its pages must be gone.
@@ -235,7 +251,7 @@ impl App {
             return platform::clear_site_data(self.tabs[self.active].webview());
         }
         // All pages without own logins share their data. On Windows, the toolbar has a profile of its own.
-        let spaces = self.used_logins().into_iter().map(Some);
+        let spaces = self.all_used_logins().into_iter().map(Some);
         for space in std::iter::once(None).chain(spaces) {
             let open = self.tabs.iter().filter(|tab| tab.logins == space).find_map(|tab| tab.page.as_ref());
             match open {

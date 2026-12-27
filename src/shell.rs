@@ -82,6 +82,17 @@ pub struct Offers<'a> {
     pub search: Option<&'a str>,
 }
 
+/// The shortcut that opens a small window from any program.
+#[derive(Serialize)]
+pub struct ShellAnywhere {
+    /// Whether Alp can have one on this system.
+    pub possible: bool,
+    pub on: bool,
+    pub keys: String,
+    /// Whether another program has these keys.
+    pub taken: bool,
+}
+
 /// What the panel for the settings shows.
 #[derive(Serialize)]
 pub struct ShellSettings<'a> {
@@ -91,9 +102,9 @@ pub struct ShellSettings<'a> {
     pub bookmarks_bar: bool,
     pub sidebar: bool,
     pub archive_after: Option<u32>,
-    /// `None` if the system has none.
-    pub small_windows: Option<bool>,
+    pub small_windows: bool,
     pub small_windows_after: Option<u32>,
+    pub anywhere: ShellAnywhere,
     pub peek_from_pinned: bool,
     pub recent_tabs: bool,
     /// `None` if the web engine cannot do this.
@@ -143,6 +154,8 @@ pub struct ShellState<'a> {
     pub peek: bool,
     /// Whether this is a small window for a link of another program.
     pub small: bool,
+    /// Whether this is a further window, whose tabs go to the archive when it closes.
+    pub another: bool,
     /// Whether spaces can have their own logins.
     pub has_own_logins: bool,
     pub url: Cow<'a, str>,

@@ -35,7 +35,7 @@ it, never end the process yourself.
 |---|---|
 |`src/main.rs`|The start of Alp, `App` with all state, and `UserEvent`|
 |`src/app/`|What `App` does, by topic: commands, events, layout, tabs, spaces and more|
-|`src/launch.rs`|What Alp is started with, and starting it once more|
+|`src/launch.rs`|What Alp is started with, and starting it once more for another window|
 |`src/command.rs`|What the user can ask for: `Command`|
 |`src/tab.rs`, `src/factory.rs`|A tab and its page, and making them|
 |`src/shell.rs`|What the toolbar and the command bar get to show|
@@ -45,7 +45,8 @@ it, never end the process yourself.
 |`src/routes.rs`|In which space links of other programs open|
 |`src/searches.rs`|Searching on a site|
 |`src/shortcuts.rs`|Keyboard shortcuts of the user|
-|`src/archive.rs`|Tabs that were put away, for the archive|
+|`src/anywhere.rs`|The shortcut that opens a small window from any program|
+|`src/archive.rs`|Tabs that were put away, for the archive, and those of windows that crash|
 |`src/boosts.rs`|What the user changed about the look of websites|
 |`src/bookmarks.rs`|Bookmarks|
 |`src/history.rs`|Visited pages, and suggestions for the address bar|
@@ -55,7 +56,7 @@ it, never end the process yourself.
 |`src/version.rs`|Looking for a new version|
 |`src/zoom.rs`|Keeping the size of each site|
 |`src/downloads.rs`|The list of downloads|
-|`src/handover.rs`|Handing addresses to the Alp that runs already|
+|`src/handover.rs`|Handing addresses to the main window|
 |`src/profile.rs`|What the files in the browser profile share|
 |`src/reopen.rs`|What to open again after WebView2 crashed|
 |`src/split.rs`|How pages share the window|
@@ -114,6 +115,11 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
   bookmark. It is a process of its own, started with `--private`. Whatever saves something must check
   `App::private`. If its tabs cannot be private, it must not open. Do not use `with_incognito` on macOS and
   Linux: it gives each tab its own cookies.
+- **Each window is a process of its own, and all share the browser profile.** Only the one that holds the lock of
+  `SessionFile` keeps its tabs, spaces and extensions. Lock a file with `profile::lock` before reading what is about to
+  be changed. `reload_settings` takes over what another window has changed.
+- **Close a tab that moves to another window only when that has opened it.** `update_moving` waits for this.
+- **On macOS, any window of Alp can get the links of other programs**, also a private one. `open_links` passes them on.
 - **Drop `App` before the process exits**, so that WebView2 can save cookies, and private data on Linux goes.
 - **Never load `javascript:` addresses typed by the user.** They are searched instead.
 - **The scripts of the ad blocker must be in place before a page loads.** WebView2 adds them asynchronously,

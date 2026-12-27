@@ -384,7 +384,8 @@ fn read_manifest(folder: &Path) -> io::Result<Manifest> {
 }
 
 impl Extensions {
-    pub fn open(profile: &Path) -> Self {
+    /// `can_change` tells whether this is the window that can change them.
+    pub fn open(profile: &Path, can_change: bool) -> Self {
         let folder = profile.join("extensions");
         let kept = read_json(&folder.join("list.json")).unwrap_or_else(|error| {
             eprintln!("alp: cannot read the list of extensions: {error}");
@@ -397,7 +398,7 @@ impl Extensions {
         for Saved { id, .. } in kept.extensions.iter().filter(|extension| extension.accepted) {
             let (files, old) = (folder.join(id), folder.join(format!("{id}.old")));
             // Alp may have ended while `replace_folder` ran.
-            if !files.exists() && old.exists() && let Err(error) = fs::rename(&old, &files) {
+            if can_change && !files.exists() && old.exists() && let Err(error) = fs::rename(&old, &files) {
                 eprintln!("alp: cannot bring back {}: {error}", files.display());
             }
         }
@@ -811,7 +812,10 @@ mod tests {
         let saved = Saved { id: ID.into(), store: Store::Chrome, accepted: true, enabled: true, running: None };
         let kept = Kept { extensions: vec![saved], ..Kept::default() };
         fs::write(folder.join("list.json"), serde_json::to_vec(&kept).unwrap()).unwrap();
-        let extensions = Extensions::open(&profile);
+        // It may be the main window that replaces the files right now.
+        Extensions::open(&profile, false);
+        assert!(old.exists());
+        let extensions = Extensions::open(&profile, true);
         assert_eq!(read_manifest(&extensions.files(ID)).unwrap().version, "1");
         fs::remove_dir_all(profile).unwrap();
     }

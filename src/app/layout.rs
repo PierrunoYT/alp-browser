@@ -247,6 +247,7 @@ impl App {
             loading: tab.loading,
             peek: tab.peek_of.is_some(),
             small: self.small,
+            another: self.is_another(),
             has_own_logins: self.has_own_logins,
             spaces: &self.spaces,
             space: self.space,

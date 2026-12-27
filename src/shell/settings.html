@@ -15,6 +15,17 @@
     <h2>Cookies and site data</h2>
     <p id="kept"></p>
     <button id="forget" class="text"></button>
+    <h2>Several windows</h2>
+    <p>The main window keeps its tabs for the next start. When you close another one, Alp puts its tabs into the archive. If the main window is closed, "New window" brings it back.</p>
+    <div class="row">
+      <button id="openWindow" class="text">New window</button>
+      <button id="openSmall" class="text">New small window</button>
+    </div>
+    <div id="anywhere">
+      <label><input id="smallWindowAnywhere" type="checkbox">Open a small window from any program with</label>
+      <button class="text"></button>
+    </div>
+    <p id="anywhere-note" role="status"></p>
     <h2>Private windows</h2>
     <p>Alp forgets their pages, cookies and logins when you close them. Bookmarks, downloads and changed settings stay.</p>
     <button id="openPrivate" class="text">New private window</button>
@@ -43,7 +54,7 @@
     <button id="open-boost" class="text">Change the look of this site</button>
     <h2>Links</h2>
     <label><input id="peekFromPinned" type="checkbox">In pinned tabs, show links to other websites as a preview</label>
-    <label id="small-windows"><input id="smallWindows" type="checkbox">Open links of other programs in a small window while Alp is running</label>
+    <label><input id="smallWindows" type="checkbox">Open links of other programs in a small window while Alp is running</label>
     <label id="small-windows-after">Close a small window that you do not use
       <select id="smallWindowsAfter">
         <option value="6">after 6 hours</option>

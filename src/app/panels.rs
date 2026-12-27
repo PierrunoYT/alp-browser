@@ -59,8 +59,9 @@ impl App {
             bookmarks_bar,
             sidebar,
             archive_after,
-            small_windows: cfg!(not(target_os = "macos")).then(|| self.settings.get().small_windows),
+            small_windows: self.settings.get().small_windows,
             small_windows_after: self.settings.get().small_windows_after,
+            anywhere: self.shown_anywhere(),
             peek_from_pinned: self.settings.get().peek_from_pinned,
             recent_tabs: self.settings.get().recent_tabs,
             float_videos: cfg!(not(target_os = "linux")).then(|| self.settings.get().float_videos),
@@ -203,7 +204,14 @@ impl App {
     pub fn require_sidebar(&mut self) -> wry::Result<bool> {
         if self.small {
             self.notify("Do this in a large window")?;
-        } else if self.private && !self.has_spaces() {
+            return Ok(false);
+        }
+        if self.is_another() {
+            // Spaces and folders would go with this one.
+            self.notify("Do this in the window that keeps your tabs")?;
+            return Ok(false);
+        }
+        if self.private && !self.has_spaces() {
             // This would also change all other windows, and stay after this one is gone.
             self.notify("Turn on the sidebar first to add this")?;
         } else if !self.has_spaces() {
@@ -236,6 +244,12 @@ impl App {
             ShellShortcut { id, title, keys, own: own.is_some() }
         };
         shortcuts::actions().into_iter().map(shortcut).collect()
+    }
+
+    /// What these keys do in Alp.
+    pub fn action_with(&self, keys: &str) -> Option<&'static str> {
+        let shortcuts = self.list_shortcuts().into_iter();
+        shortcuts.filter(|_| !keys.is_empty()).find(|shortcut| shortcut.keys == keys).map(|shortcut| shortcut.title)
     }
 
     /// Lets the keys for a new shortcut through, or stops that.

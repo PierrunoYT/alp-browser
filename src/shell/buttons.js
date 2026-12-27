@@ -40,6 +40,8 @@
     else if (event.key === "Enter" && event.target === $("needle")) find(event.shiftKey, true);
   };
 
+  $("openWindow").title = hint("New window", "Ctrl+N", "⌘N");
+  $("openWindow").onclick = () => send("newWindow");
   $("openPrivate").title = hint("New private window", "Ctrl+Shift+N", "⇧⌘N");
   $("openPrivate").onclick = () => send("newPrivateWindow");
   $("update").onclick = () => send("showNewVersion");
@@ -49,11 +51,13 @@
   $("sidebar").onchange = event => send("showSidebar", event.target.checked);
   $("archiveAfter").onchange = event => send("archiveAfter", Number(event.target.value) || null);
   $("smallWindows").onchange = event => send("useSmallWindows", event.target.checked);
+  $("smallWindowAnywhere").onchange = event => send("openSmallAnywhere", event.target.checked);
+  $("openSmall").onclick = () => send("newSmallWindow");
   $("keep-peek").onclick = () => send("keepPeek");
   $("split-peek").onclick = () => send("splitPeek");
   $("close-peek").onclick = () => send("closeActiveTab");
   $("close-peek").title = hint("Close this preview", "Ctrl+W", "⌘W");
-  $("main").onclick = () => send("moveToMain");
+  $("main").onclick = () => send("moveToMain", null);
   $("sidebar").parentElement.title = hint("Show or hide the sidebar", "Ctrl+Shift+L", "⇧⌘L");
   const edge = $("edge");
   edge.onpointerdown = event => {

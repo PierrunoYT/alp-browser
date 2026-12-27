@@ -21,6 +21,8 @@ mod spaces;
 mod splits;
 mod tabs;
 mod updates;
+mod windows;
 
 pub use picker::{Picker, Purpose};
 pub use updates::SETTINGS_CHECK;
+pub use windows::Moving;

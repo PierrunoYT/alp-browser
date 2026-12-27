@@ -7,6 +7,7 @@
 mod downloads;
 mod first_page;
 mod profiles;
+mod system_shortcut;
 
 use std::{
     cell::Cell,
@@ -61,6 +62,7 @@ use wry::{
 };
 
 use super::{
+    Sender,
     bounds::{page_bounds, shell_bounds},
     requests,
     shortcuts::{Key, Modifiers, shortcut},
@@ -73,6 +75,7 @@ pub use downloads::{
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
+pub use system_shortcut::{SystemShortcut, has_system_shortcuts};
 use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, session::SpaceId};
 
 pub const START_HINT: &str =
@@ -189,12 +192,6 @@ pub fn has_focus(tab: &WebView) -> bool {
 pub fn allow_others_to_focus() {
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
 }
-
-/// Sends events from other threads.
-struct Sender(EventLoopProxy<UserEvent>);
-// The channel itself can be used by several threads. Only some of the events cannot go to another one, and the
-// threads here neither make nor receive those.
-unsafe impl Send for Sender {}
 
 /// The thread that watches ends with Alp.
 pub struct FolderWatch;

@@ -9,6 +9,7 @@ compile_error!("Alp supports Windows, macOS and Linux");
 
 mod address;
 mod ai;
+mod anywhere;
 mod app;
 mod archive;
 mod blocker;
@@ -24,7 +25,6 @@ mod extensions;
 mod downloads;
 mod engine;
 mod factory;
-#[cfg(not(target_os = "macos"))]
 mod handover;
 mod history;
 mod import;
@@ -66,8 +66,8 @@ use std::{
 #[cfg(not(windows))]
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use app::{Picker, SETTINGS_CHECK};
-use archive::Archive;
+use app::{Moving, Picker, SETTINGS_CHECK};
+use archive::{Archive, OpenTabs};
 use blocker::Blocker;
 use bookmarks::Bookmarks;
 #[cfg(not(windows))]
@@ -79,11 +79,9 @@ use factory::with_downloads;
 use factory::Held;
 use factory::{TabFactory, own_page};
 use history::History;
-use launch::arguments;
 #[cfg(windows)]
 use launch::restart;
-#[cfg(not(target_os = "macos"))]
-use launch::{Handover, hand_over};
+use launch::{Kind, Start};
 use placement::{Moves, Placement, PlacementFile};
 use routes::Routes;
 use searches::Searches;
@@ -202,8 +200,13 @@ enum UserEvent {
         answer: media::Answer,
     },
     /// Another Alp may have handed addresses over.
-    #[cfg(not(target_os = "macos"))]
     HandedOver,
+    /// The user has pressed the shortcut that works in all programs.
+    AnywherePressed,
+    /// No other window of Alp has that shortcut anymore.
+    AnywhereFree,
+    /// Another window has changed it.
+    AnywhereChanged,
     /// A page asks for a popup, which needs a tab.
     #[cfg(windows)]
     NewWindow(platform::PopupRequest),
@@ -228,6 +231,8 @@ enum UserEvent {
 type Deletion = (SpaceId, bool);
 
 struct App {
+    /// Goes before the window that has the shortcut.
+    anywhere: anywhere::Anywhere,
     /// Goes before the pages that ask.
     #[cfg(windows)]
     keep_requests: Vec<platform::KeepRequest>,
@@ -292,11 +297,18 @@ struct App {
     private: bool,
     /// Whether this is a small window for a link of another program.
     small: bool,
+    /// When this window has opened.
+    #[cfg(target_os = "macos")]
+    opened_at: Instant,
     /// When the user came to this window or left it last.
     used_at: Instant,
     /// `None` if another running Alp keeps its tabs there, if the profile cannot be written, or if the
     /// window is private.
     session: Option<SessionFile>,
+    /// Only for a window that puts its tabs into the archive when it closes, and has some.
+    open_tabs: Option<OpenTabs>,
+    /// The tabs that are on their way to another window.
+    moving: Vec<Moving>,
     archive: Archive,
     next_archive_check: Instant,
     /// Only the window that keeps its tabs saves this.
@@ -324,7 +336,6 @@ struct App {
     #[cfg(windows)]
     closed_pages: Vec<Page>,
     /// Tells when another Alp hands addresses over. Only the window that keeps its tabs takes them.
-    #[cfg(not(target_os = "macos"))]
     _handover: Option<platform::FolderWatch>,
     /// Covers the page while it is shown.
     panel: Option<Panel>,
@@ -363,8 +374,8 @@ struct App {
 }
 
 impl App {
-    fn new(event_loop: &EventLoop<UserEvent>, small: bool) -> Result<Self, Box<dyn std::error::Error>> {
-        let (private, arguments) = arguments();
+    fn new(event_loop: &EventLoop<UserEvent>, start: &Start) -> Result<Self, Box<dyn std::error::Error>> {
+        let (private, small) = (start.kind == Kind::Private, start.kind == Kind::Small);
         let folder = platform::profile_dir().ok_or("the folder for the browser profile is unknown")?;
         #[cfg(target_os = "linux")]
         if let Err(error) = platform::keep_from_others(&folder) {
@@ -372,7 +383,7 @@ impl App {
         }
         import::delete_left_copies(&folder);
         let blocker = Rc::new(Blocker::open(&folder));
-        let session = if private || small { Ok(None) } else { SessionFile::open(&folder) };
+        let session = if start.may_keep_tabs() { SessionFile::open(&folder) } else { Ok(None) };
         let session = session.unwrap_or_else(|error| {
             eprintln!("alp: cannot save the open tabs: {error}");
             None
@@ -380,15 +391,23 @@ impl App {
         let placement_file = PlacementFile::open(&folder);
         let placement = placement_file.saved();
         let size = if small { SMALL_WINDOW.into() } else { placement.size() };
+        let size = match start.beside {
+            Some(other) if !small && session.is_none() => Placement { size: other.size, ..placement }.size(),
+            _ => size,
+        };
         let mut window = WindowBuilder::new()
             .with_title("Alp")
             .with_inner_size(size)
             .with_min_inner_size(placement::MIN_SIZE);
-        // Other windows would cover the first one exactly.
         let screens = event_loop
             .available_monitors()
             .map(|screen| (screen.position(), screen.size(), screen.scale_factor()));
-        let position = placement.position_on(screens).filter(|_| session.is_some());
+        // Other windows would cover the first one exactly.
+        let position = if session.is_some() {
+            placement.position_on(screens)
+        } else {
+            start.beside.and_then(|other| placement::beside(other, size, screens))
+        };
         if let Some(position) = position {
             window = window.with_position(position);
         }
@@ -411,6 +430,10 @@ impl App {
         }
         #[cfg(windows)]
         window.set_visible(true);
+        if start.kind != Kind::Main {
+            // The user has asked for it in another window.
+            window.set_focus();
+        }
         let proxy = event_loop.create_proxy();
         let shell_focused = Rc::new(Cell::new(false));
 
@@ -447,6 +470,7 @@ impl App {
         let held = RefCell::new(blocker.is_reading().then(Held::new));
 
         let mut app = Self {
+            anywhere: anywhere::Anywhere::new(&folder, &proxy),
             #[cfg(windows)]
             keep_requests: Vec::new(),
             tabs: Vec::new(),
@@ -476,7 +500,7 @@ impl App {
             devices: devices::Devices::open(&folder),
             import: None,
             #[cfg(windows)]
-            extensions: extensions::Extensions::open(&folder),
+            extensions: extensions::Extensions::open(&folder, session.is_some()),
             floating: Vec::new(),
             cycle: None,
             splits: Vec::new(),
@@ -485,8 +509,12 @@ impl App {
             dragged_gap: None,
             private,
             small,
+            #[cfg(target_os = "macos")]
+            opened_at: Instant::now(),
             used_at: Instant::now(),
             session,
+            open_tabs: None,
+            moving: Vec::new(),
             archive: Archive::new(&folder),
             next_archive_check: Instant::now(),
             placement_file,
@@ -507,7 +535,6 @@ impl App {
             downloads: Default::default(),
             #[cfg(windows)]
             closed_pages: Vec::new(),
-            #[cfg(not(target_os = "macos"))]
             _handover: None,
             panel: None,
             picker: None,
@@ -552,7 +579,7 @@ impl App {
         let left = if private { Vec::new() } else { reopen::left(platform::data_dir().as_deref()) };
         let engine = app.settings.get().search;
         // The addresses to open, and their spaces if these are known already.
-        let urls = arguments.into_iter().map(|argument| (None, argument));
+        let urls = start.addresses.iter().map(|address| (None, address.clone()));
         #[cfg(windows)]
         let urls = urls.chain(left.iter().flat_map(|left| left.tabs().map(|(space, url)| (space, url.to_owned()))));
         let urls: Vec<(Option<SpaceId>, String)> =
@@ -611,11 +638,14 @@ impl App {
                 }
             }
         }
-        #[cfg(not(target_os = "macos"))]
-        if app.session.is_some()
-            && let Err(error) = app.take_from_others(&folder)
-        {
-            eprintln!("alp: cannot take links from others: {error}");
+        app.update_anywhere();
+        if app.session.is_some() {
+            if let Err(error) = app.take_from_others(&folder) {
+                eprintln!("alp: cannot take links from others: {error}");
+            }
+            if let Err(error) = app.archive.add_left(&folder) {
+                eprintln!("alp: cannot archive the tabs of a window that did not close: {error}");
+            }
         }
         Ok(app)
     }
@@ -626,22 +656,17 @@ fn unix_time() -> u64 {
 }
 
 fn main() {
-    #[cfg(not(target_os = "macos"))]
-    let small = match hand_over() {
-        Handover::Done => return,
-        Handover::Small => true,
-        Handover::None => false,
-    };
-    // macOS hands links to the running app.
-    #[cfg(target_os = "macos")]
-    let small = false;
+    let Some(start) = launch::start() else { return };
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(windows)]
-    let app = platform::retry(|| App::new(&event_loop, small), |error| &**error);
+    let app = platform::retry(|| App::new(&event_loop, &start), |error| &**error);
     #[cfg(not(windows))]
-    let app = App::new(&event_loop, small);
+    let app = App::new(&event_loop, &start);
     let mut app = match app {
-        Ok(app) => Some(app),
+        Ok(app) => {
+            start.tell_open();
+            Some(app)
+        }
         Err(error) => {
             platform::show_error(&format!(
                 "Alp could not start.\n\n{error}\n\n{}",
@@ -673,7 +698,7 @@ fn main() {
             Event::MainEventsCleared => browser.run_menu_commands(),
             #[cfg(target_os = "macos")]
             Event::Opened { urls } => {
-                let result = browser.open_from_others(urls.into_iter().map(String::from));
+                let result = browser.open_links(urls.into_iter().map(String::from).collect());
                 browser.save_session(false);
                 result.map(|()| true)
             }
@@ -690,21 +715,22 @@ fn main() {
                 browser.forget_closing_tab();
                 browser.note_last_changes();
                 browser.save_session(true);
+                browser.archive_when_closing();
                 browser.save_placement();
                 // The event loop exits the process without dropping its state, and the engines need
                 // a clean shutdown to save cookies.
                 #[cfg(windows)]
-                let (reopen, private) = (browser.crashed.then(|| browser.tabs_to_reopen()), browser.private);
+                let (reopen, kind) = (browser.crashed.then(|| browser.tabs_to_reopen()), browser.kind());
                 app = None;
                 *control_flow = ControlFlow::Exit;
                 #[cfg(windows)]
                 match reopen {
                     // Its cookies are gone, and its addresses must not get into a file.
-                    Some(_) if private => platform::show_error(
+                    Some(_) if kind == Kind::Private => platform::show_error(
                         "Microsoft Edge WebView2, which displays the pages, stopped working.\n\n\
                          The private window had to close.",
                     ),
-                    Some(addresses) => restart(&addresses),
+                    Some(addresses) => restart(kind, &addresses),
                     None => {}
                 }
             }
