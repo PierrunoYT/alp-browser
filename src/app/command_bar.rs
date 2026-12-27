@@ -9,6 +9,7 @@ use crate::extensions;
 use crate::{
     App, COMMAND_BAR, address,
     bookmarks::Bookmark,
+    calculator,
     capture,
     command::{Command, Panel},
     profile::Search,
@@ -63,6 +64,11 @@ impl App {
     pub fn fill_command_bar(&mut self, input: &str) -> wry::Result<()> {
         let search = Search::new(input);
         let mut offers = Vec::new();
+        // Only a tab can go into a split.
+        if let Some(result) = calculator::calculate(input).filter(|_| self.splitting.is_none()) {
+            let (title, detail) = (format!("= {result}"), "Copy the result".into());
+            offers.push(Offer { title, detail, kind: None, command: Command::CopyResult(result) });
+        }
         if share::is_shared(input) {
             // Only a single tab can go into a split.
             if self.splitting.is_none() {

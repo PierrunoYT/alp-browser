@@ -24,6 +24,7 @@ The first version, for Windows, macOS and Linux.
 
 - One box for addresses and searches, with seven search engines. `@wikipedia ferrets` searches on a website right away,
   and you can add your own searches.
+- A calculator in the address bar and the command bar. Type `20% of 50`, and Enter copies the result.
 - Ad blocking with the filter lists and scripts of uBlock Origin. You can also hide any part of a page.
 - Addresses that you copy or share leave out what only tracks, such as `utm_source` or `fbclid`. The settings can turn
   this off.

@@ -41,6 +41,7 @@ it, never end the process yourself.
 |`src/shell.rs`|What the toolbar and the command bar get to show|
 |`src/platform/`|One module per system for what `wry` does not cover: shortcuts, popups, fullscreen. Each has its parts in a folder of the same name|
 |`src/address.rs`|Deciding between an address and a search|
+|`src/calculator.rs`|Sums in the address bar and the command bar|
 |`src/session.rs`|Keeping the open tabs for the next start|
 |`src/routes.rs`|In which space links of other programs open|
 |`src/searches.rs`|Searching on a site|

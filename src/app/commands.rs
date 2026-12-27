@@ -12,7 +12,7 @@ use std::{
 #[cfg(not(target_os = "macos"))]
 use crate::launch::open_in_main;
 use crate::{
-    App, address,
+    App, address, calculator,
     bookmarks::Bookmark,
     boosts,
     command::{Command, Panel},
@@ -490,6 +490,7 @@ impl App {
                     }
                 }
             }
+            Command::CopyResult(result) => self.copy(&result, &result)?,
             Command::CopyWithoutTrackers(without) => {
                 self.change_settings(|settings| settings.copy_without_trackers = without)?;
             }
@@ -615,7 +616,12 @@ impl App {
                 self.open_shared(&input)?;
             }
             Command::Navigate(input) => {
-                if let Some(url) = self.resolve(&input) {
+                if let Some(result) = calculator::calculate(&input) {
+                    // The suggestion for this text, which may not be there yet.
+                    self.focus_page()?;
+                    self.render()?;
+                    self.copy(&result, &result)?;
+                } else if let Some(url) = self.resolve(&input) {
                     self.factory.load(self.tabs[self.active].id, page, &url)?;
                     self.tabs[self.active].pending = Some(url);
                     self.focus_page()?;
@@ -905,7 +911,8 @@ impl App {
                 };
                 let pages = pages.into_iter().map(suggested).collect();
                 let search = self.searches.named_like(&input);
-                self.call_shell("suggest", &Suggestions { search, pages, input: input.clone() })?;
+                let result = calculator::calculate(&input);
+                self.call_shell("suggest", &Suggestions { search, result, pages, input: input.clone() })?;
             }
             Command::ResizeSuggestions(height) => {
                 self.suggestions_height = height;

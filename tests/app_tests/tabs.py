@@ -281,6 +281,36 @@ def test_searches_on_a_site():
     app.start_anew()
 
 
+def test_calculates():
+    app.start_anew()
+    # In the address bar, and in the command bar.
+    for sum, result, number in (("12*3.5", "42", 1), ("20% of 50", "10", 2)):
+        if number == 1:
+            app.go(sum)
+        else:
+            app.press("sidebar")
+            time.sleep(0.5)
+            app.open_with_command_bar(sum)
+        time.sleep(1)
+        app.screenshot(f"calculates{number}")
+        check(app.title().startswith("home"), "the sum was searched")
+        app.press("address")
+        time.sleep(0.5)
+        app.script(f'keystroke "{url("a", "result")}?is="') if MAC else app.type(url("a", "result") + "?is=")
+        time.sleep(0.3)
+        app.press("paste")
+        time.sleep(0.3)
+        app.script("key code 36") if MAC else app.key("Return")
+        wait_title("result")
+        check(seen("a", f"/result?is={result}"), "the result was not copied")
+        app.go(url("a", "home"))
+        wait_title("home")
+    # This could be anything, so it is searched.
+    app.go("24/7")
+    wait_for("the text was not searched", lambda: "https://duckduckgo.com/?q=24%2F7" in saved("session.json"))
+    app.start_anew()
+
+
 def test_searches_with_the_chosen_engine():
     app.start_anew()
     app.press("settings")

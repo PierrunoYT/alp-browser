@@ -14,6 +14,7 @@ mod archive;
 mod blocker;
 mod bookmarks;
 mod boosts;
+mod calculator;
 mod calendar;
 mod capture;
 mod command;
