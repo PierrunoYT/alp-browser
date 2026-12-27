@@ -277,7 +277,8 @@ impl App {
     pub fn show_card(&mut self, rest: Rest) -> wry::Result<()> {
         // The command bar and the place for dragged tabs use the same page.
         if !self.settings.get().tab_previews || self.command_bar.is_some() || self.landing.is_some() {
-            return Ok(());
+            // The toolbar would otherwise think that there is one.
+            return self.call_shell("cardClosed", &rest.number);
         }
         if let (Target::Tab(id), false) = (&rest.target, self.private)
             && let Some(index) = self.position(*id)
