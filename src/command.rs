@@ -442,6 +442,8 @@ pub enum Command {
     AddNoteWithCapture(std::path::PathBuf),
     ShowNote(String),
     SaveNote(notes::Note),
+    /// Forgets what could not be saved of a note.
+    DiscardNote(String),
     /// Whether the toolbar is preparing pictures for a note.
     PreparePictures(bool),
     /// Adds a picture to a note that is not on screen anymore.

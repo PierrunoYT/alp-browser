@@ -10,6 +10,8 @@
   #note[hidden] { display: none; }
   #note form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   #note-title { flex: 1 1 160px; min-width: 0; height: 36px; padding: 0 14px; border: 0; border-radius: 8px; outline: 0; background: var(--field); color: inherit; font: inherit; font-weight: 600; font-size: 15px; }
+  #note-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  #note-unsaved span { flex: 1 1 160px; color: var(--accent); font-weight: 600; }
   #surface { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 10px; background: var(--field); }
   /* Leaves room to put something below the last item. */
   #surface::after { content: ""; position: absolute; top: calc(var(--end, 0px) + 200px); width: 1px; height: 1px; }
@@ -33,6 +35,11 @@
     <button id="note-page" type="button" class="text">This page</button>
     <input id="note-file" type="file" accept="image/*" multiple hidden>
   </form>
+  <div id="note-unsaved" hidden>
+    <span>This note is not saved.</span>
+    <button id="note-retry" type="button" class="text">Try again</button>
+    <button id="note-discard" type="button" class="text"></button>
+  </div>
   <div id="surface"></div>
 </div>
 <script>
@@ -46,6 +53,15 @@
     saving = 0;
     if (note) send("saveNote", note);
   };
+  // Alp keeps what it could not save, also after the user has gone on.
+  window.noteSaved = ([id, isSaved]) => { if (note?.id === id) $("note-unsaved").hidden = isSaved; };
+  $("note-retry").onclick = save;
+  const askToDiscard = askTwice("note-discard", "Discard changes", "Click again to discard", () => {
+    clearTimeout(saving);
+    saving = 0;
+    send("discardNote", note.id);
+    $("note-back").click();
+  });
   const endOf = ({ items }) => Math.max(0, ...items.map(({ y, height }) => y + height));
   const changed = () => {
     surface.style.setProperty("--end", `${endOf(note)}px`);
@@ -165,9 +181,13 @@
   }
 
   window.showNote = shown => {
+    // What the user is still writing is newer.
+    if (saving && note.id === shown.id) return;
     // Alp also shows a new note in place of another one.
     if (saving) save();
     note = shown;
+    $("note-unsaved").hidden = true;
+    askToDiscard(false);
     $("note-title").value = note.title;
     surface.replaceChildren();
     for (const item of note.items) show(item);

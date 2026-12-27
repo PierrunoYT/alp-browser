@@ -757,7 +757,10 @@ fn main() {
         platform::wake_at(next);
         *control_flow = ControlFlow::WaitUntil(next);
         let keep_running = match event {
-            _ if browser.closing.is_some_and(|due| Instant::now() >= due) => Ok(false),
+            // What the toolbar has sent may still be waiting here, and goes first.
+            _ if browser.closing.is_some_and(|due| Instant::now() >= due) && !matches!(event, Event::UserEvent(_)) => {
+                browser.finish_notes()
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => Ok(browser.waits_for_note()),
             // On macOS, quitting from the menu ends the loop without closing the window.
             Event::LoopDestroyed => Ok(false),

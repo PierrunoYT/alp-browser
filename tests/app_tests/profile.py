@@ -5,6 +5,7 @@
 """What Alp and websites keep: private windows, tabs, bookmarks, the history and sizes."""
 
 from .driver import *
+from .helpers import notes, type_text
 
 
 def check_kept(name, before):
@@ -120,6 +121,40 @@ def test_welcomes_new_users():
     # The address bar has the keyboard now.
     app.enter(url("a", "home"))
     wait_title("home")
+    app.start_anew()
+
+
+def test_keeps_a_note_that_cannot_be_saved():
+    app.start_anew()
+    app.stop()
+    (app.profile / "shortcuts.json").write_text(json.dumps({"newNote": "Cmd+E" if MAC else "Ctrl+E"}))
+    app.start()
+    wait_title("home")
+    app.focus()
+    time.sleep(1)
+    app.press("own")
+    wait_for("there is no new note", notes)
+    time.sleep(1)
+    [file] = (app.profile / "notes").glob("*.json")
+    # Alp cannot write a new version of the file as long as this is there.
+    obstacle = file.with_name(f"{file.name}.new")
+    obstacle.mkdir()
+    type_text("Ferrets")
+    time.sleep(1.5)
+    app.screenshot("note_not_saved")
+    check("Ferrets" not in notes(), "the note was saved after all")
+    # The user goes on elsewhere, and then closes the last tab.
+    app.press("history")
+    time.sleep(1)
+    for _ in range(2):
+        app.press("close tab")
+        time.sleep(3)
+        check(app.process.poll() is None, "Alp has closed without saving the note")
+        app.screenshot("note_keeps_alp_open")
+    obstacle.rmdir()
+    app.press("close tab")
+    wait_for("Alp is still running", lambda: app.process.poll() is not None)
+    check(list(notes()) == ["Ferrets"], f"the text is lost: {list(notes())}")
     app.start_anew()
 
 
