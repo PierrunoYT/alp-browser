@@ -228,11 +228,29 @@ impl App {
             eprintln!("alp: cannot save the choice of a language model: {error}");
             return self.notify("Could not save this");
         }
+        self.use_model(model)
+    }
+
+    fn use_model(&mut self, model: Option<Model>) -> wry::Result<()> {
         (self.ai.model, self.ai.worker, self.ai.problem) = (model, None, None);
         // Another service must not learn what the user has told this one.
         self.ai.page = None;
         self.ai.talk.clear();
         self.show_model()
+    }
+
+    /// Takes over the choice of another window. Returns whether it is a new one.
+    pub fn reload_model(&mut self) -> wry::Result<bool> {
+        // What cannot be read has not changed.
+        let Ok(model) = read_json(&self.ai.file) else { return Ok(false) };
+        if model == self.ai.model {
+            return Ok(false);
+        }
+        self.use_model(model)?;
+        if self.panel == Some(Panel::Ask) {
+            self.show_talk()?;
+        }
+        Ok(true)
     }
 
     pub fn show_model(&self) -> wry::Result<()> {
@@ -255,6 +273,10 @@ impl App {
 
     /// Reads the page on screen for a question about it.
     pub fn ask_about_page(&mut self, question: String) -> wry::Result<()> {
+        if self.reload_model()? {
+            // The user has yet to see who would get the page.
+            return self.notify("Another window has changed the language model");
+        }
         if question.trim().is_empty() || !self.ai.is_ready() || self.ai.worker.is_some() {
             return Ok(());
         }
@@ -299,6 +321,7 @@ impl App {
 
     /// Lets the model sort the open tabs of this space into folders.
     pub fn tidy_tabs(&mut self) -> wry::Result<()> {
+        self.reload_model()?;
         let tabs: Vec<TabId> = self
             .shown_tabs()
             .into_iter()
@@ -432,7 +455,13 @@ mod tests {
         for text in ["", "api.test", "http://api.test/v1", "file:///a", "https://api.test/v1?key=1"] {
             assert_eq!(read(text), "", "{text}");
         }
-        assert_eq!(quote("a\"b\\n"), r#""a\"b\\n""#);
+        assert_eq!(quote_for_curl("a\"b\\n"), r#""a\"b\\n""#);
+    }
+
+    #[test]
+    fn keeps_secrets_in_addresses_from_the_model() {
+        assert_eq!(site("https://me:secret@docs.test/d/secret?key=secret#secret"), "docs.test");
+        assert_eq!(site("file:///home/me/secret.html"), "");
     }
 
     #[test]

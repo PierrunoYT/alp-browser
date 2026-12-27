@@ -47,8 +47,19 @@ struct CalendarState {
 impl Calendar {
     pub fn open(folder: &Path) -> Self {
         let file = folder.join("calendar.txt");
-        let address = fs::read_to_string(&file).ok().and_then(|address| read_address(&address));
+        let address = read(&file).unwrap_or_else(|error| {
+            eprintln!("alp: cannot read the address of the calendar: {error}");
+            None
+        });
         Self { file, address, due: Instant::now(), worker: None, problem: None }
+    }
+}
+
+/// Reads the address that the user has chosen.
+fn read(file: &Path) -> io::Result<Option<String>> {
+    match fs::read_to_string(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        text => Ok(read_address(&text?)),
     }
 }
 
@@ -109,11 +120,25 @@ impl App {
             eprintln!("alp: cannot save the address of the calendar: {error}");
             return self.notify("Could not save the calendar");
         }
+        self.use_calendar(address)
+    }
+
+    fn use_calendar(&mut self, address: Option<String>) -> wry::Result<()> {
+        let calendar = &mut self.calendar;
         (calendar.address, calendar.due, calendar.problem) = (address, Instant::now(), None);
         if self.calendar.address.is_none() {
             self.call_shell("showCalendar", &"")?;
         }
         self.show_calendar_state()
+    }
+
+    /// Takes over the calendar that another window has chosen.
+    pub fn reload_calendar(&mut self) -> wry::Result<()> {
+        match read(&self.calendar.file) {
+            Ok(address) if address != self.calendar.address => self.use_calendar(address),
+            // What cannot be read has not changed.
+            _ => Ok(()),
+        }
     }
 
     pub fn show_calendar_state(&self) -> wry::Result<()> {
@@ -144,14 +169,19 @@ impl App {
                 self.show_calendar_state()?;
             }
         }
-        let calendar = &mut self.calendar;
-        if calendar.worker.is_some() {
+        if self.calendar.worker.is_some() {
             return Ok(Some(now + WORKER_CHECK));
         }
-        let Some(address) = calendar.address.clone().filter(|_| is_shown) else { return Ok(None) };
-        if calendar.due > now {
-            return Ok(Some(calendar.due));
+        if !is_shown || self.calendar.address.is_none() {
+            return Ok(None);
         }
+        if self.calendar.due > now {
+            return Ok(Some(self.calendar.due));
+        }
+        // Another window may have removed it.
+        self.reload_calendar()?;
+        let calendar = &mut self.calendar;
+        let Some(address) = calendar.address.clone() else { return Ok(None) };
         calendar.due = now + LIFETIME;
         let asked = address.clone();
         calendar.worker = Some((address, thread::spawn(move || download(&asked))));

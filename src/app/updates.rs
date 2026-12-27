@@ -156,6 +156,8 @@ impl App {
     /// Takes over the settings, bookmarks and history that another window has changed.
     pub fn reload_settings(&mut self) -> wry::Result<()> {
         self.next_settings_check = Instant::now() + SETTINGS_CHECK;
+        self.reload_model()?;
+        self.reload_calendar()?;
         let before = self.settings.get();
         self.settings.reload();
         let settings = self.settings.get();
