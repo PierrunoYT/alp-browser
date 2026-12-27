@@ -16,6 +16,7 @@ mod bookmarks;
 mod boosts;
 mod calendar;
 mod capture;
+mod cards;
 mod command;
 mod devices;
 mod directives;
@@ -51,6 +52,7 @@ mod sqlite;
 mod sync;
 mod start;
 mod tab;
+mod text;
 mod undo;
 mod version;
 mod zoom;
@@ -269,6 +271,7 @@ struct App {
     /// Tabs whose sound the user has controlled from the sidebar.
     controlled: Vec<media::Controlled>,
     live: live::Live,
+    cards: cards::Cards,
     calendar: calendar::Calendar,
     ai: ai::Ai,
     devices: devices::Devices,
@@ -471,6 +474,7 @@ impl App {
             recent: Vec::new(),
             controlled: Vec::new(),
             live: live::Live::default(),
+            cards: cards::Cards::default(),
             calendar: calendar::Calendar::open(&folder),
             ai: ai::Ai::open(&folder),
             devices: devices::Devices::open(&folder),

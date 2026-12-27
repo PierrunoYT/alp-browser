@@ -33,6 +33,7 @@ use tao::{
     window::{Icon, Window, WindowBuilder},
 };
 use webkit2gtk::{
+    AuthenticationRequestExt,
     BackForwardListExt, Download, DownloadExt, FindControllerExt, FindOptions, GeolocationPermissionRequest, LoadEvent,
     NavigationPolicyDecision, NetworkError, PluginError, PolicyError,
     NavigationPolicyDecisionExt, NavigationType, NotificationPermissionRequest, PermissionRequest,
@@ -58,7 +59,7 @@ pub use private_data::{PrivateData, delete_left_private_data};
 use crate::{
     FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},
-    engine,
+    cards, engine,
     profile::free_name,
     session::SpaceId,
 };
@@ -256,6 +257,9 @@ impl Host {
         // The window sees keys before the webview that has the keyboard.
         let proxy = proxy.clone();
         window.gtk_window().connect_key_press_event(move |_, event| {
+            if cards::is_open() {
+                let _ = proxy.send_event(UserEvent::Command(crate::Command::HideCard));
+            }
             let state = event.state();
             let modifiers = Modifiers {
                 ctrl: state.contains(gdk::ModifierType::CONTROL_MASK),
@@ -676,6 +680,13 @@ pub fn attach_tab(
         let failed = sender(|id| UserEvent::Found(id, Some(0), None));
         finder.connect_failed_to_find_text(move |_| failed());
     }
+    webview.connect_authenticate(|_, request| {
+        let is_unwanted = !request.is_for_proxy() && request.host().is_some_and(|host| host == cards::MAIL_HOST);
+        if is_unwanted {
+            request.cancel();
+        }
+        is_unwanted
+    });
     let focused = sender(UserEvent::PageFocused);
     webview.connect_focus_in_event(move |_, _| {
         focused();

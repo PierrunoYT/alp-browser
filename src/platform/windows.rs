@@ -24,7 +24,8 @@ use tao::{
     window::{Icon, Window, WindowBuilder},
 };
 use webview2_com::{
-    AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler,
+    AcceleratorKeyPressedEventHandler, BasicAuthenticationRequestedEventHandler,
+    ContainsFullScreenElementChangedEventHandler,
     DownloadStartingEventHandler, FocusChangedEventHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
@@ -73,7 +74,7 @@ pub use downloads::{
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
-use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, session::SpaceId};
+use crate::{Command, MenuEntry, TabId, UserEvent, blocker::Blocker, cards, session::SpaceId};
 
 pub const START_HINT: &str =
     "It needs the Microsoft Edge WebView2 Runtime, which is included in Windows 11.";
@@ -370,6 +371,9 @@ impl Host {
                     {
                         return Ok(());
                     }
+                    if cards::is_open() {
+                        let _ = proxy.send_event(UserEvent::Command(Command::HideCard));
+                    }
                     let mut code = 0;
                     args.VirtualKey(&mut code)?;
                     let held = |key: VIRTUAL_KEY| GetKeyState(key.0.into()) < 0;
@@ -604,6 +608,20 @@ pub fn attach_tab(
             &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| closed())),
             &mut token,
         )?;
+
+        if let Ok(webview) = webview.cast::<ICoreWebView2_10>() {
+            let handler = BasicAuthenticationRequestedEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut url = PWSTR::null();
+                args.Uri(&mut url)?;
+                let url = url::Url::parse(&take_pwstr(url)).ok();
+                if url.is_some_and(|url| url.host_str() == Some(cards::MAIL_HOST)) {
+                    args.SetCancel(true)?;
+                }
+                Ok(())
+            }));
+            webview.add_BasicAuthenticationRequested(&handler, &mut token)?;
+        }
 
         let focused = sender(UserEvent::PageFocused);
         tab.controller()

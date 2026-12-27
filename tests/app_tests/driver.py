@@ -354,6 +354,17 @@ class App:
         if not user32.SetCursorPos(round(x * self.scale()), round(y * self.scale())):
             raise ctypes.WinError(ctypes.get_last_error())
 
+    def rest_on(self, x, y):
+        """Moves the mouse there from a place next to it, as a hand does."""
+        if MAC:
+            output("cliclick", f"m:{x + 3},{y}", "w:100", f"m:{x},{y}")
+        elif WINDOWS:
+            self.move_mouse(x + 3, y)
+            time.sleep(0.1)
+            self.move_mouse(x, y)
+        else:
+            output("xdotool", "mousemove", str(x + 3), str(y), "sleep", "0.1", "mousemove", str(x), str(y))
+
     def click_on_windows(self, x, y, button):
         self.move_mouse(x, y)
         time.sleep(0.3)

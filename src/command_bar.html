@@ -9,13 +9,12 @@
 <title>Command bar</title>
 <style>
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --bar: #fafbfe; --edge: #9fb2ea; --hover: #1b2f6b1a; --text: #161c2e; --muted: #525c76; --accent: #1f4fe0;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bar: #1c2236; --edge: #46558c; --hover: #c9d6ff1f; --text: #edf0fb; --muted: #a4adc8; --accent: #8aa4ff; }
-  }
+  :root.dark { color-scheme: dark; --bar: #1c2236; --edge: #46558c; --hover: #c9d6ff1f; --text: #edf0fb; --muted: #a4adc8; --accent: #8aa4ff; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0; overflow: hidden; background: var(--bar); color: var(--text); font: 14px "Segoe UI", system-ui, sans-serif;
     -webkit-user-select: none; user-select: none; cursor: default;
@@ -33,6 +32,17 @@
   li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li span + span { flex: 1; color: var(--muted); font-size: 12px; }
   li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
+  /* A card about a tab, in place of the command bar. */
+  #card { max-height: 100vh; overflow-y: auto; padding: 10px 14px 12px; border: 2px solid var(--edge); font-size: 13px; line-height: 1.4; }
+  #card h1, #card h2, #card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
+  #card h1 { font-size: 14px; font-weight: 600; }
+  #card p { color: var(--muted); }
+  #card h2 { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hover); font-weight: 600; }
+  #card div { display: flex; gap: 10px; margin-top: 6px; }
+  #card div span { flex: 1; min-width: 0; }
+  #card div b, #card div i { display: block; overflow: hidden; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
+  #card div i, #card time { color: var(--muted); }
+  #card time { flex: none; }
 </style>
 
 <main>
@@ -41,12 +51,21 @@
   <span id="hint" role="status" hidden></span>
   <ul id="offers" role="listbox" aria-label="Suggestions"></ul>
 </main>
+<section id="card" aria-label="Preview" hidden></section>
 
 <script>
   const send = (type, value) => window.ipc.postMessage(JSON.stringify({ type, value }));
   const field = document.querySelector("input");
   const list = document.querySelector("ul");
   const hint = document.getElementById("hint");
+  const bar = document.querySelector("main");
+  const card = document.getElementById("card");
+  // A card has the look of its space, and the command bar that of the system.
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  let wantsDark = null;
+  const updateScheme = () => document.documentElement.classList.toggle("dark", wantsDark ?? system.matches);
+  system.addEventListener("change", updateScheme);
+  updateScheme();
   // The name of the search that Tab chooses.
   let search = null;
   function hintAt(name) {
@@ -80,6 +99,10 @@
 
   window.show = () => {
     open = true;
+    card.hidden = true;
+    bar.hidden = false;
+    wantsDark = null;
+    updateScheme();
     focused = document.hasFocus();
     // The last offers are gone, also for Alp.
     outdated = true;
@@ -135,6 +158,56 @@
     else return;
     event.preventDefault();
   };
+  const inWords = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  const units = [["year", 31536000], ["month", 2592000], ["day", 86400], ["hour", 3600], ["minute", 60]];
+  function ago(time) {
+    const seconds = (Date.now() - new Date(time)) / 1000;
+    const unit = units.find(([, length]) => seconds >= length);
+    return unit ? inWords.format(-Math.floor(seconds / unit[1]), unit[0]) : "just now";
+  }
+  function moment(time) {
+    const date = new Date(time);
+    return Math.abs(Date.now() - date) < 86400000 ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : date.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+  function part(kind, text) {
+    const element = document.createElement(kind);
+    element.textContent = text;
+    return element;
+  }
+  // The texts come from websites, so they are never anything but text.
+  window.showCard = ({ number, target, width, dark, title, site, facts, heading, lines, note }) => {
+    open = false;
+    bar.hidden = true;
+    card.hidden = false;
+    wantsDark = dark;
+    updateScheme();
+    card.style.width = `${width}px`;
+    const content = [part("h1", title)];
+    if (site) content.push(part("p", site));
+    for (const { text, time } of facts) content.push(part("p", time === null ? text : `${text} ${ago(time)}`));
+    if (heading) content.push(part("h2", heading));
+    for (const { title, detail, time } of lines) {
+      const line = document.createElement("div");
+      const texts = document.createElement("span");
+      texts.append(part("b", title));
+      if (detail) texts.append(part("i", detail));
+      line.append(texts);
+      if (time !== null) line.append(part("time", moment(time)));
+      content.push(line);
+    }
+    if (note) content.push(part("p", note));
+    card.replaceChildren(...content);
+    card.scrollTop = 0;
+    card.onclick = () => send("takeCard", target);
+    const texts = [...card.querySelectorAll("h1, h2, p, b, i, time")].map(element => element.textContent);
+    // The window may still have the size of the last card.
+    card.style.maxHeight = "none";
+    send("resizeCard", { number, height: card.offsetHeight, text: texts.join("\n") });
+    card.style.maxHeight = "";
+  };
+  card.onpointerenter = () => send("mouseOnCard", true);
+  card.onpointerleave = () => send("mouseOnCard", false);
   // Leaves the keyboard in the field.
   list.onmousedown = event => event.preventDefault();
   window.onfocus = () => { focused = true; };

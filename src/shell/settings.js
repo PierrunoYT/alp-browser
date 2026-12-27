@@ -92,9 +92,10 @@
   $("floatVideos").onchange = event => send("floatVideos", event.target.checked);
   $("developerMode").onchange = event => send("setDeveloperMode", event.target.checked);
   $("recentTabs").onchange = event => send("useRecentTabs", event.target.checked);
+  $("tabPreviews").onchange = event => send("previewTabs", event.target.checked);
   $("peekFromPinned").onchange = event => send("peekFromPinned", event.target.checked);
   $("smallWindowsAfter").onchange = event => send("closeSmallWindowsAfter", event.target.value ? Number(event.target.value) : null);
-  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, small_windows, small_windows_after, peek_from_pinned, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
+  window.showSettings = ({ version, check_version, restore_tabs, bookmarks_bar, sidebar, archive_after, small_windows, small_windows_after, tab_previews, peek_from_pinned, recent_tabs, float_videos, developer_mode, routes, searches, shortcuts, search, engines }) => {
     $("floatVideos").checked = !!float_videos;
     $("float-videos").hidden = !sidebar || float_videos === null;
     $("developerMode").checked = developer_mode;
@@ -105,6 +106,7 @@
     $("recent-tabs").hidden = !sidebar;
     $("smallWindowsAfter").value = small_windows_after ?? "";
     $("small-windows-after").hidden = !small_windows;
+    $("tabPreviews").checked = tab_previews;
     $("peekFromPinned").checked = peek_from_pinned;
     if (routes.some(([site]) => $("route").value.includes(site))) $("route").value = "";
     $("routes").replaceChildren(...routes.map(([site, space]) => removableItem(`${site} opens in ${space}`, () => send("removeRoute", site))));

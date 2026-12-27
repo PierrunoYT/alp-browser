@@ -36,6 +36,17 @@ impl App {
     /// Does what the user wants, and remembers how to undo it. Returns `false` once no tabs are left.
     pub fn run(&mut self, command: Command) -> wry::Result<bool> {
         self.settle_focus()?;
+        let is_about_card = matches!(
+            command,
+            Command::ShowCard(_)
+                | Command::MouseOnCard(_)
+                | Command::MouseOnTarget(_)
+                | Command::ResizeCard { .. }
+                | Command::BarReady
+        );
+        if !is_about_card {
+            self.hide_card()?;
+        }
         let moves = matches!(
             command,
             Command::MoveTab { .. }
@@ -145,6 +156,19 @@ impl App {
                 {
                     bar.evaluate_script("window.show()")?;
                 }
+                self.fill_card()?;
+            }
+            Command::ShowCard(rest) => self.show_card(rest)?,
+            Command::MouseOnCard(is_there) => self.follow_mouse(None, Some(is_there)),
+            Command::MouseOnTarget(is_there) => self.follow_mouse(Some(is_there), None),
+            // Every other command has done this already.
+            Command::HideCard => {}
+            Command::TakeCard(target) => return self.take_card(target),
+            Command::ResizeCard { number, height, text } => self.resize_card(number, height, &text)?,
+            Command::PreviewTabs(preview) => {
+                self.change_settings(|settings| settings.tab_previews = preview)?;
+                self.refresh_settings()?;
+                self.render()?;
             }
             Command::AskCommandBar(input) if self.command_bar.is_some() => self.fill_command_bar(&input)?,
             Command::ResizeCommandBar(height) if self.command_bar.is_some() => {

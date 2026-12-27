@@ -188,6 +188,9 @@ impl App {
         add(true, "New private window", Command::NewPrivateWindow);
         add(tab.lasting_url().is_some(), "Bookmark this page, or remove its bookmark", Command::ToggleBookmark);
         add(true, "Show or hide bookmarks bar", Command::ToggleBookmarksBar);
+        let previews = self.settings.get().tab_previews;
+        let name = if previews { "Turn off previews of tabs" } else { "Turn on previews of tabs" };
+        add(true, name, Command::PreviewTabs(!previews));
         add(true, "Bookmarks", Command::TogglePanel(Panel::Bookmarks));
         add(true, "History", Command::TogglePanel(Panel::History));
         add(true, "Downloads", Command::TogglePanel(Panel::Downloads));

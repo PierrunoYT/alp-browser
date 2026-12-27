@@ -55,7 +55,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
   logins, to use two accounts of one website.
 - **Command bar.** With the sidebar, Ctrl+T finds tabs, bookmarks, visited pages and commands.
 - **Split view.** Up to four pages share the window. Drag the gap between them to give one more room.
-- **Previews.** Shift+click a link to look at its page in front of the one you are on.
+- **Previews.** Shift+click a link to look at its page in front of the one you are on. Rest the mouse on a tab to see
+  its whole title and when you used it last, and for Gmail, calendars and pull requests also what is new.
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.
 
@@ -180,8 +181,9 @@ Besides the websites that you open:
 | ublockorigin.github.io, malware-filter.gitlab.io, pgl.yoyo.org and the lists you add | Once a day, for new filter lists | Turn off ad blocking |
 | github.com | Once a day, for the number of the latest version | "Updates" in the settings |
 | The store of your extensions, at Google or Microsoft | Once a day, for new versions | Remove the extensions |
-| api.github.com | Every ten minutes, for each live folder | Remove the folder |
-| Your calendar | Every ten minutes | Remove the calendar |
+| api.github.com | Every ten minutes, for each live folder. Also when you rest on a pull request in one, for its checks and reviews | Remove the folder, or turn off previews of tabs |
+| Your calendar | Every ten minutes with the sidebar, and otherwise when you rest on the tab of a calendar | Remove the calendar |
+| mail.google.com, with the login of the page | You rest on a pinned tab with Gmail, for its unread messages | Turn off previews of tabs |
 | Your language model | You ask about a page, or let it sort or name tabs. It gets the title, site and text of the page, or titles and sites of the tabs | Remove the model |
 | Google Translate | You translate a page. It gets the address | |
 

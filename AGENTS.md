@@ -59,10 +59,12 @@ it, never end the process yourself.
 |`src/profile.rs`|What the files in the browser profile share|
 |`src/reopen.rs`|What to open again after WebView2 crashed|
 |`src/split.rs`|How pages share the window|
+|`src/text.rs`|Text that others have written|
 |`src/undo.rs`|Undoing the closing and moving of tabs|
 |`src/media.rs`, `src/media.js`|Controls for tabs that play something|
 |`src/capture.rs`, `src/capture.js`|Pictures of pages|
 |`src/live.rs`|Folders with the pull requests of somebody on GitHub|
+|`src/cards.rs`|Cards about the tab that the mouse rests on. `src/shell/cards.js` asks for them, and the webview of the command bar shows them|
 |`src/calendar.rs`, `src/calendar.html`, `src/calendar.js`|The next event in the sidebar. `node tests/calendar.js` tests the last one|
 |`src/extensions.rs`, `src/extensions.html`|Browser extensions on Windows|
 |`src/import.rs`, `src/sqlite.rs`|Taking over what is in other browsers|

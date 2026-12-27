@@ -16,12 +16,7 @@
   #event.soon #event-time { color: var(--accent); font-weight: 600; }
   #event-join { width: auto; padding: 0 12px; background: var(--accent); color: var(--bar); font-weight: 600; }
   #event-join:hover { background: var(--accent); opacity: .85; }
-  #agenda { position: fixed; z-index: 2; left: 8px; width: calc(var(--sidebar) - 16px); padding: 10px 12px; border-radius: 10px; background: var(--bar); box-shadow: 0 4px 16px #0006; pointer-events: none; }
-  #agenda div { display: flex; gap: 8px; line-height: 22px; }
-  #agenda time { flex: none; color: var(--muted); }
-  #agenda span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
-<div id="agenda" role="tooltip" hidden></div>
 <section id="event" aria-label="Next event" hidden>
   <div><span id="event-title"></span><span id="event-time"></span></div>
   <button id="event-join">Join</button>
@@ -36,13 +31,16 @@
   $("spaces").before($("event"));
   let text = "", events = [], readAt = 0, shown = null;
   const hiddenEvents = new Set();
-  const update = () => {
-    const now = Date.now();
+  const read = now => {
     // Reading a large calendar takes a moment.
     if (now - readAt > HOUR || now < readAt) {
       events = text ? eventsBetween(text, now - DAY, now + DAY + HOUR) : [];
       readAt = now;
     }
+  };
+  const update = () => {
+    const now = Date.now();
+    read(now);
     const isNear = ({ key, start, end }) => start - now <= BEFORE && now < Math.max(start + MINUTE, Math.min(end, start + AFTER)) && !hiddenEvents.has(key);
     const near = events.filter(isNear);
     // One that is about to start goes before one that is running.
@@ -60,33 +58,18 @@
     text = content;
     readAt = 0;
     update();
+    window.renewCard();
   };
   setInterval(update, 10_000);
 
-  // Shows the coming events below a favorite with a calendar.
-  let hover;
-  const hideAgenda = () => { clearTimeout(hover); $("agenda").hidden = true; };
-  const showAgenda = tab => {
+  // The next events for the card about a tab with a calendar, or nothing if the calendar is not here yet.
+  window.comingEvents = () => {
+    if (!text) return null;
     const now = Date.now();
+    read(now);
     const coming = events.filter(({ start, end }) => end > now && start < now + DAY).slice(0, 6);
-    const lines = coming.map(({ title, start }) => {
-      const [line, time, name] = ["div", "time", "span"].map(kind => document.createElement(kind));
-      time.textContent = new Date(start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-      name.textContent = title;
-      line.append(time, name);
-      return line;
-    });
-    $("agenda").replaceChildren(...lines.length ? lines : ["Nothing in the next 24 hours"]);
-    $("agenda").style.top = `${tab.getBoundingClientRect().bottom + 6}px`;
-    $("agenda").hidden = false;
+    return coming.map(({ title, start }) => ({ title, start }));
   };
-  $("tabs").addEventListener("pointerover", event => {
-    hideAgenda();
-    const tab = event.target.closest(".tab.calendar");
-    if (tab && text && state.sidebar) hover = setTimeout(showAgenda, 400, tab);
-  });
-  $("tabs").addEventListener("pointerleave", hideAgenda);
-  $("tabs").addEventListener("pointerdown", hideAgenda);
   $("event-join").onclick = () => { if (shown?.meeting) send("openInNewTab", shown.meeting); };
   $("event-close").onclick = () => { if (shown) hiddenEvents.add(shown.key); update(); };
   $("set-calendar").onsubmit = event => {

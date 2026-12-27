@@ -91,6 +91,8 @@ pub struct Settings {
     pub small_windows: bool,
     /// After how many hours without use such a window closes.
     pub small_windows_after: Option<u32>,
+    /// Whether tabs show a card when the mouse rests on them.
+    pub tab_previews: bool,
     /// Whether links to other sites open as a preview in pinned tabs of the sidebar.
     pub peek_from_pinned: bool,
     /// Whether Ctrl+Tab goes to the tab that was used last, with the sidebar.
@@ -122,6 +124,7 @@ impl Default for Settings {
             archive_after: None,
             small_windows: false,
             small_windows_after: Some(6),
+            tab_previews: true,
             peek_from_pinned: true,
             recent_tabs: true,
             float_videos: true,

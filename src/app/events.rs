@@ -223,6 +223,7 @@ impl App {
                     return Ok(false);
                 }
                 self.close_command_bar()?;
+                self.hide_card()?;
                 self.factory.shell_load.set(true);
                 self.factory.shell.load_html(&SHELL_PAGE)?;
                 self.suggestions_height = 0.0;
@@ -231,6 +232,7 @@ impl App {
             }
             UserEvent::FrontCrashed => {
                 self.close_command_bar()?;
+                self.hide_card()?;
                 if let Some(bar) = self.factory.command_bar.get() {
                     self.factory.command_bar_load.set(true);
                     bar.load_html(COMMAND_BAR_PAGE)?;
@@ -358,6 +360,9 @@ impl App {
                 self.placement.set_place(place);
             }
             self.placement_due = Some(now + PLACEMENT_REST);
+        }
+        if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(false)) {
+            self.hide_card()?;
         }
         match event {
             WindowEvent::CursorMoved { position, .. } => {

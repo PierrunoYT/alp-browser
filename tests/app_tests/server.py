@@ -166,6 +166,9 @@ class Server(BaseHTTPRequestHandler):
                         ' + "&at=" + (performance.timeOrigin + performance.now()));'
                         # The size may change at any time, also before the page is complete.
                         'addEventListener("resize", tell); addEventListener("load", tell); tell();</script>')
+        if "blur" in query:
+            # Tells when the page has lost the keyboard.
+            content += f'<script>addEventListener("blur", () => fetch("blurred?of={name}"));</script>'
         if "tone" in query:
             content += f"<button onclick='{TONE}'>play</button>"
         if "audio" in query:

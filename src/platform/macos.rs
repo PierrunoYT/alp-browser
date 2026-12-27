@@ -27,7 +27,7 @@ use objc2::{
     runtime::{AnyObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertStyle, NSEvent, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
+    NSAlert, NSAlertStyle, NSEvent, NSEventMask, NSEventModifierFlags, NSPasteboard, NSPasteboardTypeString, NSWindow,
     NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSBundle, NSError, NSProcessInfo, NSString, ns_string};
@@ -52,6 +52,7 @@ use super::{
 use crate::{
     Command, FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},
+    cards,
     session::SpaceId,
     shortcuts,
 };
@@ -133,6 +134,8 @@ pub struct Host {
     /// Where the websites in a private window keep their data, in memory. wry would give each tab its own, so
     /// that they would not share logins.
     private_data: Option<Retained<WKWebsiteDataStore>>,
+    /// Sees keys before the webview that has the keyboard.
+    _keys: Option<Retained<AnyObject>>,
 }
 
 impl Host {
@@ -150,7 +153,17 @@ impl Host {
         let menu = menu(&mut commands)?;
         menu.init_for_nsapp();
         hide_second_zoom_in(mtm);
+        let events = proxy.clone();
+        let key_pressed = RcBlock::new(move |event: NonNull<NSEvent>| {
+            if cards::is_open() {
+                let _ = events.send_event(UserEvent::Command(Command::HideCard));
+            }
+            event.as_ptr()
+        });
+        let keys =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &key_pressed) };
         Ok(Self {
+            _keys: keys,
             menu: menu.into(),
             commands: commands.into(),
             popup_commands: RefCell::default(),

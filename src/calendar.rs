@@ -35,6 +35,8 @@ pub struct Calendar {
     /// The address that it asks, as the user may have changed that since.
     worker: Option<(String, JoinHandle<io::Result<String>>)>,
     problem: Option<&'static str>,
+    /// Whether a card needs it, although this window does not show the next event.
+    wanted: bool,
 }
 
 /// What the settings show.
@@ -51,7 +53,21 @@ impl Calendar {
             eprintln!("alp: cannot read the address of the calendar: {error}");
             None
         });
-        Self { file, address, due: Instant::now(), worker: None, problem: None }
+        Self { file, address, due: Instant::now(), worker: None, problem: None, wanted: false }
+    }
+
+    /// Whether the user has chosen one.
+    pub fn is_chosen(&self) -> bool {
+        self.address.is_some()
+    }
+
+    pub fn problem(&self) -> Option<&'static str> {
+        self.problem
+    }
+
+    /// Makes Alp download it for a card, if it is old.
+    pub fn want(&mut self) {
+        self.wanted = true;
     }
 }
 
@@ -164,6 +180,7 @@ impl App {
                     Err(error) => {
                         eprintln!("alp: cannot download the calendar: {error}");
                         self.calendar.problem = Some("Alp cannot read this calendar. It tries again later.");
+                        self.fill_card()?;
                     }
                 }
                 self.show_calendar_state()?;
@@ -172,7 +189,9 @@ impl App {
         if self.calendar.worker.is_some() {
             return Ok(Some(now + WORKER_CHECK));
         }
-        if !is_shown || self.calendar.address.is_none() {
+        // Only once. The next card asks again.
+        let is_wanted = std::mem::take(&mut self.calendar.wanted);
+        if !(is_shown || is_wanted) || self.calendar.address.is_none() {
             return Ok(None);
         }
         if self.calendar.due > now {

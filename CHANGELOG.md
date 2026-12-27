@@ -15,6 +15,8 @@ The first version, for Windows, macOS and Linux.
   icon and colors. A space can have its own cookies and logins.
 - A command bar that finds tabs, bookmarks, visited pages and everything that Alp can do.
 - Split view with up to four pages, and previews of links in front of the page you are on.
+- A card for the tab that the mouse rests on, with its whole title, unread messages in Gmail, your next events, or the
+  checks and reviews of a pull request.
 - An archive for tabs that you have not looked at for a while.
 - Private windows that forget their pages, cookies and logins when you close them.
 - Small windows for links of other programs, on Windows and Linux. You can choose in which space such links open.

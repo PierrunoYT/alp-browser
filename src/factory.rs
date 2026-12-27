@@ -111,6 +111,8 @@ impl TabFactory {
         }
         let mut context = self.context.borrow_mut();
         let builder = own_page(&mut context, COMMAND_BAR_PAGE, &self.proxy, &self.command_bar_load);
+        // A card must not take the keyboard from the page.
+        let builder = builder.with_focused(false);
         let bar = self.host.build_front(&self.window, &self.shell, builder)?;
         Ok((self.command_bar.get_or_init(|| bar), true))
     }

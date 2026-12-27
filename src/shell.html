@@ -12,6 +12,7 @@
 
 <div id="fullscreen" role="status" hidden></div>
 <div id="edge" aria-hidden="true"></div>
+<div id="card-text" role="status"></div>
 <div id="strip">
   <div id="tabs" role="tablist" aria-label="Tabs"></div>
   <button id="new" aria-label="New tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
@@ -135,6 +136,7 @@
   const showUrl = () => { address.value = shownUrl(); };
 
 {tabs.js}
+{cards.js}
 {spaces.js}
   window.render = next => {
     renderPlayers(next.players);
@@ -165,7 +167,8 @@
       const tab = tabs.get(id) ?? createTab(id);
       const text = title || "New tab";
       tab.firstChild.textContent = letter ?? (icon ? `${icon} ${text}` : text);
-      tab.title = text;
+      // The card has more.
+      tab.title = next.previews ? "" : text;
       tab.ariaLabel = pinned ? `${text}, pinned` : null;
       tab.hidden = false;
       tab.classList.toggle("pinned", pinned);
@@ -236,6 +239,7 @@
     $("update").title = `Alp ${next.new_version} is available. Click to go to its page.`;
     $("enable").textContent = next.blocking_enabled ? "Turn off" : "Turn on";
 
+    checkCard();
     if (next.panel !== shownPanel) showPanel(next.panel);
 
     if (!early && (switched || (!typing && address.value !== shownUrl()))) {
