@@ -115,7 +115,7 @@ pub fn show_error(message: &str) {
             message,
         );
         dialog.run();
-        dialog.close();
+        unsafe { dialog.destroy() };
     }
 }
 
@@ -869,7 +869,8 @@ fn ask_permission(
         } else {
             request.deny();
         }
-        dialog.close();
+        // `close` would answer once more.
+        unsafe { dialog.destroy() };
     });
     dialog.show();
     true
