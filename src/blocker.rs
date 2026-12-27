@@ -581,7 +581,7 @@ fn download_list(list: List, folder: &Path) -> io::Result<bool> {
     let _ = fs::remove_file(&new);
     let mut curl = platform::curl();
     // Without `--globoff`, brackets and braces in an address stand for several addresses.
-    curl.args(["--silent", "--show-error", "--fail", "--location", "--globoff", "--proto", "=https"])
+    curl.args(["--disable", "--silent", "--show-error", "--fail", "--location", "--globoff", "--proto", "=https"])
         .args(["--compressed", "--max-time", "120", "--output"])
         .arg(&new);
     if file.exists() {
