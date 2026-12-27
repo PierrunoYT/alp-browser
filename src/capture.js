@@ -20,7 +20,7 @@ name => {
   const shade = add(root, "position: absolute; inset: 0; background: rgb(0 0 0 / .3)");
   const box = add(root, "position: absolute; display: none; outline: 2px solid #8aa4ff; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .3)");
   const hint = add(root, "position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 14px; "
-    + "border-radius: 8px; background: #2b2522; color: #f3ebe6; font: 14px system-ui, sans-serif; white-space: nowrap");
+    + "border-radius: 8px; background: #1c2236; color: #edf0fb; font: 14px system-ui, sans-serif; white-space: nowrap");
   hint.setAttribute("role", "status");
   hint.textContent = "Drag over what you want to capture. Esc cancels.";
 

@@ -129,7 +129,9 @@
   // The place of the active tab.
   let shownPlace;
 
-  const shownUrl = () => state.url;
+  // The sidebar has little room, so it shows more of the name of the site until the user is in the field.
+  const shownUrl = () => state.sidebar !== null && document.activeElement !== address
+    ? state.url.replace(/^https:\/\//, "") : state.url;
   const showUrl = () => { address.value = shownUrl(); };
 
 {tabs.js}

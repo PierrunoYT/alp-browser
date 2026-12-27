@@ -35,7 +35,7 @@ name => {
     #bar {
       position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 8px;
       align-items: center; box-sizing: border-box; max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px;
-      border-radius: 12px; background: #2b2522; color: #f3ebe6; box-shadow: 0 4px 24px #0008;
+      border-radius: 12px; background: #1c2236; color: #edf0fb; box-shadow: 0 4px 24px #0008;
       font: 13px "Segoe UI", system-ui, sans-serif; pointer-events: auto; cursor: default;
     }
     #text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

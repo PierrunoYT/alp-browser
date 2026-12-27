@@ -5,28 +5,28 @@
     color-scheme: light;
     /* The height of everything above the page. */
     --toolbar: 82px;
-    --strip: #e4ddd8;
-    --bar: #fbf9f7;
-    --field: #eee8e4;
-    --hover: #0000001a;
-    --text: #2b211c;
-    --muted: #6d5d54;
+    --strip: #d9e2f1;
+    --bar: #fafbfe;
+    --field: #e8edf7;
+    --hover: #1b2f6b1a;
+    --text: #161c2e;
+    --muted: #525c76;
     --accent: #1f4fe0;
   }
   /* A space can be dark while the system is light, and the other way around. */
   :root.dark {
     color-scheme: dark;
-    --strip: #1b1715;
-    --bar: #2b2522;
-    --field: #1b1715;
-    --hover: #ffffff1f;
-    --text: #f3ebe6;
-    --muted: #b3a49b;
+    --strip: #0f1321;
+    --bar: #1c2236;
+    --field: #0f1321;
+    --hover: #c9d6ff1f;
+    --text: #edf0fb;
+    --muted: #a4adc8;
     --accent: #8aa4ff;
   }
   :root:has(#favorites:not([hidden])) { --toolbar: 116px; }
-  :root.private { --strip: #cfc3e0; }
-  :root.private.dark { --strip: #33264d; }
+  :root.private { --strip: #ded7f3; }
+  :root.private.dark { --strip: #2c2150; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body {
@@ -140,7 +140,8 @@
   :root.sidebar #suggestions strong { display: none; }
   :root.sidebar #favorites { order: 2; flex: none; flex-wrap: wrap; height: auto; max-height: 30vh; padding: 0 8px 8px; overflow-y: auto; }
   :root.sidebar #strip { order: 3; flex: 1; flex-direction: column; align-items: stretch; height: auto; min-height: 0; padding: 0 8px 8px; }
-  :root.sidebar #new { order: -1; flex: none; width: 100%; margin-bottom: 4px; }
+  :root.sidebar #new { order: -1; flex: none; display: flex; justify-content: start; gap: 8px; width: 100%; margin-bottom: 4px; padding: 0 12px; border-radius: 8px; color: var(--muted); }
+  :root.sidebar #new::after { content: "New tab"; }
   :root.sidebar #private { margin: auto 0 0; }
   :root.sidebar #tabs { flex-wrap: wrap; align-content: start; gap: 2px; overflow: hidden auto; }
   :root.sidebar .tab { flex: 1 0 100%; width: 100%; height: 36px; border-radius: 8px; }
@@ -239,7 +240,7 @@
   #panel header #periods button { font-size: inherit; color: inherit; background: var(--field); }
   #panel header #periods button:hover { background: var(--hover); }
   #search {
-    flex: 1 1 140px; min-width: 0; max-width: 260px; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; outline: 0;
+    flex: 1 1 140px; min-width: 0; max-width: 260px; height: 32px; margin-left: 12px; padding: 0 14px; border: 0; border-radius: 16px; outline: 0;
     background: var(--field); color: inherit; font: inherit; -webkit-user-select: text; user-select: text;
   }
   #search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }

@@ -169,10 +169,14 @@
     address.blur();
   }
   address.oninput = () => { typed = address.value; offeredSearch = null; send("suggest", typed); };
+  address.onfocus = () => {
+    if (state && `https://${address.value}` === state.url) { showUrl(); address.select(); }
+  };
   address.onblur = () => {
     // The page on screen must not keep the address of a suggestion that the user did not open.
     if (chosenSuggestion()) address.value = typed;
     showSuggestions([]);
+    if (state && address.value === state.url) showUrl();
   };
   address.onkeydown = event => {
     if (event.key === "Escape") {

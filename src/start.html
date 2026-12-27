@@ -11,29 +11,39 @@
 <style>
   :root {
     color-scheme: light dark;
-    --page: #fbf9f7;
-    --field: #eee8e4;
-    --text: #2b211c;
-    --muted: #6d5d54;
+    --page: #fafbfe;
+    --field: #e8edf7;
+    --text: #161c2e;
+    --muted: #525c76;
     --accent: #1f4fe0;
+    --line: #ccd7ee;
+    --far: #e9eefb;
+    --middle: #d7e1f8;
+    --near: #bccdf2;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --page: #2b2522;
-      --field: #1b1715;
-      --text: #f3ebe6;
-      --muted: #b3a49b;
+      --page: #1c2236;
+      --field: #0f1321;
+      --text: #edf0fb;
+      --muted: #a4adc8;
       --accent: #8aa4ff;
+      --line: #35406a;
+      --far: #303c66;
+      --middle: #27314f;
+      --near: #141a2c;
     }
   }
   * { box-sizing: border-box; }
   body {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    min-height: 100vh; margin: 0; padding: 24px 24px 12vh;
+    min-height: 100vh; margin: 0; padding: 24px 24px 20vh;
     background: var(--page); color: var(--text); font: 16px "Segoe UI", system-ui, sans-serif;
   }
-  svg { width: 96px; height: 96px; }
-  h1 { margin: 12px 0 28px; font-size: 28px; font-weight: 600; }
+  svg { width: 88px; height: 88px; }
+  /* The view: three rows of mountains, in the space that the body leaves free at the bottom. */
+  #view { position: fixed; z-index: -1; inset: auto 0 0; width: 100%; height: 20vh; }
+  h1 { margin: 14px 0 28px; font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
   form { width: 100%; max-width: 560px; }
   input {
     width: 100%; height: 48px; padding: 0 22px; border: 0; border-radius: 24px; outline: 0;
@@ -48,13 +58,18 @@
   }
   ul:empty { display: none; }
   a {
-    display: block; overflow: hidden; padding: 10px 14px; border-radius: 8px; background: var(--field);
+    display: block; overflow: hidden; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--page);
     color: inherit; font-size: 14px; text-decoration: none; text-overflow: ellipsis; white-space: nowrap;
   }
-  a:hover { color: var(--accent); }
+  a:hover { border-color: var(--accent); color: var(--accent); }
 </style>
+<svg id="view" viewBox="0 0 1500 400" preserveAspectRatio="none" aria-hidden="true">
+  <path fill="var(--far)" d="M0 210 130 120 215 160 330 40 420 150 500 118 640 230 760 190 900 240 1040 150 1130 185 1240 60 1330 140 1400 104 1500 200V400H0z"/>
+  <path fill="var(--middle)" d="M0 290 160 220 260 262 390 180 520 270 700 300 840 256 980 306 1120 230 1220 262 1340 196 1500 280V400H0z"/>
+  <path fill="var(--near)" d="M0 360 220 306 400 344 600 300 820 356 1050 318 1260 352 1500 300V400H0z"/>
+</svg>
 {logo}
-<h1>Alp</h1>
+<h1>The web, with a view.</h1>
 <!-- Alp adds the search engine after the page has loaded. A search before that waits for it. -->
 <form id="search" role="search" onsubmit="if (!('ready' in this.dataset)) { this.dataset.waiting = ''; return false; }">
   <input id="query" aria-label="Search the web" placeholder="Search the web" autocomplete="off" required>
