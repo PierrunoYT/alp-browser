@@ -6,7 +6,8 @@ Notable changes to Alp are listed here. The format follows
 
 ## [1.0.0] - Unreleased
 
-The first version, for Windows, macOS and Linux.
+Alp is a small, open-source browser built in Rust. It blocks ads and trackers from the start, keeps your history on your
+computer, and sorts your tabs into spaces. This is the first version, for Windows, macOS and Linux.
 
 ### Tabs and windows
 
@@ -45,8 +46,8 @@ The first version, for Windows, macOS and Linux.
 
 ### Moving in and sharing
 
-- Import of bookmarks and history from Chrome, Edge, Brave, Vivaldi, Opera, Opera GX, Chromium, Comet, Dia, Helium,
-  Thorium, Yandex, Firefox, Zen, LibreWolf, Waterfox, Floorp and Arc, and of the spaces and pinned tabs of Arc.
+- Import of bookmarks and history from Chrome, Edge, Firefox, Arc and 14 other browsers, and of the spaces and pinned
+  tabs of Arc.
 - Sharing of bookmarks, boosts, searches, spaces and pinned tabs between your computers, encrypted, through a folder of
   your choice.
 - Sharing of a space, a folder or a split view with others, as a text.
@@ -55,7 +56,7 @@ The first version, for Windows, macOS and Linux.
 ### Security
 
 - Pages loaded over plain HTTP are marked "Not secure".
-- Websites have to ask before they use the camera, microphone or location. On macOS, they cannot get the location yet.
+- Websites have to ask before they use the camera, microphone or location.
 - On Windows, Microsoft Defender SmartScreen stays on, and Alp asks before it keeps a downloaded program.
 - On Linux, websites run in a sandbox that keeps them away from your files.
 
@@ -64,3 +65,10 @@ The first version, for Windows, macOS and Linux.
 - An installer for Windows in English and German, which needs no administrator rights.
 - A disk image for Macs with Apple silicon and Intel.
 - A package for Debian, Ubuntu and systems based on them.
+
+### Good to know
+
+- Alp needs Windows 10 (version 1809) or later, macOS 12 or later, or Linux with WebKitGTK 4.1.
+- Extensions work on Windows only.
+- On macOS, websites cannot get your location yet.
+- Passwords are not imported from other browsers.
