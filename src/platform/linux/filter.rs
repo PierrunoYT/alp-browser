@@ -73,10 +73,26 @@ pub fn remove_rules(names: &[String]) {
         for name in names {
             let name = name.to_glib_none();
             let (cancel, data) = (ptr::null_mut(), ptr::null_mut());
-            ffi::webkit_user_content_filter_store_remove(store, name.0, cancel, None, data);
+            // Without a callback, WebKitGTK does nothing.
+            ffi::webkit_user_content_filter_store_remove(store, name.0, cancel, Some(removed), data);
         }
         // Removing holds the store itself.
         glib::gobject_ffi::g_object_unref(store.cast());
+    }
+}
+
+unsafe extern "C" fn removed(
+    store: *mut glib::gobject_ffi::GObject,
+    result: *mut gio::ffi::GAsyncResult,
+    _data: glib::ffi::gpointer,
+) {
+    let mut error = ptr::null_mut();
+    unsafe {
+        ffi::webkit_user_content_filter_store_remove_finish(store.cast(), result, &mut error);
+        if !error.is_null() {
+            let error: glib::Error = glib::translate::from_glib_full(error);
+            eprintln!("alp: cannot delete old rules of the ad blocker: {error}");
+        }
     }
 }
 
