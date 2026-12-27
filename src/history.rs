@@ -6,7 +6,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -139,23 +139,36 @@ impl History {
         self.pages.iter().rfind(|page| page.url == *url).map(|page| page.time)
     }
 
-    pub fn visit(&mut self, url: &str, title: &str) -> io::Result<()> {
-        let url = without_password(url);
-        let index = self.pages.iter().rposition(|page| page.url == *url);
-        let before = index.map(|index| self.pages.remove(index));
-        let mut page = VisitedPage::after(before, &url, title, now());
-        let saved = self.save_visit(&mut page);
+    /// Locks the file, and takes over what another running Alp has changed. Without that, nothing is read, as this
+    /// takes long for a full history.
+    fn lock(&mut self) -> io::Result<File> {
+        let lock = lock(&self.path)?;
+        self.reload()?;
+        Ok(lock)
+    }
+
+    /// Adds a visit to the file, which must be locked, and to the pages.
+    fn add(&mut self, page: VisitedPage) -> io::Result<()> {
+        let saved = append(&self.path, &page);
         self.pages.push(page);
+        self.stamp = stamp(&self.path);
         saved
     }
 
-    /// Counts on from the file, as another running Alp may have visited the page, too.
-    fn save_visit(&self, page: &mut VisitedPage) -> io::Result<()> {
-        let _lock = lock(&self.path)?;
-        let (saved, _) = read(&self.path)?;
-        let before = saved.into_iter().find(|saved| saved.url == page.url);
-        *page = VisitedPage::after(before, &page.url, &page.title, page.time);
-        append(&self.path, page)
+    pub fn visit(&mut self, url: &str, title: &str) -> io::Result<()> {
+        let url = without_password(url);
+        // If the file cannot be used, this window still knows the visit.
+        let lock = self.lock();
+        let index = self.pages.iter().rposition(|page| page.url == *url);
+        let before = index.map(|index| self.pages.remove(index));
+        let page = VisitedPage::after(before, &url, title, now());
+        match lock {
+            Ok(_lock) => self.add(page),
+            Err(error) => {
+                self.pages.push(page);
+                Err(error)
+            }
+        }
     }
 
     /// Corrects the title of a page that was visited just now.
@@ -167,25 +180,15 @@ impl History {
             page.time >= recent && page.title != title
         });
         let Some(index) = index else { return Ok(()) };
-        let _lock = lock(&self.path)?;
-        let (saved, _) = read(&self.path)?;
-        let mut page = self.pages.remove(index);
+        let visit = (self.pages[index].time, self.pages[index].visits);
+        let _lock = self.lock()?;
         // Another running Alp may have removed the page, which must not come back, or visited it since. The
         // count tells visits in the same second apart.
-        let last = saved.into_iter().find(|saved| saved.url == page.url);
-        let result = match last {
-            None => return Ok(()),
-            Some(last) if (last.time, last.visits) != (page.time, page.visits) => {
-                page = last;
-                Ok(())
-            }
-            Some(_) => {
-                page.title = title.to_owned();
-                append(&self.path, &page)
-            }
-        };
-        self.pages.push(page);
-        result
+        let is_same = |page: &VisitedPage| page.url == *url && (page.time, page.visits) == visit;
+        let Some(index) = self.pages.iter().rposition(is_same) else { return Ok(()) };
+        let mut page = self.pages.remove(index);
+        page.title = title.to_owned();
+        self.add(page)
     }
 
     pub fn remove(&mut self, url: &str) -> io::Result<()> {
