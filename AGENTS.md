@@ -49,6 +49,7 @@ it, never end the process yourself.
 |`src/boosts.rs`|What the user changed about the look of websites|
 |`src/bookmarks.rs`|Bookmarks|
 |`src/history.rs`|Visited pages, and suggestions for the address bar|
+|`src/icons.rs`|The icons of websites|
 |`src/links.rs`|Links as Markdown|
 |`src/placement.rs`|Keeping the size and place of the window|
 |`src/settings.rs`|Settings, except for those of the ad blocker|

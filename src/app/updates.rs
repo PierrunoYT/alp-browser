@@ -79,6 +79,15 @@ impl App {
             Some(due) => next = next.min(due),
             None => {}
         }
+        match self.icons_due {
+            Some(due) if due <= Instant::now() => {
+                if let Err(error) = self.show_new_icons() {
+                    eprintln!("alp: {error}");
+                }
+            }
+            Some(due) => next = next.min(due),
+            None => {}
+        }
         match self.fullscreen_note {
             Some(due) if due <= Instant::now() => {
                 if let Err(error) = self.note_fullscreen(None).and_then(|()| self.apply_fullscreen()) {

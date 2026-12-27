@@ -11,7 +11,9 @@ use std::cell::Cell;
 use wry::WebView;
 
 use crate::{
-    address, platform,
+    address,
+    app::Look,
+    platform,
     session::{FolderId, SavedTab, SpaceId},
     split::Split,
     start::{self, START},
@@ -34,6 +36,7 @@ pub struct Tab {
     pub title: String,
     /// Whether the title is not in the toolbar and in the history yet.
     pub title_changed: bool,
+    pub look: Look,
     /// The address of the page, or `START`. After a crash, the webview no longer knows it.
     pub url: String,
     /// The address the user asked for, until its page is there or the tab does anything else.

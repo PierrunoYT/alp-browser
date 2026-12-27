@@ -25,7 +25,8 @@ use tao::{
 };
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler,
-    DownloadStartingEventHandler, FocusChangedEventHandler, HistoryChangedEventHandler,
+    DownloadStartingEventHandler, FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
+    HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, ProcessFailedEventHandler, SaveFileSecurityCheckStartingEventHandler,
@@ -38,6 +39,7 @@ use windows::{
         FILE_NOTIFY_CHANGE_FILE_NAME, FindFirstChangeNotificationW, FindNextChangeNotification,
     },
     Win32::System::{
+        Com::IStream,
         DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
         Threading::{INFINITE, WaitForSingleObject},
@@ -73,7 +75,7 @@ pub use downloads::{
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
-use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, session::SpaceId};
+use crate::{MenuEntry, TabId, UserEvent, blocker::Blocker, icons, session::SpaceId};
 
 pub const START_HINT: &str =
     "It needs the Microsoft Edge WebView2 Runtime, which is included in Windows 11.";
@@ -696,6 +698,38 @@ pub fn attach_tab(
             )?;
         }
 
+        // Without it, tabs show no icons.
+        if let Ok(webview) = webview.cast::<ICoreWebView2_15>() {
+            let events = proxy.clone();
+            webview.add_FaviconChanged(
+                &FaviconChangedEventHandler::create(Box::new(move |webview, _| {
+                    let Some(webview) = webview else { return Ok(()) };
+                    let webview = webview.cast::<ICoreWebView2_15>()?;
+                    let (mut url, mut icon) = (PWSTR::null(), PWSTR::null());
+                    webview.Source(&mut url)?;
+                    webview.FaviconUri(&mut icon)?;
+                    let (url, events) = (take_pwstr(url), events.clone());
+                    // Without an icon, WebView2 would give a picture of its own.
+                    if take_pwstr(icon).is_empty() {
+                        return Ok(());
+                    }
+                    let page = webview.clone();
+                    let done = GetFaviconCompletedHandler::create(Box::new(move |result, icon| {
+                        result?;
+                        let mut now = PWSTR::null();
+                        page.Source(&mut now)?;
+                        // The tab may show another page by now.
+                        if let Some(icon) = icon.filter(|_| take_pwstr(now) == url) {
+                            let _ = events.send_event(UserEvent::Icon(id, url, read_stream(&icon)?));
+                        }
+                        Ok(())
+                    }));
+                    webview.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done)
+                })),
+                &mut token,
+            )?;
+        }
+
         let events = proxy.clone();
         webview.add_ContainsFullScreenElementChanged(
             &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |webview, _| {
@@ -733,6 +767,21 @@ pub fn attach_tab(
         )?;
     }
     Ok(hooks)
+}
+
+/// The content of a stream, or a little more than an icon can have of a longer one.
+fn read_stream(stream: &IStream) -> windows::core::Result<Vec<u8>> {
+    let mut content = Vec::new();
+    let mut part = [0u8; 8192];
+    while content.len() <= icons::MAX_BYTES {
+        let mut count = 0;
+        unsafe { stream.Read(part.as_mut_ptr().cast(), part.len() as u32, Some(&mut count)) }.ok()?;
+        if count == 0 {
+            break;
+        }
+        content.extend_from_slice(&part[..count as usize]);
+    }
+    Ok(content)
 }
 
 /// Whether a click on a link starts this, and not a form, whose content would get lost, a redirect, or going back.

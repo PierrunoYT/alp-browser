@@ -9,6 +9,7 @@ use std::{borrow::Cow, collections::HashMap};
 use serde::Serialize;
 
 use crate::{
+    app::OfferIcons,
     bookmarks::Bookmark,
     command::{Command, Panel},
     live, media,
@@ -60,6 +61,8 @@ pub struct SuggestedPage {
     pub page: Bookmark,
     /// Another tab that shows this page.
     pub tab: Option<TabId>,
+    /// The number of the icon of its site.
+    pub icon: Option<u32>,
 }
 
 /// A line in the command bar.
@@ -78,6 +81,8 @@ pub struct Offers<'a> {
     /// What the user had typed, which may have changed by now.
     pub input: &'a str,
     pub offers: &'a [Offer],
+    /// The icon of each offer.
+    pub icons: OfferIcons,
     /// The search that Tab chooses.
     pub search: Option<&'a str>,
 }
@@ -185,6 +190,8 @@ pub struct ShellTab<'a> {
     pub id: TabId,
     pub title: &'a str,
     pub icon: &'a str,
+    /// The number of the icon of the website, unless the user has chosen another one.
+    pub site_icon: Option<u32>,
     pub loading: bool,
     pub playing: bool,
     pub muted: bool,

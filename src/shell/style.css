@@ -55,6 +55,9 @@
   .tab.beside { box-shadow: inset 0 -2px var(--accent); color: var(--text); }
   .tab.dragged { box-shadow: inset 0 2px var(--accent); }
   .tab span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-icon { flex: none; width: 16px; height: 16px; object-fit: contain; }
+  /* The circle takes its place. */
+  .tab.loading .site-icon { display: none; }
   .tab button { width: 22px; height: 22px; }
   .tab button svg { width: 12px; height: 12px; }
   .tab:has(.sound:not([hidden])) { min-width: 96px; }
@@ -135,7 +138,8 @@
   :root.sidebar #find { order: 4; width: 100%; max-width: none; background: var(--bar); }
   :root.sidebar #notice { order: 5; flex: 1 0 100%; max-width: 100%; padding: 4px 6px; white-space: normal; }
   :root.sidebar #suggestions { order: 1; flex: none; max-height: 60vh; padding: 0 8px 8px; box-shadow: none; }
-  :root.sidebar #suggestions li { display: block; height: 46px; padding: 6px 10px; border-radius: 8px; line-height: 17px; }
+  :root.sidebar #suggestions li { display: block; position: relative; height: 46px; padding: 6px 10px 6px 36px; border-radius: 8px; line-height: 17px; }
+  :root.sidebar #suggestions .site-icon { position: absolute; top: 15px; left: 10px; }
   :root.sidebar #suggestions span { display: block; }
   :root.sidebar #suggestions strong { display: none; }
   :root.sidebar #favorites { order: 2; flex: none; flex-wrap: wrap; height: auto; max-height: 30vh; padding: 0 8px 8px; overflow-y: auto; }
@@ -218,12 +222,15 @@
     max-height: calc(100vh - var(--toolbar)); margin: 0; padding: 4px 0 8px; overflow-y: auto; list-style: none;
     box-shadow: inset 0 -1px var(--field);
   }
-  #suggestions li { display: flex; gap: 12px; align-items: baseline; height: 34px; padding: 0 22px 0 130px; line-height: 34px; }
+  #suggestions li { display: flex; gap: 12px; align-items: baseline; height: 34px; padding: 0 22px 0 102px; line-height: 34px; }
+  #suggestions .site-icon { align-self: center; }
+  /* Its room stays, so that all titles start at the same place. */
+  #suggestions .site-icon[hidden] { display: block !important; visibility: hidden; }
   #suggestions li:hover, #suggestions li[aria-selected=true] { background: var(--hover); }
   #suggestions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #suggestions span + span { flex: 1; color: var(--muted); font-size: 12px; }
   #suggestions strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
-  #suggestions .hint { color: var(--muted); font-size: 12px; }
+  #suggestions .hint { padding-left: 130px; color: var(--muted); font-size: 12px; }
 
   /* Alp gives the toolbar the whole window while this is shown. */
   #panel { display: flex; flex-direction: column; align-items: center; height: calc(100vh - var(--toolbar)); padding: 0 24px; }

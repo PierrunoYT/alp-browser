@@ -19,6 +19,7 @@ use std::{
     sync::mpsc::Sender,
 };
 
+use base64::{Engine, prelude::BASE64_STANDARD};
 use block2::RcBlock;
 use muda::{ContextMenu, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use objc2::{
@@ -52,6 +53,7 @@ use super::{
 use crate::{
     Command, FindQuery, MenuEntry, TabId, UserEvent,
     blocker::{Blocker, belongs_to, domain},
+    icons,
     session::SpaceId,
     shortcuts,
 };
@@ -480,6 +482,37 @@ pub fn run_script(
             None,
             &WKContentWorld::defaultClientWorld(mtm),
             Some(&finished),
+        );
+    }
+    Ok(())
+}
+
+/// Has the page at this address load its icon, as WebKit does not do so. It arrives as `UserEvent::Icon`.
+///
+/// The page does this itself, so the ad blocker, the proxy and a private window apply as usual, and only the process
+/// of the page reads the file. The website cannot see or change the script, only the addresses and the picture.
+pub fn ask_for_icon(tab: &WebView, id: TabId, url: &str, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<()> {
+    if icons::site(url).is_none() {
+        return Ok(());
+    }
+    let mtm = MainThreadMarker::new().ok_or(wry::Error::NotMainThread)?;
+    let (url, proxy) = (url.to_owned(), proxy.clone());
+    let done = RcBlock::new(move |result: *mut AnyObject, _: *mut NSError| {
+        let address = unsafe { result.as_ref() }.and_then(|result| result.downcast_ref::<NSString>());
+        // Longer answers are no icons. Base64 needs four letters for three bytes.
+        let address = address.filter(|address| address.length() < 2 * icons::MAX_BYTES).map(NSString::to_string);
+        let png = address.as_deref().and_then(|address| address.strip_prefix("data:image/png;base64,"));
+        if let Some(png) = png.and_then(|png| BASE64_STANDARD.decode(png).ok()) {
+            let _ = proxy.send_event(UserEvent::Icon(id, url.clone(), png));
+        }
+    });
+    unsafe {
+        tab.webview().callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(include_str!("macos/icon.js")),
+            None,
+            None,
+            &WKContentWorld::defaultClientWorld(mtm),
+            Some(&done),
         );
     }
     Ok(())

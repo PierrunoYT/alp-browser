@@ -176,6 +176,7 @@ Besides the websites that you open:
 | Who | When | Turn it off |
 | --- | --- | --- |
 | Your search engine, at first DuckDuckGo | You search | |
+| The server that a website names for its icon, often its own | You open the website | |
 | Microsoft SmartScreen, on Windows | It checks sites and downloads for known threats | |
 | ublockorigin.github.io, malware-filter.gitlab.io, pgl.yoyo.org and the lists you add | Once a day, for new filter lists | Turn off ad blocking |
 | github.com | Once a day, for the number of the latest version | "Updates" in the settings |

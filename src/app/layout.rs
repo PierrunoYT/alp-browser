@@ -221,15 +221,21 @@ impl App {
         let zoom = self.zoom_levels.get(&tab.url);
         let blocker = &self.factory.blocker;
         let web_page = tab.lasting_url().filter(|url| url.starts_with("http") && blocker.is_enabled());
+        let shown = self.shown_tabs();
+        // What the user has chosen goes before the icon of the website.
+        let site_icon = |index: &usize| Some(&self.tabs[*index]).filter(|tab| tab.icon.is_empty());
+        let site_icons: Vec<_> = shown.iter().map(|index| self.site_icon(site_icon(index)?)).collect();
+        let site_icons = self.send_icons(&site_icons)?;
         let state = ShellState {
-            tabs: self
-                .shown_tabs()
+            tabs: shown
                 .into_iter()
                 .map(|index| &self.tabs[index])
-                .map(|tab| ShellTab {
+                .zip(site_icons)
+                .map(|(tab, site_icon)| ShellTab {
                     id: tab.id,
                     title: tab.shown_name(),
                     icon: &tab.icon,
+                    site_icon,
                     loading: tab.loading,
                     playing: tab.playing,
                     muted: tab.muted,

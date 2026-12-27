@@ -83,6 +83,14 @@ sent = []
 delays = []
 
 
+def png_file(width, height, rows):
+    """A PNG file. Each row starts with a zero, and each pixel has three bytes."""
+    parts = [(b"IHDR", struct.pack(">LLBBBBB", width, height, 8, 2, 0, 0, 0)), (b"IDAT", zlib.compress(rows, 1)),
+             (b"IEND", b"")]
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">L", len(data)) + kind + data + struct.pack(">L", zlib.crc32(kind + data)) for kind, data in parts)
+
+
 def url(host, path, **query):
     return f"http://{host}.{DOMAIN}:{PORT}/{path}" + (f"?{urlencode(query)}" if query else "")
 
@@ -107,6 +115,10 @@ class Server(BaseHTTPRequestHandler):
                      "DURATION:PT1H", "SUMMARY:Feed the ferrets", f"LOCATION:{MEETING}", "END:VEVENT", "END:VCALENDAR"]
             self.answer("text/calendar", "\r\n".join(lines))
             return
+        if name == "icon.png":
+            row = b"\0" + bytes.fromhex(query["color"]) * 32
+            self.answer("image/png", png_file(32, 32, row * 32))
+            return
         if name == "file":
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -127,6 +139,8 @@ class Server(BaseHTTPRequestHandler):
         if "link" in query:
             target = f' target="{query["target"]}"' if "target" in query else ""
             content += f'<a href="{query["link"].replace("&", "&amp;")}"{target}>link</a>'
+        if "icon" in query:
+            content += f'<link rel="icon" href="icon.png?color={query["icon"]}">'
         if "frame" in query:
             content += f'<iframe src="{query["frame"].replace("&", "&amp;")}"></iframe>'
         if "form" in query:
@@ -206,7 +220,7 @@ class Server(BaseHTTPRequestHandler):
         self.do_GET()
 
     def answer(self, kind, text):
-        body = text.encode()
+        body = text if isinstance(text, bytes) else text.encode()
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))

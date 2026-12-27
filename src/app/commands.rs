@@ -6,7 +6,7 @@
 
 use std::{
     borrow::Cow,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -17,6 +17,7 @@ use crate::{
     boosts,
     command::{Command, Panel},
     history::{self, History},
+    icons::{self, Receiver},
     launch::open_private_window,
     links, notes, platform,
     session::{self, SavedTab},
@@ -88,6 +89,7 @@ impl App {
             self.note_fullscreen(Some(self.tabs[self.active].id))?;
         }
         if command == Command::Ready {
+            self.icons.restarted(Receiver::Toolbar);
             // The toolbar may have crashed while it waited for keys.
             self.record_shortcut(false);
             self.renew_calendar();
@@ -140,6 +142,7 @@ impl App {
                 self.focus_address()?;
             }
             Command::BarReady => {
+                self.icons.restarted(Receiver::CommandBar);
                 if self.command_bar.is_some()
                     && let Some(bar) = self.factory.command_bar.get()
                 {
@@ -686,7 +689,10 @@ impl App {
             Command::SearchPanel(query) => self.fill_panel(&query)?,
             Command::RemoveItem(url) => match self.panel {
                 Some(Panel::Bookmarks) => self.change_bookmarks(|bookmarks| bookmarks.remove(&url))?,
-                Some(Panel::History) => self.change_history(|history| history.remove(&url))?,
+                Some(Panel::History) => {
+                    self.change_history(|history| history.remove(&url))?;
+                    self.forget_icon(&url);
+                }
                 Some(Panel::Archive) => {
                     if let Err(error) = self.archive.remove(&url) {
                         eprintln!("alp: cannot change the archive: {error}");
@@ -866,12 +872,15 @@ impl App {
             Command::ShowNewVersion => self.open_tab(Some(version::DOWNLOAD_PAGE))?,
             Command::ClearHistory { hours: Some(hours) } => {
                 self.change_history(|history| history.clear_last(hours))?;
-                self.clear_archive(unix_time().saturating_sub(u64::from(hours) * 60 * 60))?;
+                let time = Duration::from_secs(u64::from(hours) * 60 * 60);
+                self.clear_archive(unix_time().saturating_sub(time.as_secs()))?;
+                self.clear_icons(SystemTime::now().checked_sub(time).unwrap_or(UNIX_EPOCH))?;
                 self.call_shell("refreshPanel", &())?;
             }
             Command::ClearHistory { hours: None } => {
                 self.change_history(History::clear)?;
                 self.clear_archive(0)?;
+                self.clear_icons(UNIX_EPOCH)?;
                 if let Err(error) = self.zoom_levels.clear() {
                     eprintln!("alp: cannot delete the zoom levels: {error}");
                     self.notify("Could not delete the sizes of sites")?;
@@ -896,10 +905,13 @@ impl App {
                     .unzip();
                 let pages = self.history.suggest(&input, self.bookmarks.list().iter().chain(&open));
                 let suggested = |page: Bookmark| match history::find_tab(&input, &page.url, &open) {
-                    Some(index) => SuggestedPage { page: open[index].clone(), tab: Some(ids[index]) },
-                    None => SuggestedPage { page, tab: None },
+                    Some(index) => SuggestedPage { page: open[index].clone(), tab: Some(ids[index]), icon: None },
+                    None => SuggestedPage { page, tab: None, icon: None },
                 };
-                let pages = pages.into_iter().map(suggested).collect();
+                let mut pages: Vec<SuggestedPage> = pages.into_iter().map(suggested).collect();
+                let icon = |page: &SuggestedPage| self.icons.of(&icons::site(&page.page.url)?);
+                let icons = self.send_icons(&pages.iter().map(icon).collect::<Vec<_>>())?;
+                pages.iter_mut().zip(icons).for_each(|(page, icon)| page.icon = icon);
                 let search = self.searches.named_like(&input);
                 self.call_shell("suggest", &Suggestions { search, pages, input: input.clone() })?;
             }

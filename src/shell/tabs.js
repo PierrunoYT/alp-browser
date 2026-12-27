@@ -3,6 +3,30 @@
   // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
   // The tabs, with folders and what is in live ones.
+
+  // The icons of websites by their number, as addresses of PNG files.
+  const siteIcons = new Map();
+  window.addIcons = ({ icons, anew }) => {
+    if (anew) siteIcons.clear();
+    for (const [id, content] of icons) siteIcons.set(id, `data:image/png;base64,${content}`);
+  };
+  // Shows an icon, or none. The title next to it says the same to screen readers.
+  function showSiteIcon(image, id) {
+    if (image.shownIcon === id) return;
+    image.shownIcon = id;
+    const address = siteIcons.get(id);
+    image.hidden = !address;
+    if (address) image.src = address; else image.removeAttribute("src");
+  }
+  function createSiteIcon() {
+    const image = document.createElement("img");
+    image.className = "site-icon";
+    image.alt = "";
+    image.draggable = false;
+    image.hidden = true;
+    return image;
+  }
+
   function createTab(id) {
     const tab = document.createElement("div");
     tab.className = "tab";
@@ -38,7 +62,7 @@
     tab.onclick = event => {
       if (!isButton(event) && id !== state.active) send("selectTab", id);
     };
-    tab.append(title, sound, close);
+    tab.append(createSiteIcon(), title, sound, close);
     tabs.set(id, tab);
     return tab;
   }

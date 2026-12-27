@@ -11,6 +11,7 @@ The first version, for Windows, macOS and Linux.
 ### Tabs and windows
 
 - Tabs that you can move, duplicate, pin, mute, rename and reopen. They come back at the next start.
+- Tabs show the icons of their websites, also before their page has loaded again.
 - A sidebar in place of the bars at the top, with favorites, folders inside folders, and spaces with their own name,
   icon and colors. A space can have its own cookies and logins.
 - A command bar that finds tabs, bookmarks, visited pages and everything that Alp can do.

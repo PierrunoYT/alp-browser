@@ -122,12 +122,14 @@ impl App {
         offers.extend(first_result);
         self.offers = offers;
         let search = self.searches.named_like(input);
-        let offers = serde_json::to_string(&Offers { input, offers: &self.offers, search });
-        let offers = offers.expect("offers are serializable");
-        match self.factory.command_bar.get() {
-            Some(bar) => bar.evaluate_script(&format!("window.offer?.({offers})")),
-            None => Ok(()),
+        let Some(bar) = self.factory.command_bar.get() else { return Ok(()) };
+        let (icons, new_icons) = self.offer_icons(&self.offers);
+        if let Some(script) = new_icons {
+            bar.evaluate_script(&script)?;
         }
+        let offers = serde_json::to_string(&Offers { input, offers: &self.offers, icons, search });
+        let offers = offers.expect("offers are serializable");
+        bar.evaluate_script(&format!("window.offer?.({offers})"))
     }
 
     /// What the command bar can do now, by name.

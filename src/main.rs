@@ -27,6 +27,7 @@ mod factory;
 #[cfg(not(target_os = "macos"))]
 mod handover;
 mod history;
+mod icons;
 mod import;
 mod launch;
 mod library;
@@ -79,6 +80,7 @@ use factory::with_downloads;
 use factory::Held;
 use factory::{TabFactory, own_page};
 use history::History;
+use icons::Icons;
 use launch::arguments;
 #[cfg(windows)]
 use launch::restart;
@@ -125,6 +127,8 @@ enum UserEvent {
     /// The URL or history of a tab changed.
     Changed(TabId),
     Title(TabId, String),
+    /// The icon of the page at this address, as a PNG file.
+    Icon(TabId, String, Vec<u8>),
     Loading(TabId, bool),
     /// A page started or stopped to play sound.
     Playing(TabId, bool),
@@ -307,6 +311,9 @@ struct App {
     placement_due: Option<Instant>,
     /// When to show the titles that have changed.
     titles_due: Option<Instant>,
+    icons: Icons,
+    /// When to show the icons that have changed.
+    icons_due: Option<Instant>,
     bookmarks: Bookmarks,
     history: History,
     settings: SettingsFile,
@@ -422,17 +429,25 @@ impl App {
         #[cfg(target_os = "linux")]
         platform::delete_left_private_data();
         #[cfg(target_os = "linux")]
-        let private_data = private.then(platform::PrivateData::new).transpose()?;
+        let private_data = match platform::PrivateData::new() {
+            Err(error) if private => return Err(error.into()),
+            Err(error) => {
+                eprintln!("alp: tabs do not show the icons of websites: {error}");
+                None
+            }
+            Ok(data) => Some(data),
+        };
         #[cfg(target_os = "linux")]
         let mut context = WebContext::new(match &private_data {
-            Some(data) => Some(data.folder().to_owned()),
-            None => platform::data_dir(),
+            Some(data) if private => Some(data.folder().to_owned()),
+            _ => platform::data_dir(),
         });
         // WebKitGTK reports the downloads of all webviews of a context together.
         #[cfg(target_os = "linux")]
         platform::prepare_context(
             with_downloads(WebViewBuilder::new_with_web_context(&mut context), &proxy),
             !private,
+            private_data.as_ref().map(|data| data.icons(None)).as_deref(),
         )?;
         let shell_load = Rc::default();
         let shell = host.build_shell(&window, own_page(&mut context, &SHELL_PAGE, &proxy, &shell_load))?;
@@ -494,6 +509,8 @@ impl App {
             moves: Moves::default(),
             placement_due: None,
             titles_due: None,
+            icons: Icons::open(&folder, private),
+            icons_due: None,
             history: History::open(&folder),
             settings: SettingsFile::open(&folder),
             routes: Routes::open(&folder),
@@ -534,7 +551,7 @@ impl App {
                 #[cfg(not(windows))]
                 held,
                 #[cfg(target_os = "linux")]
-                _private_data: private_data,
+                private_data,
             }),
             bookmarks,
             active: 0,

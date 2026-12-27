@@ -30,6 +30,9 @@
   ul:empty { display: none; }
   li { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: 8px; }
   li[aria-selected=true] { background: var(--hover); }
+  li img { flex: none; width: 16px; height: 16px; object-fit: contain; }
+  /* Its room stays, so that all titles start at the same place. */
+  li img:not([src]) { visibility: hidden; }
   li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li span + span { flex: 1; color: var(--muted); font-size: 12px; }
   li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
@@ -91,7 +94,13 @@
     send("askCommandBar", "");
   };
   window.leave = () => { open = false; };
-  window.offer = ({ input, offers, search }) => {
+  // The icons of websites by their number, as addresses of PNG files.
+  const siteIcons = new Map();
+  window.addIcons = ({ icons, anew }) => {
+    if (anew) siteIcons.clear();
+    for (const [id, content] of icons) siteIcons.set(id, `data:image/png;base64,${content}`);
+  };
+  window.offer = ({ input, offers, icons, search }) => {
     // The answer may arrive after the user has typed on.
     if (input !== field.value) return;
     outdated = false;
@@ -102,6 +111,11 @@
       const item = document.createElement("li");
       item.id = `offer-${index}`;
       item.role = "option";
+      const image = document.createElement("img");
+      image.alt = "";
+      const address = siteIcons.get(icons[index]);
+      if (address) image.src = address;
+      item.append(image);
       for (const text of [title, detail]) {
         const part = document.createElement("span");
         part.textContent = text;

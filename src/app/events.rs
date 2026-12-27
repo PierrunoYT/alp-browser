@@ -54,6 +54,7 @@ impl App {
                     self.titles_due.get_or_insert_with(|| Instant::now() + TITLE_REST);
                 }
             }
+            UserEvent::Icon(id, page, png) => self.icon_changed(id, &page, png),
             UserEvent::Loading(id, loading) => {
                 if let Some(index) = self.position(id) {
                     if loading {
@@ -69,6 +70,8 @@ impl App {
                             tab.update_url();
                             if let Some(Page { webview, hooks }) = &tab.page {
                                 platform::restore_filter(webview, hooks, &self.factory.blocker, &tab.url);
+                                #[cfg(target_os = "macos")]
+                                platform::ask_for_icon(webview, id, &tab.url, &self.factory.proxy)?;
                             }
                         }
                         // WebView2 may have gone back to the size of the page before.

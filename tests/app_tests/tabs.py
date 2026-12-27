@@ -104,6 +104,69 @@ def test_pins_a_tab():
     app.start_anew()
 
 
+def test_shows_the_icons_of_websites():
+    app.start_anew()
+
+    def shows(place, color):
+        # Private windows open at another place.
+        left, top, *_ = app.bounds()
+        # Tabs are 220 wide as long as there is room, and begin with the icon.
+        return lambda: app.has_color(left + 6 + 220 * place + 20, top + TITLE_BAR + 22, color)
+    app.go(url("a", "red", icon="e00000"))
+    wait_title("red")
+    wait_for("the tab does not show the icon", shows(0, "e00000"))
+    app.press("new tab")
+    wait_title("New tab")
+    app.go(url("b", "green", icon="00a000"))
+    wait_title("green")
+    wait_for("the other tab does not show its icon", shows(1, "00a000"))
+    check(shows(0, "e00000")(), "the first tab lost its icon")
+    # Another website has none.
+    app.go(url("shop", "plain"))
+    wait_title("plain")
+    wait_for("the icon stayed for another website", lambda: not shows(1, "00a000")())
+    app.press("back")
+    wait_title("green")
+    wait_for("the icon did not come back", shows(1, "00a000"))
+    app.stop()
+    requests.clear()
+    app.start()
+    wait_title("green")
+    wait_for("the icon of a page that has not loaded is gone", shows(0, "e00000"))
+    check(not seen("a", "/red"), "the page has loaded")
+    # Only the site of an open tab keeps its icon.
+    icons = lambda: sorted(file.name.split(".")[0] for file in (app.profile / "icons").glob("*.png"))
+    app.go(url("a", "home"))
+    wait_title("home")
+    app.press("first tab")
+    wait_title("red")
+    check(icons() == ["site-a", "site-b"], f"there are other icons: {icons()}")
+    clear_history(2)
+    wait_for("the icon stayed after clearing the history", lambda: icons() == ["site-a"])
+    app.stop()
+    app.start("--private", url("b", "secret", icon="0000e0"))
+    wait_title("secret")
+    wait_for("the private window does not show the icon", lambda: any(shows(place, "0000e0")() for place in (0, 1)))
+    app.stop()
+    check(icons() == ["site-a"], f"the private window has saved an icon: {icons()}")
+    requests.clear()
+    app.start()
+    # Until the page loads, its title comes from the last time, and Alp may miss the keys.
+    wait_for("the page did not load again", lambda: seen("a", "/red"))
+    wait_title("red")
+    app.focus()
+    time.sleep(0.5)
+    # A favorite shows the icon in place of a letter.
+    app.press("sidebar")
+    app.open_with_command_bar("add tab to fav", suggestion=True)
+    left, top, *_ = app.bounds()
+    # It fills the first line of the sidebar, which is 250 wide.
+    wait_for("the favorite does not show the icon",
+             lambda: app.has_color(left + 125, top + TITLE_BAR + 166, "e00000"))
+    app.screenshot("favorite")
+    app.start_anew()
+
+
 def test_mutes_a_tab():
     app.start_anew()
     app.go(url("a", "song", tone=1))

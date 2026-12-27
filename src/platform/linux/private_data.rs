@@ -16,10 +16,13 @@ use std::{
 
 use gtk::{gio, prelude::*};
 
+use crate::session::SpaceId;
+
 /// How the names of the folders with private data start. The number of the process follows.
 const PRIVATE_DATA: &str = "alp-private-";
 
-/// Where the websites in a private window keep their data. It is deleted when this is dropped.
+/// Where the websites in a private window keep their data. It is deleted when this is dropped. In other windows,
+/// WebKitGTK only has the icons of websites there.
 ///
 /// WebKitGTK can also keep it to itself, but wry only offers that for each tab alone. Tabs would then not share
 /// logins.
@@ -54,6 +57,11 @@ impl PrivateData {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// Where WebKitGTK puts the icons it finds in the pages that have the logins of this space, or the usual ones.
+    pub fn icons(&self, logins: Option<SpaceId>) -> PathBuf {
+        self.folder.join(logins.map_or_else(|| "icons".to_owned(), |space| format!("icons-{space}")))
     }
 }
 

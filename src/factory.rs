@@ -72,9 +72,10 @@ pub struct TabFactory {
     /// Missing if no page has to wait anymore.
     #[cfg(not(windows))]
     pub held: RefCell<Option<Held>>,
-    /// The folder of the context if the window is private. Goes last, as the context still writes to it.
+    /// The folder of the context if the window is private, and that for icons. Goes last, as the contexts still write
+    /// to it.
     #[cfg(target_os = "linux")]
-    pub _private_data: Option<platform::PrivateData>,
+    pub private_data: Option<platform::PrivateData>,
 }
 
 /// Prepares a page of Alp itself, which controls the browser. Nothing else may have its IPC handler.
@@ -154,6 +155,7 @@ impl TabFactory {
             page: Some(self.build_page(id, url, opener, logins)?),
             title: String::new(),
             title_changed: false,
+            look: Default::default(),
             url: String::new(),
             pending: url.filter(|url| *url != START).map(Into::into),
             visited: String::new(),
@@ -186,6 +188,7 @@ impl TabFactory {
             page: None,
             title: tab.title.clone(),
             title_changed: false,
+            look: Default::default(),
             url: if pending.is_none() { START.to_owned() } else { String::new() },
             pending,
             visited: String::new(),
@@ -240,7 +243,9 @@ impl TabFactory {
     fn own_context(&self, space: SpaceId) -> wry::Result<WebContext> {
         let mut context = WebContext::new(platform::logins_dir(space));
         let builder = with_downloads(WebViewBuilder::new_with_web_context(&mut context), &self.proxy);
-        platform::prepare_context(builder, false).map_err(|error| std::io::Error::other(error.to_string()))?;
+        let icons = self.private_data.as_ref().map(|data| data.icons(Some(space)));
+        platform::prepare_context(builder, false, icons.as_deref())
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
         Ok(context)
     }
 
