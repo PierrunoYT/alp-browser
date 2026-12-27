@@ -67,9 +67,9 @@ use super::{
     shortcuts::{Key, Modifiers, shortcut},
 };
 pub use super::shortcuts::usual_keys;
-use downloads::is_dangerous;
 pub use downloads::{
-    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, keep_for_downloads, show_in_folder,
+    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, is_dangerous, keep_for_downloads,
+    show_in_folder,
 };
 pub use first_page::{FirstLoad, check_first, load_first, open_popup, retry};
 use profiles::PrivateProfile;
@@ -669,7 +669,8 @@ pub fn attach_tab(
                 let (url, path) = (take_pwstr(url), PathBuf::from(take_pwstr(path)));
                 // The window of WebView2 would cover the page, and stays empty in some versions.
                 args.SetHandled(asks)?;
-                let _ = events.send_event(UserEvent::DownloadStarted(url.clone(), path.clone()));
+                let started = UserEvent::DownloadStarted { url: url.clone(), path: path.clone(), tab: Some(id) };
+                let _ = events.send_event(started);
                 running.borrow_mut().push(RunningDownload {
                     url: url.clone(),
                     path: path.clone(),

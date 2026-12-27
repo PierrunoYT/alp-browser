@@ -206,6 +206,12 @@ impl App {
         add(is_site, "Ask about this page", Command::TogglePanel(Panel::Ask));
         add(has_ai && self.has_spaces(), "Sort open tabs into folders", Command::TidyTabs);
         add(has_ai && is_site, "Find a short name for this tab", Command::NameTab);
+        let names = self.settings.get().name_downloads;
+        let name = if names { "Stop giving downloads better names" } else { "Give downloads better names" };
+        add(has_ai, name, Command::NameDownloads(!names));
+        if let Some(download) = self.downloads.last_renamed() {
+            add(true, "Give the last download its old name back", Command::UndoName(download.path.clone()));
+        }
         let can_translate = tab.lasting_url().is_some_and(|url| address::translation(&url).is_some());
         add(can_translate, "Translate this page with Google", Command::Translate);
         add(is_site, "Hide an element of this page", Command::PickElement);

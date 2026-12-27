@@ -165,6 +165,8 @@ pub enum Command {
     /// Lets the language model sort the open tabs into folders, or name the one on screen.
     TidyTabs,
     NameTab,
+    /// Whether it gives downloads better names.
+    NameDownloads(bool),
     /// Downloads the extension at this address in a store.
     #[cfg(windows)]
     AddExtension(String),
@@ -365,6 +367,8 @@ pub enum Command {
     /// Keeps a download that could harm the computer.
     #[cfg(windows)]
     KeepDownload(std::path::PathBuf),
+    /// Gives a download the name back that it had before the language model gave it another one.
+    UndoName(std::path::PathBuf),
     /// Shows a downloaded file in its folder.
     ShowDownload(std::path::PathBuf),
     /// Asks for a small picture of a capture.

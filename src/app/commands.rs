@@ -543,6 +543,10 @@ impl App {
             Command::AskAboutPage(question) => self.ask_about_page(question)?,
             Command::TidyTabs => self.tidy_tabs()?,
             Command::NameTab => self.name_tab()?,
+            Command::NameDownloads(name) => {
+                self.change_settings(|settings| settings.name_downloads = name)?;
+                self.show_model()?;
+            }
             Command::ShareSpace => self.share_space()?,
             Command::ShareFolder(id) => self.share_folder(id)?,
             Command::ShareSplit => self.share_split()?,
@@ -720,7 +724,8 @@ impl App {
                 }
                 Some(Panel::AdBlocking) => self.change_blocking(self.factory.blocker.remove_site(&url))?,
                 Some(Panel::Downloads) => {
-                    let path = std::path::Path::new(&url);
+                    // It may have got another name just now.
+                    let path = &*self.downloads.current(std::path::Path::new(&url));
                     self.downloads.remove(path);
                     #[cfg(windows)]
                     {
@@ -765,7 +770,9 @@ impl App {
             }
             Command::NoteFinished => return Ok(self.closing.is_none()),
             Command::DeleteNote(id) => self.delete_note(&id)?,
+            Command::UndoName(path) => self.undo_name(&path)?,
             Command::ShowDownload(path) => {
+                let path = self.downloads.current(&path);
                 if !path.exists() {
                     self.notify("This file is not there anymore")?;
                 } else if let Err(error) = platform::show_in_folder(&path) {

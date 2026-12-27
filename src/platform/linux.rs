@@ -75,6 +75,9 @@ pub type Opener = NewWindowOpener;
 /// The key of the `Content` that a webview uses.
 const CONTENT: &str = "alp-content";
 
+/// The key of the ID of the tab that a webview belongs to.
+const TAB: &str = "alp-tab";
+
 /// Where scripts run that the page must not change.
 const WORLD: &str = "alp";
 
@@ -208,6 +211,17 @@ pub fn prepare_context(builder: WebViewBuilder, keeps_passwords: bool) -> Result
         });
     });
     Ok(())
+}
+
+/// The tab with the page that a download from this address comes from. The download is about to get its file.
+pub fn tab_of_download(url: &str) -> Option<TabId> {
+    let is_it = |download: &&Download| {
+        download.destination().is_none()
+            && download.request().and_then(|request| request.uri()).is_some_and(|address| address == url)
+    };
+    let webview = DOWNLOADS.with_borrow(|downloads| downloads.iter().rev().find(is_it)?.web_view())?;
+    // Nothing else uses this key.
+    unsafe { webview.data::<TabId>(TAB).map(|id| *id.as_ref()) }
 }
 
 /// Ends the download to this file, if there is one. WebKitGTK deletes what is there already, and tells of the end.
@@ -593,6 +607,7 @@ pub fn attach_tab(
     blocker: &Rc<Blocker>,
 ) -> wry::Result<Hooks> {
     let webview = tab.webview();
+    unsafe { webview.set_data(TAB, id) };
     let sender = |event: fn(TabId) -> UserEvent| {
         let proxy = proxy.clone();
         move || {

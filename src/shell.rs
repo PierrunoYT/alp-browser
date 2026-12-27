@@ -126,6 +126,8 @@ pub struct PanelItem<'a> {
     /// The last visit, in seconds since 1970.
     pub time: Option<u64>,
     pub note: Option<&'static str>,
+    /// The name of a download before the language model gave it another one.
+    pub first_name: Option<&'a str>,
     /// Whether the user has yet to decide about this download.
     pub waiting: bool,
 }

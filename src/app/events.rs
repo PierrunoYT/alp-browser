@@ -244,9 +244,9 @@ impl App {
                 self.crashed = true;
                 return Ok(false);
             }
-            UserEvent::DownloadStarted(url, path) => {
+            UserEvent::DownloadStarted { url, path, tab } => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                self.downloads.start(url, path);
+                self.downloads.start(url, path, self.origin_of(tab));
                 self.refresh_downloads()?;
                 self.notify(&format!("Downloading {name}"))?;
             }
@@ -266,12 +266,17 @@ impl App {
                     }
                 }
                 self.refresh_downloads()?;
-                self.notify(&match ended {
+                let message = match ended {
                     Ended::Removed => return Ok(true),
                     _ if !success => "Download failed".to_owned(),
-                    Ended::Named(name) => format!("Downloaded {name}"),
+                    Ended::Named(path) => {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        self.name_download(path);
+                        format!("Downloaded {name}")
+                    }
                     Ended::Unknown => "Downloaded file".to_owned(),
-                })?;
+                };
+                self.notify(&message)?;
             }
             #[cfg(windows)]
             UserEvent::AskToKeep(request) => {
@@ -279,6 +284,7 @@ impl App {
                     // The user has removed it from the list, so the file goes.
                     return Ok(true);
                 }
+                self.downloads.ask_about(&request.path);
                 self.keep_requests.push(request);
                 if self.panel == Some(Panel::Downloads) {
                     self.refresh_downloads()?;

@@ -72,6 +72,7 @@ it, never end the process yourself.
 |`src/share.rs`|Spaces, folders and split views as a text for others|
 |`src/ai.rs`, `src/ai.html`|Questions to a language model|
 |`src/library.rs`|The lists of captures and of all tabs|
+|`src/naming.rs`|Better names for downloads from the language model|
 |`src/notes.rs`, `src/notes.html`|Notes. The page is a part of `shell.html`|
 |`src/start.rs`|Building the start page|
 |`src/shell.html`, `src/shell/`|Tab strip or sidebar, toolbar and lists. `shell.rs` puts the parts together|
@@ -99,7 +100,9 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
 - **Never create or drop a webview inside a WebView2 callback.** It can deadlock. Send a `UserEvent`
   and do the work in the event loop.
 - **Never act on what a language model answers**, other than showing it as text, or naming and sorting tabs when the
-  user asks for that. Pages can contain instructions for it.
+  user asks for that. If the user has turned that on, it can also give a file that Alp has just downloaded another
+  name. `naming.rs` makes sure that this is only a name, in the same folder, with the same ending, and that the user can
+  undo it. Pages can contain instructions for it.
 - **Always complete the deferral of a new-window request**, also on errors. The opening page is blocked
   until then.
 - **Open popups with `SetNewWindow`**, not by loading their URL in a new tab. Sign-in popups need

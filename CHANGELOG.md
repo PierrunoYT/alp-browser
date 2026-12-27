@@ -43,6 +43,7 @@ The first version, for Windows, macOS and Linux.
 - A player in the sidebar for tabs that play something. On Windows and macOS, a video goes on in a small window.
 - Questions to a language model of your choice about the page you are on. It can also sort and name your tabs. This is
   off until you set it up.
+- Better names for downloads from that language model, if you turn this on. The list of downloads can undo them.
 - Extensions from the Chrome Web Store and Edge Add-ons, on Windows.
 
 ### Moving in and sharing

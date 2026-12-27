@@ -34,6 +34,7 @@ mod library;
 mod links;
 mod live;
 mod media;
+mod naming;
 mod notes;
 mod placement;
 mod platform;
@@ -191,8 +192,8 @@ enum UserEvent {
     EngineCrashed,
     /// The download from this address has ended.
     Downloaded { url: String, path: Option<std::path::PathBuf>, success: bool },
-    /// A download goes to this file.
-    DownloadStarted(String, std::path::PathBuf),
+    /// A download goes to this file. The tab has the page that it comes from.
+    DownloadStarted { url: String, path: std::path::PathBuf, tab: Option<TabId> },
     /// A download could harm the computer, so the user has to decide.
     #[cfg(windows)]
     AskToKeep(platform::KeepRequest),
@@ -323,6 +324,7 @@ struct App {
     next_settings_check: Instant,
     latest: LatestVersion,
     downloads: downloads::Downloads,
+    naming: naming::Naming,
     /// The pages of closed tabs with running downloads.
     #[cfg(windows)]
     closed_pages: Vec<Page>,
@@ -434,7 +436,7 @@ impl App {
         // WebKitGTK reports the downloads of all webviews of a context together.
         #[cfg(target_os = "linux")]
         platform::prepare_context(
-            with_downloads(WebViewBuilder::new_with_web_context(&mut context), &proxy),
+            with_downloads(WebViewBuilder::new_with_web_context(&mut context), &proxy, platform::tab_of_download),
             !private,
         )?;
         let shell_load = Rc::default();
@@ -509,6 +511,7 @@ impl App {
             next_settings_check: Instant::now() + SETTINGS_CHECK,
             latest: LatestVersion::open(&folder),
             downloads: Default::default(),
+            naming: Default::default(),
             #[cfg(windows)]
             closed_pages: Vec::new(),
             #[cfg(not(target_os = "macos"))]

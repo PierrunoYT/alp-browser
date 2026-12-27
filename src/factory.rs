@@ -241,7 +241,8 @@ impl TabFactory {
     #[cfg(target_os = "linux")]
     fn own_context(&self, space: SpaceId) -> wry::Result<WebContext> {
         let mut context = WebContext::new(platform::logins_dir(space));
-        let builder = with_downloads(WebViewBuilder::new_with_web_context(&mut context), &self.proxy);
+        let builder = WebViewBuilder::new_with_web_context(&mut context);
+        let builder = with_downloads(builder, &self.proxy, platform::tab_of_download);
         platform::prepare_context(builder, false).map_err(|error| std::io::Error::other(error.to_string()))?;
         Ok(context)
     }
@@ -296,7 +297,7 @@ impl TabFactory {
             })
         };
         #[cfg(target_os = "macos")]
-        let builder = with_downloads(builder, &self.proxy);
+        let builder = with_downloads(builder, &self.proxy, move |_| Some(id));
         let webview = self.host.build_tab(&self.window, &self.shell, builder, opener, logins)?;
         let hooks = platform::attach_tab(&webview, id, logins, &self.proxy, &self.blocker)?;
         // Only now, so that nothing of the first page gets past the ad blocker.
@@ -319,11 +320,13 @@ impl TabFactory {
     }
 }
 
-/// Saves downloads to the Downloads folder. On Windows, WebView2 does this.
+/// Saves downloads to the Downloads folder. On Windows, WebView2 does this. `tab_of` finds the tab for the address of
+/// a download that is about to start.
 #[cfg(not(windows))]
 pub fn with_downloads<'a>(
     builder: WebViewBuilder<'a>,
     proxy: &EventLoopProxy<UserEvent>,
+    tab_of: impl Fn(&str) -> Option<TabId> + 'static,
 ) -> WebViewBuilder<'a> {
     let (started, finished) = (proxy.clone(), proxy.clone());
     builder
@@ -333,7 +336,8 @@ pub fn with_downloads<'a>(
             if let Some(folder) = path.parent() {
                 let _ = std::fs::create_dir_all(folder);
             }
-            let _ = started.send_event(UserEvent::DownloadStarted(url, path.clone()));
+            let tab = tab_of(&url);
+            let _ = started.send_event(UserEvent::DownloadStarted { url, path: path.clone(), tab });
             true
         })
         // On macOS, a finished download only comes with its URL.

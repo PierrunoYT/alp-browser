@@ -21,6 +21,15 @@ use crate::{
 /// How many visited pages the history shows. Searching finds the others.
 const MAX_SHOWN_PAGES: usize = 500;
 
+/// A download as the list shows it.
+struct ShownDownload {
+    name: String,
+    path: String,
+    note: Option<&'static str>,
+    first_name: Option<String>,
+    waiting: bool,
+}
+
 impl App {
     pub fn show_panel(&mut self, panel: Panel) -> wry::Result<()> {
         self.close_command_bar()?;
@@ -124,14 +133,16 @@ impl App {
         }
         let allowed_sites;
         let archived;
-        let downloads: Vec<(String, String, Option<&str>, bool)>;
+        let downloads: Vec<ShownDownload>;
         let items: Vec<PanelItem> = match self.panel {
             Some(Panel::Bookmarks) => self
                 .bookmarks
                 .list()
                 .iter()
                 .filter(|bookmark| search.matches(&bookmark.title, &bookmark.url))
-                .map(|Bookmark { title, url }| PanelItem { title, url, time: None, note: None, waiting: false })
+                .map(|Bookmark { title, url }| {
+                    PanelItem { title, url, time: None, note: None, first_name: None, waiting: false }
+                })
                 .collect(),
             Some(Panel::History) => self
                 .history
@@ -139,7 +150,7 @@ impl App {
                 .take(MAX_SHOWN_PAGES)
                 .map(|page| {
                     let time = Some(page.time);
-                    PanelItem { title: &page.title, url: &page.url, time, note: None, waiting: false }
+                    PanelItem { title: &page.title, url: &page.url, time, note: None, first_name: None, waiting: false }
                 })
                 .collect(),
             Some(Panel::Archive) => {
@@ -149,7 +160,7 @@ impl App {
                 });
                 let tabs = archived.iter().rev().filter(|tab| search.matches(&tab.title, &tab.url));
                 tabs.map(|ArchivedTab { url, title, time, .. }| {
-                    PanelItem { title, url, time: Some(*time), note: None, waiting: false }
+                    PanelItem { title, url, time: Some(*time), note: None, first_name: None, waiting: false }
                 })
                 .collect()
             }
@@ -169,13 +180,19 @@ impl App {
                             downloads::State::Failed => Some("Failed"),
                             downloads::State::Unclear => Some("May have failed"),
                         };
-                        (download.name(), download.path.to_string_lossy().into_owned(), note, waiting)
+                        let path = download.path.to_string_lossy().into_owned();
+                        ShownDownload { name: download.name(), path, note, first_name: download.first_name(), waiting }
                     })
                     .collect();
-                let items = downloads.iter().filter(|(name, path, ..)| search.matches(name, path));
+                let items = downloads.iter().filter(|download| search.matches(&download.name, &download.path));
                 items
-                    .map(|(title, url, note, waiting)| {
-                        PanelItem { title, url, time: None, note: *note, waiting: *waiting }
+                    .map(|ShownDownload { name, path, note, first_name, waiting }| PanelItem {
+                        title: name,
+                        url: path,
+                        time: None,
+                        note: *note,
+                        first_name: first_name.as_deref(),
+                        waiting: *waiting,
                     })
                     .collect()
             }
@@ -183,7 +200,9 @@ impl App {
                 allowed_sites = self.factory.blocker.allowed_sites();
                 let sites = allowed_sites.iter().filter(|site| search.matches(site, ""));
                 sites
-                    .map(|site| PanelItem { title: site, url: site, time: None, note: None, waiting: false })
+                    .map(|site| {
+                        PanelItem { title: site, url: site, time: None, note: None, first_name: None, waiting: false }
+                    })
                     .collect()
             }
             Some(Panel::Boost | Panel::Ask | Panel::Settings | Panel::Captures | Panel::AllTabs | Panel::Notes)

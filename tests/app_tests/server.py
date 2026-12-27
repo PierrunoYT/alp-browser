@@ -81,6 +81,8 @@ requests = []
 sent = []
 # How long the language model takes for the next answer, in seconds. Empty once it has answered.
 delays = []
+# What it says next in place of the usual answer.
+answers = []
 
 
 def url(host, path, **query):
@@ -201,7 +203,8 @@ class Server(BaseHTTPRequestHandler):
                 time.sleep(delays[0])
                 delays.clear()
             if self.headers.get("Authorization") == f"Bearer {MODEL_KEY}":
-                answer = {"choices": [{"message": {"role": "assistant", "content": "\"Red ferret\"\nIt is short."}}]}
+                content = answers.pop(0) if answers else "\"Red ferret\"\nIt is short."
+                answer = {"choices": [{"message": {"role": "assistant", "content": content}}]}
             else:
                 answer = {"error": {"message": "wrong key"}}
             self.answer("application/json", json.dumps(answer))
