@@ -214,8 +214,9 @@ Each package is built on its own system and written to `target/installer`.
 | macOS | `installer/macos/build.sh` | `Alp.dmg` |
 | Debian and Ubuntu | `installer/linux/build.sh` | `alp.deb`, for the release it was built on and later ones |
 
-The packages are not code-signed, so Windows and macOS warn about them. On Windows, choose **More info → Run anyway**. On
-macOS, allow Alp in **System Settings → Privacy & Security → Open Anyway**.
+The installer for Windows is not signed, and the app for macOS is signed without a certificate and not notarized, so both
+systems warn about downloaded copies. On Windows, choose **More info → Run anyway**. On macOS, allow Alp in **System
+Settings → Privacy & Security → Open Anyway**.
 
 ## Development
 
