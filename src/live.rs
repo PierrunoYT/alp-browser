@@ -165,7 +165,7 @@ impl App {
         if !url.starts_with(WEBSITE) {
             return Ok(());
         }
-        let is_there = |tab: &crate::Tab| tab.space == self.space && tab.lasting_url().is_some_and(|open| open == url);
+        let is_there = |tab: &crate::Tab| tab.space == self.space && tab.address() == url;
         match self.tabs.iter().position(is_there) {
             Some(index) => self.select(index),
             None => self.open_tab(Some(url)),

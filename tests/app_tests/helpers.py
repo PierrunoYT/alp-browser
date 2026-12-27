@@ -98,4 +98,19 @@ def test_names_a_tab_with_a_language_model():
     [question] = sent
     check(b"What is this?" in question and b"Site: a." in question, f"the model got {question}")
     check(b"ferret-secret" not in question, f"the model learned the address: {question}")
+    for name in ("one", "two"):
+        app.open_with_command_bar(url("a", name))
+        wait_title(name)
+    app.stop()
+    sent.clear()
+    app.start()
+    wait_title("two")
+    app.focus()
+    time.sleep(1)
+    # The pages of the other tabs have not loaded since the start.
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("sort open tabs", suggestion=True)
+    wait_for("the model does not sort the tabs", lambda: sent)
+    check(b"3. " in sent[0], f"the model does not know all tabs: {sent}")
     app.start_anew()

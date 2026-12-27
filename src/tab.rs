@@ -117,6 +117,12 @@ impl Tab {
         Some(&*self.url).filter(|url| is_lasting(url)).map(address::without_password)
     }
 
+    /// The page to pin in place of the present one, if the tab is away from that. It may not have loaded since the
+    /// start.
+    pub fn page_to_pin(&self) -> Option<Cow<'_, str>> {
+        Some(self.address()).filter(|url| self.is_away() && is_lasting(url)).map(address::without_password)
+    }
+
     /// Returns `None` for pages that cannot be opened again, such as an empty popup. A pinned tab then keeps the
     /// page before.
     pub fn save(&self) -> Option<SavedTab> {

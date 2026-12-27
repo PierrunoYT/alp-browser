@@ -104,11 +104,10 @@ impl App {
             entry("Reopen closed tab", self.steps.has_closed(), Command::ReopenTab),
         ];
         if tab.pinned {
-            let can_replace = tab.is_away() && tab.lasting_url().is_some();
             entries.extend([
                 None,
                 entry("Back to pinned page", tab.is_away(), Command::BackToPinned(id)),
-                entry("Pin this page instead", can_replace, Command::ReplacePinned(id)),
+                entry("Pin this page instead", tab.page_to_pin().is_some(), Command::ReplacePinned(id)),
             ]);
         }
         entries.push(None);

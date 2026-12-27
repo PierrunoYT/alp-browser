@@ -450,7 +450,7 @@ impl App {
             }
             Command::ReplacePinned(id) => {
                 if let Some(index) = self.position(id)
-                    && let Some(url) = self.tabs[index].lasting_url().map(Cow::into_owned)
+                    && let Some(url) = self.tabs[index].page_to_pin().map(Cow::into_owned)
                 {
                     self.tabs[index].home = Some(url);
                     self.render()?;

@@ -326,7 +326,8 @@ impl App {
             .shown_tabs()
             .into_iter()
             .map(|index| &self.tabs[index])
-            .filter(|tab| !tab.pinned && tab.lasting_url().is_some_and(|url| url.starts_with("http")))
+            // Also those whose pages have not loaded since the start.
+            .filter(|tab| !tab.pinned && tab.address().starts_with("http"))
             .map(|tab| tab.id)
             .take(MAX_TABS)
             .collect();
