@@ -197,6 +197,19 @@ impl App {
         tab.loading = true;
     }
 
+    /// Notes that the user goes on in this tab.
+    pub fn go_to(&mut self, index: usize) {
+        self.active = index;
+        self.cycle = None;
+        self.tabs[index].used = unix_time();
+        let Tab { id, peek_of, .. } = self.tabs[index];
+        if peek_of.is_none() {
+            self.last_tabs.insert(self.space, id);
+            self.recent.retain(|tab| *tab != id);
+            self.recent.insert(0, id);
+        }
+    }
+
     pub fn select(&mut self, index: usize) -> wry::Result<()> {
         if index >= self.tabs.len() {
             return Ok(());
@@ -206,22 +219,15 @@ impl App {
             None => Vec::new(),
         };
         self.wake(index)?;
-        self.active = index;
-        self.tabs[index].used = unix_time();
         let Tab { id, space, favorite, peek_of, .. } = self.tabs[index];
         // A page that the user only has a look at does not lead to its space.
         if !favorite && peek_of.is_none() {
             self.space = space;
         }
-        if peek_of.is_none() {
-            self.last_tabs.insert(self.space, id);
-            self.recent.retain(|tab| *tab != id);
-            self.recent.insert(0, id);
-        }
+        self.go_to(index);
         self.close_player(id);
         // Before the page is out of sight.
         self.move_videos(&before)?;
-        self.cycle = None;
         self.panel = None;
         self.close_command_bar()?;
         self.show_shell()?;

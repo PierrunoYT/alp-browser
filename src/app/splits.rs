@@ -85,8 +85,7 @@ impl App {
             // This also closes the page in front.
             return self.select(index);
         }
-        self.active = index;
-        self.last_tabs.insert(self.space, id);
+        self.go_to(index);
         self.render()
     }
 

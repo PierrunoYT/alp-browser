@@ -284,6 +284,22 @@ def test_shows_tabs_next_to_each_other():
     app.start_anew()
 
 
+def test_knows_the_page_of_a_split_that_was_used_last():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "left"))
+    wait_title("left")
+    app.open_with_command_bar(url("a", "right"), "split")
+    wait_title("right")
+    left, top, *_ = app.bounds()
+    app.click(left + 300, top + TITLE_BAR + 500)
+    wait_title("left")
+    time.sleep(2)
+    app.press("next tab")
+    wait_title("right")
+    app.start_anew()
+
+
 def test_has_a_look_at_a_link():
     app.start_anew()
     app.go(url("a", "list", size=1, link=url("a", "look", size=1)))
