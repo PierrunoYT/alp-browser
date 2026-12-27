@@ -14,14 +14,17 @@ use crate::{
 };
 
 impl App {
-    /// The tabs that the user sees, in their order. Those in closed folders are not among them.
+    /// The tabs that the user sees, in their order. Those in closed folders are not among them, unless they use the camera
+    /// or microphone.
     fn visible_tabs(&self) -> Vec<TabId> {
         let main = self.split_base();
         let is_open = |id: FolderId| {
             self.folders.iter().filter(|folder| self.is_folder_inside(id, folder.id)).all(|folder| folder.open)
         };
         let shown = self.shown_tabs().into_iter().map(|index| &self.tabs[index]);
-        let is_visible = |tab: &&Tab| tab.id == main || !self.has_spaces() || tab.folder.is_none_or(is_open);
+        let is_visible = |tab: &&Tab| {
+            tab.id == main || tab.is_recording() || !self.has_spaces() || tab.folder.is_none_or(is_open)
+        };
         shown.filter(is_visible).map(|tab| tab.id).collect()
     }
 
