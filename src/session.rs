@@ -9,11 +9,15 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::{read_json, replace_file, replace_file_often};
+use crate::profile::{read_json, replace_file, replace_file_often, with_suffix};
+
+/// How old the copy of the file can get. Writing it holds the window up until it is on the disk.
+const COPY_AGE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
@@ -243,6 +247,9 @@ impl Session {
 
 pub struct SessionFile {
     path: PathBuf,
+    /// Takes the place of a file that is damaged because the computer has lost its power.
+    copy: PathBuf,
+    copied: Option<Instant>,
     saved: Session,
     lost: bool,
     /// Locked as long as this Alp runs.
@@ -261,15 +268,21 @@ impl SessionFile {
             Err(fs::TryLockError::Error(error)) => return Err(error),
         }
         let path = folder.join("session.json");
+        let copy = with_suffix(&path, ".copy");
         // Without knowing the tabs of the last time, do not replace them.
-        let saved: Option<Session> = read_json(&path)?;
+        let mut saved: Option<Session> = read_json(&path)?;
         let lost = saved.is_none();
+        // Somebody who has deleted the file wants to start anew.
+        if lost && path.exists() {
+            saved = read_json(&copy)?;
+        }
         let mut saved = saved.unwrap_or_default();
         saved.repair();
-        Ok(Some(Self { path, saved, lost, _lock: lock }))
+        Ok(Some(Self { path, copy, copied: None, saved, lost, _lock: lock }))
     }
 
-    /// Whether the file was damaged or missing, so that the tabs and spaces do not tell what the user has deleted.
+    /// Whether the file was damaged or missing, so that the tabs and spaces do not tell what the user has deleted. Its
+    /// copy may be older.
     pub fn is_lost(&self) -> bool {
         self.lost
     }
@@ -287,13 +300,22 @@ impl SessionFile {
 
     /// Titles alone are only worth a write when Alp closes, because some pages change them all the time.
     pub fn save(&mut self, session: Session, closing: bool) -> io::Result<()> {
-        let unchanged =
-            if closing { session == self.saved } else { session.same_tabs(&self.saved) };
-        if unchanged {
+        if !closing && session.same_tabs(&self.saved) {
             return Ok(());
         }
-        let replace = if closing { replace_file } else { replace_file_often };
-        replace(&self.path, &serde_json::to_vec(&session)?)?;
+        let content = serde_json::to_vec(&session)?;
+        if closing {
+            // Even without a change, as the last one may not be on the disk yet.
+            replace_file(&self.path, &content)?;
+            // Now it would only keep tabs that the user has closed.
+            let _ = fs::remove_file(&self.copy);
+        } else {
+            if self.copied.is_none_or(|copied| copied.elapsed() >= COPY_AGE) {
+                replace_file(&self.copy, &content)?;
+                self.copied = Some(Instant::now());
+            }
+            replace_file_often(&self.path, &content)?;
+        }
         self.saved = session;
         Ok(())
     }
@@ -381,6 +403,40 @@ mod tests {
         file.save(pinned, false).unwrap();
         drop(file);
         assert!(SessionFile::open(&folder).unwrap().unwrap().saved().tabs[0].pinned);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn restores_the_copy_of_a_damaged_file() {
+        let folder = std::env::temp_dir().join(format!("alp-session-copy-{}", std::process::id()));
+        let (path, copy) = (folder.join("session.json"), folder.join("session.json.copy"));
+        let mut file = SessionFile::open(&folder).unwrap().unwrap();
+        file.save(session("https://one.test/", ""), false).unwrap();
+        file.save(session("https://two.test/", ""), false).unwrap();
+        drop(file);
+        // The file itself is newer.
+        let file = SessionFile::open(&folder).unwrap().unwrap();
+        assert_eq!((file.saved(), file.is_lost()), (&session("https://two.test/", ""), false));
+        drop(file);
+        // What is left after a power failure.
+        for damaged in [&b""[..], &[0; 100]] {
+            fs::write(&path, damaged).unwrap();
+            let mut file = SessionFile::open(&folder).unwrap().unwrap();
+            // The user may have deleted more since, and other devices must not take the difference for a change.
+            assert_eq!((file.saved(), file.is_lost()), (&session("https://one.test/", ""), true));
+            // Nothing has changed.
+            file.save(session("https://one.test/", ""), false).unwrap();
+        }
+        let mut file = SessionFile::open(&folder).unwrap().unwrap();
+        file.save(session("https://one.test/", ""), true).unwrap();
+        drop(file);
+        assert!(!copy.exists());
+        let file = SessionFile::open(&folder).unwrap().unwrap();
+        assert_eq!((file.saved(), file.is_lost()), (&session("https://one.test/", ""), false));
+        drop(file);
+        // The user wants to start anew.
+        fs::rename(&path, &copy).unwrap();
+        assert!(SessionFile::open(&folder).unwrap().unwrap().saved().tabs.is_empty());
         fs::remove_dir_all(folder).unwrap();
     }
 
