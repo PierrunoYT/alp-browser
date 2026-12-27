@@ -12,7 +12,7 @@ use crate::{
     capture,
     command::{Command, Panel},
     profile::Search,
-    session::SavedTab,
+    session::{Folder, SavedTab, Space},
     settings::SearchEngine,
     share,
     shell::{Offer, Offers},
@@ -244,6 +244,17 @@ impl App {
             if !tab.favorite {
                 let command = Command::MoveToSpace { ids: vec![id], space: space.id };
                 actions.push((format!("Move tab to space \"{}\"", space.name), command));
+            }
+        }
+        if self.has_spaces() {
+            for Folder { id, name, .. } in self.folders.iter().filter(|folder| folder.space == self.space) {
+                let warning = self.logins_warning(self.space, None);
+                actions.push((format!("Turn folder \"{name}\" into a space{warning}"), Command::FolderToSpace(*id)));
+            }
+            for Space { id, name, .. } in self.spaces.iter().filter(|space| space.id != self.space) {
+                let warning = self.logins_warning(self.space, Some(*id));
+                let command = Command::SpaceToFolder { id: self.space, target: *id };
+                actions.push((format!("Turn this space into a folder in \"{name}\"{warning}"), command));
             }
         }
         actions

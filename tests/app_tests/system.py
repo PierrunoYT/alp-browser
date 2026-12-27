@@ -44,7 +44,8 @@ TAB_MENU = ["Pin tab", "Duplicate tab", "Mute tab", "Close tab", "Close other ta
 SELECTION_MENU = ["Pin 2 tabs", "Mute 2 tabs", "Copy links to 2 tabs", "Open 2 tabs as split view", "Close 2 tabs",
                   "Archive 2 tabs", "New folder with 2 tabs"]
 
-FOLDER_MENU = ["Rename folder", "New folder inside"]
+FOLDER_MENU = ["Rename folder", "New folder inside", "Copy links to its tabs", "Copy folder to share",
+               "Turn into a space"]
 
 
 def output(*command):

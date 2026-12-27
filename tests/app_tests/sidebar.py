@@ -691,6 +691,100 @@ def test_keeps_the_logins_of_spaces_apart():
     app.start_anew()
 
 
+def test_turns_a_folder_into_a_space_and_back():
+    app.start_anew()
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "news"))
+    wait_title("news")
+    session = lambda: json.loads(saved("session.json"))
+    spaces = lambda: [space["name"] for space in session()["spaces"]]
+    folders = lambda: {folder["name"]: folder for folder in session()["folders"]}
+    home = lambda: next(tab for tab in session()["tabs"] if "/news" not in tab["url"])
+    undo = lambda: app.open_with_command_bar("undo moving", suggestion=True)
+    app.choose_in_menu_at(*app.in_sidebar(0), "New folder with this tab")
+    app.enter("Reading")
+    wait_for("the folder has no name", lambda: list(folders()) == ["Reading"])
+    app.choose_in_menu_at(*app.in_sidebar(-2, 2), "New folder inside", menu=FOLDER_MENU)
+    app.enter("Later")
+    wait_for("there is no folder inside", lambda: list(folders()) == ["Reading", "Later"])
+
+    app.choose_in_menu_at(*app.in_sidebar(-3, 3), "Turn into a space", menu=FOLDER_MENU)
+    wait_for("there is no space", lambda: spaces() == ["Main", "Reading"])
+    wait_title("home")
+    app.screenshot("folder_as_space")
+    first = session()["spaces"][1]["id"]
+    check(home()["space"] == first and home()["pinned"] and "folder" not in home(), f"the tab is {home()}")
+    check(list(folders()) == ["Later"] and folders()["Later"]["space"] == first, f"the folders are {folders()}")
+    undo()
+    wait_for("the space is still there", lambda: spaces() == ["Main"])
+    check(home()["space"] == 0 and home()["folder"] == folders()["Reading"]["id"], f"the tab is {home()}")
+    check(folders()["Later"]["parent"] == folders()["Reading"]["id"], f"the folders are {folders()}")
+
+    app.choose_in_menu_at(*app.in_sidebar(-3, 3), "Turn into a space", menu=FOLDER_MENU)
+    wait_for("there is no space again", lambda: spaces() == ["Main", "Reading"])
+    second = session()["spaces"][1]["id"]
+    check(second > first, "the new space has the number of the old one")
+    wait_title("home")
+    left, top, *_ = app.bounds()
+
+    def click_in_editor(x, y):
+        app.click(left + x, top + TITLE_BAR + y)
+        time.sleep(0.5)
+
+    def turn_into_folder():
+        click_in_editor(60, 99)
+        app.screenshot("space_to_folder")
+        click_in_editor(125, 304)
+        time.sleep(0.5)
+        app.screenshot("folder_places")
+        app.script('keystroke "Folder in"') if MAC else app.key("Down")
+        time.sleep(0.3)
+        app.script("key code 36") if MAC else app.key("Return")
+        wait_for("the space is still there", lambda: spaces() == ["Main"])
+
+    def visit(name):
+        """Returns what an earlier page has kept."""
+        app.go(url("a", name, keep=1))
+        wait_title(name)
+        told = wait_for("the page told nothing", lambda: seen("a", f"/stored?by={name}&"))
+        return told[0][2].split("&had=")[1]
+
+    # With its own logins, which come back with the space.
+    click_in_editor(60, 99)
+    click_in_editor(90, 231)
+    wait_for("the space shares its logins", lambda: session()["spaces"][1]["own_logins"])
+    click_in_editor(60, 99)
+    check(visit("own") == "undefined", "the space has the logins of the other one")
+    # This page keeps nothing when it loads again in the other space.
+    app.go(url("a", "plain"))
+    wait_title("plain")
+    turn_into_folder()
+    check(session()["deleted_spaces"] == [second], "its logins would stay")
+    names = sorted(folders())
+    check(names == ["Later", "Reading"] and folders()["Later"]["parent"] == folders()["Reading"]["id"],
+          f"the folders are {folders()}")
+    check(home()["space"] == 0 and home()["folder"] == folders()["Reading"]["id"], f"the tab is {home()}")
+    wait_title("plain")
+    # On macOS, all tests share what websites keep.
+    check(visit("shared") != "own", "the logins of the space came along")
+    app.go(url("a", "last"))
+    wait_title("last")
+    undo()
+    wait_for("the space did not come back", lambda: [space["id"] for space in session()["spaces"]] == [0, second])
+    check(session()["deleted_spaces"] == [], "its logins would go")
+    wait_title("last")
+    # On macOS, the page may still be loading with the logins of the space.
+    time.sleep(1)
+    check((had := visit("again")) == "own", f"the space has lost its logins and has {had}")
+    turn_into_folder()
+    wait_title("again")
+    app.stop()
+    app.start()
+    wait_title("again")
+    wait_for("its logins are still there", lambda: session()["deleted_spaces"] == [], 30)
+    app.start_anew()
+
+
 def test_deletes_the_data_of_one_site():
     app.start_anew()
     app.press("sidebar")

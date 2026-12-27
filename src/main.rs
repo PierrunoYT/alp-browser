@@ -566,6 +566,12 @@ impl App {
             urls.filter_map(|(space, url)| Some((space, address::resolve(&url, engine)?))).collect();
         let mut active = 0;
         let restore_all = app.settings.get().restore_tabs;
+        // Undoing something cannot bring back a space of the last time anymore.
+        if let Some(session) = &app.session
+            && let Err(error) = app.routes.keep(|id| session.saved().spaces.iter().any(|space| space.id == id))
+        {
+            eprintln!("alp: cannot change the rules for links: {error}");
+        }
         if let Some(session) = &app.session {
             let Session { tabs, active: last, spaces, space, folders, last: last_tabs, splits, .. } = session.saved();
             app.next_space = session.saved().next_space;

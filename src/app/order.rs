@@ -95,12 +95,20 @@ impl App {
 
     pub fn arrangement(&self) -> Arrangement {
         let tabs = self.tabs.iter().map(TabPlace::of).collect();
-        Arrangement { tabs, folders: self.folders.clone(), splits: self.splits.clone() }
+        Arrangement {
+            tabs,
+            spaces: self.spaces.clone(),
+            folders: self.folders.clone(),
+            splits: self.splits.clone(),
+        }
     }
 
     /// Puts tabs and folders back to where they were. Those that are new since stay, and so do changes that have
     /// nothing to do with this.
     fn arrange(&mut self, mut step: Move) -> wry::Result<()> {
+        let back = step.bring_back_spaces(&mut self.spaces);
+        // Their logins are still there, as only the next start would delete them.
+        self.deleted_spaces.retain(|id| !back.contains(id));
         let has_space = |id: SpaceId| self.spaces.iter().any(|space| space.id == id);
         step.before.folders.retain(|folder| has_space(folder.space));
         step.before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);
@@ -129,6 +137,20 @@ impl App {
             if has_other_space || !favorite && self.has_split_outside(id, space) {
                 self.leave_split(id);
             }
+        }
+        let source = step.before.tabs.iter().find(|tab| step.moved.contains(&tab.id)).map(|tab| tab.space);
+        for id in step.new_spaces {
+            let is_used = self.tabs.iter().any(|tab| tab.space == id && !tab.favorite)
+                || self.folders.iter().any(|folder| folder.space == id);
+            // The user may have opened something there since, or removed all others.
+            if is_used || self.spaces.len() == 1 {
+                continue;
+            }
+            if self.space == id {
+                let other = self.spaces.iter().map(|space| space.id).find(|other| *other != id);
+                self.space = source.filter(|source| *source != id).or(other).expect("there is another space");
+            }
+            self.drop_space(id);
         }
         for split in step.before.splits {
             self.bring_back_split(split);

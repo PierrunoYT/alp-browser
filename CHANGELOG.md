@@ -17,6 +17,7 @@ The first version, for Windows, macOS and Linux.
 - Split view with up to four pages, and previews of links in front of the page you are on.
 - Drag a tab over the page to show both next to each other. Alp shows where the tab will go.
 - Select several tabs with Ctrl+click or Shift+click to move, pin, close or split them together.
+- Turn a folder into a space of its own, and a space into a folder of another one.
 - An archive for tabs that you have not looked at for a while.
 - Private windows that forget their pages, cookies and logins when you close them.
 - Small windows for links of other programs, on Windows and Linux. You can choose in which space such links open.

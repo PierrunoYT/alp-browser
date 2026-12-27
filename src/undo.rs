@@ -6,7 +6,7 @@
 
 use crate::{
     TabId,
-    session::{Folder, FolderId, SpaceId, arrange_folders},
+    session::{Folder, FolderId, Space, SpaceId, arrange_folders},
     split::Split,
     tab::{ClosedTab, Tab},
 };
@@ -24,7 +24,7 @@ pub enum Step {
 }
 
 /// What it takes to move tabs or folders back. Everything else may have changed since.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Move {
     pub before: Arrangement,
     /// The tabs that have changed more than their order.
@@ -33,6 +33,10 @@ pub struct Move {
     pub homes: Vec<TabId>,
     /// Folders with this number or a higher one are new since.
     pub next_folder: FolderId,
+    /// The spaces that this has removed, and their places.
+    gone_spaces: Vec<(usize, Space)>,
+    /// The spaces that this has made.
+    pub new_spaces: Vec<SpaceId>,
 }
 
 /// Where a tab was.
@@ -60,9 +64,10 @@ impl TabPlace {
 }
 
 /// Where all tabs and folders were.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arrangement {
     pub tabs: Vec<TabPlace>,
+    pub spaces: Vec<Space>,
     pub folders: Vec<Folder>,
     pub splits: Vec<Split>,
 }
@@ -91,6 +96,24 @@ impl Move {
     pub fn home(&self, place: &TabPlace, now: Option<String>) -> Option<String> {
         let stays = place.pinned && now.is_some() && !self.homes.contains(&place.id);
         if stays { now } else { place.home.clone() }
+    }
+
+    /// Brings back the spaces that this has removed. Returns their numbers.
+    pub fn bring_back_spaces(&mut self, spaces: &mut Vec<Space>) -> Vec<SpaceId> {
+        let mut back = Vec::new();
+        for (place, space) in std::mem::take(&mut self.gone_spaces) {
+            let is_same = |other: &&Space| !space.key.is_empty() && other.key == space.key;
+            if let Some(Space { id, .. }) = spaces.iter().find(is_same) {
+                // Another device still uses it, so it has come back from there with another number.
+                let tabs = self.before.tabs.iter_mut().map(|tab| &mut tab.space);
+                let folders = self.before.folders.iter_mut().map(|folder| &mut folder.space);
+                tabs.chain(folders).filter(|other| **other == space.id).for_each(|other| *other = *id);
+            } else {
+                back.push(space.id);
+                spaces.insert(place.min(spaces.len()), space);
+            }
+        }
+        back
     }
 
     /// The folders as they were, and those that are new since. They keep their names, and whether they are open.
@@ -132,7 +155,7 @@ impl Steps {
 
     /// Starts to move something, which is like this before.
     pub fn start_move(&mut self, before: Arrangement) {
-        self.add(Step::Move(Move { before, moved: Vec::new(), homes: Vec::new(), next_folder: 0 }));
+        self.add(Step::Move(Move { before, ..Move::default() }));
     }
 
     /// Starts to move tabs that the user drags. Until `end_drag`, all that is one step.
@@ -180,6 +203,11 @@ impl Steps {
         let has_other_home = |tab: &&TabPlace| now.place(tab.id).is_some_and(|now| now.home != tab.home);
         step.homes = step.before.tabs.iter().filter(has_other_home).map(|tab| tab.id).collect();
         step.before.splits.retain(|split| !now.splits.contains(split));
+        let is_known = |spaces: &[Space], id: SpaceId| spaces.iter().any(|space| space.id == id);
+        let before = step.before.spaces.iter().cloned().enumerate();
+        step.gone_spaces = before.filter(|(_, space)| !is_known(&now.spaces, space.id)).collect();
+        let after = now.spaces.iter().map(|space| space.id);
+        step.new_spaces = after.filter(|id| !is_known(&step.before.spaces, *id)).collect();
         step.next_folder = next_folder;
     }
 
@@ -190,6 +218,14 @@ impl Steps {
     pub fn take(&mut self) -> Option<Step> {
         self.dragged = None;
         self.steps.pop()
+    }
+
+    /// Whether undoing something could bring this space back.
+    pub fn has_gone_space(&self, id: SpaceId) -> bool {
+        self.steps.iter().any(|step| match step {
+            Step::Move(step) => step.gone_spaces.iter().any(|(_, space)| space.id == id),
+            Step::Close(_) => false,
+        })
     }
 
     pub fn has_closed(&self) -> bool {
@@ -255,7 +291,7 @@ mod tests {
             space: 0,
             folder: None,
         };
-        Arrangement { tabs: ids.iter().map(place).collect(), folders: Vec::new(), splits: Vec::new() }
+        Arrangement { tabs: ids.iter().map(place).collect(), ..Arrangement::default() }
     }
 
     fn closed(id: TabId, split: Option<Split>) -> ClosedTab {
@@ -369,9 +405,40 @@ mod tests {
         before.folders = vec![folder(0, "Gone", None), folder(1, "Old", None)];
         // The user has removed the first and made the third. The others came without a step.
         let now = vec![folder(1, "New name", None), folder(2, "Made", None), folder(3, "In", Some(2)), folder(4, "In", Some(1))];
-        let mut step = Move { before, moved: Vec::new(), homes: Vec::new(), next_folder: 3 };
+        let mut step = Move { before, next_folder: 3, ..Move::default() };
         let expected = [folder(0, "Gone", None), folder(1, "New name", None), folder(4, "In", Some(1)), folder(3, "In", None)];
         assert_eq!(step.folders(now), expected);
+    }
+
+    #[test]
+    fn brings_back_spaces_that_it_has_removed() {
+        let space = |id: SpaceId, key: &str| Space { key: key.into(), ..Space::new(id, format!("Space {id}")) };
+        let mut before = arrangement(&[1, 2]);
+        before.spaces = vec![space(0, "main"), space(5, "five"), space(6, "")];
+        before.tabs[1].space = 5;
+        before.folders = vec![Folder::new(1, 5, "In".into(), None)];
+        let mut now = arrangement(&[1, 2]);
+        now.spaces = vec![space(0, "main"), space(6, ""), space(7, "")];
+        let step = || {
+            let mut steps = Steps::default();
+            steps.start_move(before.clone());
+            steps.finish_move(&now, 2);
+            assert!(steps.has_gone_space(5) && !steps.has_gone_space(6));
+            let Some(Step::Move(step)) = steps.take() else { panic!("there is no step") };
+            step
+        };
+        let ids = |spaces: &[Space]| spaces.iter().map(|space| space.id).collect::<Vec<_>>();
+
+        let (mut first, mut spaces) = (step(), now.spaces.clone());
+        assert_eq!(first.new_spaces, [7]);
+        assert_eq!(first.bring_back_spaces(&mut spaces), [5]);
+        assert_eq!(ids(&spaces), [0, 5, 6, 7]);
+        // Another device has given it back.
+        let (mut second, mut spaces) = (step(), now.spaces.clone());
+        spaces.push(space(9, "five"));
+        assert!(second.bring_back_spaces(&mut spaces).is_empty());
+        assert_eq!(ids(&spaces), [0, 6, 7, 9]);
+        assert_eq!((second.before.tabs[1].space, second.before.folders[0].space), (9, 9));
     }
 
     #[test]

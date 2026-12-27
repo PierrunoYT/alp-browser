@@ -148,6 +148,14 @@ pub enum Command {
     EditSpace(Space),
     /// Closes the tabs of a space, too.
     RemoveSpace(SpaceId),
+    /// Lets the user choose in which other space this one becomes a folder.
+    AskForFolderPlace(SpaceId),
+    SpaceToFolder {
+        id: SpaceId,
+        target: SpaceId,
+    },
+    /// Makes a space of a folder and everything in it.
+    FolderToSpace(FolderId),
     MoveToSpace {
         ids: Vec<TabId>,
         space: SpaceId,

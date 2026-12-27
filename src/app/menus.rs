@@ -7,7 +7,7 @@
 use crate::{
     App, MenuEntry, capture,
     command::{Command, Panel},
-    session::{Folder, FolderId},
+    session::{Folder, FolderId, SpaceId},
 };
 
 impl App {
@@ -52,6 +52,16 @@ impl App {
         self.factory.host.show_menu(&self.factory.window, entries);
     }
 
+    /// Shows the spaces where this one can become a folder.
+    pub fn show_folder_places(&self, id: SpaceId) {
+        let targets = self.spaces.iter().filter(|space| space.id != id).map(|space| {
+            let warning = self.logins_warning(id, Some(space.id));
+            let text = format!("Folder in \"{}\"{warning}", space.name).into();
+            Some(MenuEntry { text, enabled: true, command: Command::SpaceToFolder { id, target: space.id } })
+        });
+        self.factory.host.show_menu(&self.factory.window, targets.collect());
+    }
+
     pub fn show_folder_menu(&self, id: FolderId) {
         let entry = |text: String, command| Some(MenuEntry { text: text.into(), enabled: true, command });
         let Some(folder) = self.folders.iter().find(|folder| folder.id == id) else { return };
@@ -60,6 +70,7 @@ impl App {
             entry("New folder inside".into(), Command::AddFolderInside(id)),
             entry("Copy links to its tabs".into(), Command::CopyLinks(Some(id))),
             entry("Copy folder to share".into(), Command::ShareFolder(id)),
+            entry(format!("Turn into a space{}", self.logins_warning(folder.space, None)), Command::FolderToSpace(id)),
             entry("Remove folder, keep its tabs".into(), Command::RemoveFolder(id)),
         ];
         let is_target = |other: &&Folder| {

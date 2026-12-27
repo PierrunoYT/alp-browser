@@ -110,7 +110,8 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
   their own logins have others: a profile on Windows, a data store on macOS, and a `WebContext` on Linux. Popups must
   have those of their opener.
 - **Never use the number of a space again.** The logins of a deleted one may still be on the disk, and are found by
-  that number.
+  that number. Only undoing how a space became a folder brings the same space back, with its logins. These therefore
+  stay until the next start.
 - **Nothing about a private window may reach the disk**, unless the user keeps it on purpose, such as a
   bookmark. It is a process of its own, started with `--private`. Whatever saves something must check
   `App::private`. If its tabs cannot be private, it must not open. Do not use `with_incognito` on macOS and

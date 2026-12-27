@@ -10,9 +10,9 @@ use wry::WebView;
 
 use crate::{
     App, UserEvent, platform,
-    session::{Space, SpaceId},
+    session::{self, Folder, FolderId, Space, SpaceId},
     start::START,
-    tab::TabId,
+    tab::{Tab, TabId},
     unix_time,
 };
 
@@ -108,26 +108,19 @@ impl App {
             let next = if place == 0 { 1 } else { place - 1 };
             self.select_space(self.spaces[next].id)?;
         }
-        let rest = self.space;
         // Those that every space shows stay.
-        for tab in self.tabs.iter_mut().filter(|tab| tab.favorite && tab.space == id) {
-            tab.space = rest;
-        }
-        let tabs: Vec<TabId> = self.tabs.iter().filter(|tab| tab.space == id).map(|tab| tab.id).collect();
+        let is_here = |tab: &&Tab| tab.space == id && !tab.favorite;
+        let tabs: Vec<TabId> = self.tabs.iter().filter(is_here).map(|tab| tab.id).collect();
         for tab in tabs.into_iter().rev() {
             if let Some(index) = self.position(tab) {
                 self.close_for_user(index)?;
             }
         }
-        let logins = Some(id).filter(|id| self.used_logins().contains(id));
-        self.spaces.retain(|space| space.id != id);
         // If something fails, the next start tries again.
-        self.deleted_spaces.extend(logins);
-        self.folders.retain(|folder| folder.space != id);
-        self.last_tabs.remove(&id);
+        let logins = self.drop_space(id);
         // Other windows have spaces of their own, but the rules are those of the main one.
         if self.session.is_some()
-            && let Err(error) = self.routes.remove_space(id)
+            && let Err(error) = self.routes.keep(|space| space != id)
         {
             eprintln!("alp: cannot change the rules for links: {error}");
         }
@@ -154,6 +147,106 @@ impl App {
             self.clearing.clear();
             self.delete_logins(logins)
         }
+    }
+
+    /// Removes a space that is not on screen and has no tabs, except for favorites. Returns its number if websites have
+    /// kept something in it, which the next start deletes.
+    pub fn drop_space(&mut self, id: SpaceId) -> Option<SpaceId> {
+        let logins = Some(id).filter(|id| self.used_logins().contains(id));
+        self.spaces.retain(|space| space.id != id);
+        self.deleted_spaces.extend(logins);
+        self.folders.retain(|folder| folder.space != id);
+        self.last_tabs.remove(&id);
+        for tab in self.tabs.iter_mut().filter(|tab| tab.space == id) {
+            tab.space = self.space;
+        }
+        logins
+    }
+
+    /// Makes a space of a folder, with its tabs and the folders inside, and shows it.
+    pub fn folder_to_space(&mut self, id: FolderId) -> wry::Result<()> {
+        let Some(folder) = self.folders.iter().find(|folder| folder.id == id) else { return Ok(()) };
+        let (name, is_live) = (folder.name.clone(), folder.github.is_some());
+        let inside = self.folders.iter().map(|folder| folder.id).filter(|other| self.is_folder_inside(*other, id));
+        let inside: Vec<FolderId> = inside.collect();
+        let space = self.take_space_number();
+        self.spaces.push(Space::new(space, name.clone()));
+        let main = self.position(self.split_base()).expect("the active tab is there");
+        let mut first = None;
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            if tab.folder.is_some_and(|folder| inside.contains(&folder)) {
+                tab.space = space;
+                // A space cannot show pull requests, so a folder with those stays one.
+                tab.folder.take_if(|folder| *folder == id && !is_live);
+                first.get_or_insert(index);
+            }
+        }
+        for folder in self.folders.iter_mut().filter(|folder| inside.contains(&folder.id)) {
+            folder.space = space;
+            folder.parent.take_if(|parent| folder.id == id || *parent == id && !is_live);
+        }
+        self.folders.retain(|folder| folder.id != id || is_live);
+        session::arrange_folders(&mut self.folders);
+        for index in 0..self.tabs.len() {
+            let Tab { id, space, favorite, .. } = self.tabs[index];
+            if !favorite && self.has_split_outside(id, space) {
+                self.leave_split(id);
+            }
+        }
+        if self.tabs[main].space == space && !self.tabs[main].favorite {
+            self.space = space;
+        }
+        for index in 0..self.tabs.len() {
+            self.use_logins_of_space(index)?;
+        }
+        if self.space == space {
+            self.select(main)
+        } else if first.is_some() {
+            self.select_space(space)
+        } else {
+            // Showing it would open a tab there.
+            self.render()?;
+            self.refresh_settings()?;
+            self.notify(&format!("Made the space \"{name}\""))
+        }
+    }
+
+    /// Makes a folder of a space in another one. Its tabs that are not pinned go there, too, but not into the folder.
+    pub fn space_to_folder(&mut self, id: SpaceId, target: SpaceId) -> wry::Result<()> {
+        let name = |id: SpaceId| self.spaces.iter().find(|space| space.id == id).map(|space| space.name.clone());
+        let (Some(name), Some(_)) = (name(id).filter(|_| id != target), name(target)) else { return Ok(()) };
+        let folder = self.take_folder_number();
+        for inside in self.folders.iter_mut().filter(|folder| folder.space == id) {
+            inside.space = target;
+            inside.parent.get_or_insert(folder);
+        }
+        self.folders.push(Folder::new(folder, target, name, None));
+        session::arrange_folders(&mut self.folders);
+        for tab in self.tabs.iter_mut().filter(|tab| tab.space == id && !tab.favorite) {
+            tab.space = target;
+            if tab.pinned {
+                tab.folder.get_or_insert(folder);
+            }
+        }
+        if self.space == id {
+            self.space = target;
+            self.last_tabs.insert(target, self.split_base());
+        }
+        // Its logins stay until the next start, so that undoing this brings them back. So do the rules for links.
+        self.drop_space(id);
+        for index in 0..self.tabs.len() {
+            self.use_logins_of_space(index)?;
+        }
+        self.show_pages()?;
+        self.layout()?;
+        self.render()?;
+        self.refresh_settings()
+    }
+
+    /// Warns before tabs move from one space to another, or a new one, where websites know the user differently.
+    pub fn logins_warning(&self, from: SpaceId, to: Option<SpaceId>) -> &'static str {
+        let is_other = self.logins_of(from) != to.and_then(|to| self.logins_of(to));
+        if is_other { ", with other cookies and logins" } else { "" }
     }
 
     /// Deletes the data of the websites in a space that has no page now, or in all those without their own logins.
@@ -235,7 +328,10 @@ impl App {
             return platform::clear_site_data(self.tabs[self.active].webview());
         }
         // All pages without own logins share their data. On Windows, the toolbar has a profile of its own.
-        let spaces = self.used_logins().into_iter().map(Some);
+        let mut spaces = self.used_logins();
+        // Undoing something could still bring these back.
+        spaces.extend(self.deleted_spaces.iter().filter(|id| self.steps.has_gone_space(**id)));
+        let spaces = spaces.into_iter().map(Some);
         for space in std::iter::once(None).chain(spaces) {
             let open = self.tabs.iter().filter(|tab| tab.logins == space).find_map(|tab| tab.page.as_ref());
             match open {

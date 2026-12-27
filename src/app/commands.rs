@@ -48,6 +48,8 @@ impl App {
                 | Command::AddFolderInside(_)
                 | Command::MoveFolder { .. }
                 | Command::RemoveFolder(_)
+                | Command::FolderToSpace(_)
+                | Command::SpaceToFolder { .. }
         );
         let drags = matches!(command, Command::MoveTabs { .. });
         // Already now, as a tab gets another ID when it moves to other logins.
@@ -434,6 +436,9 @@ impl App {
             Command::AskForSpace(id) => self.ask_for_space(id)?,
             Command::EditSpace(space) => self.edit_space(space)?,
             Command::RemoveSpace(id) => self.remove_space(id)?,
+            Command::AskForFolderPlace(id) => self.show_folder_places(id),
+            Command::SpaceToFolder { id, target } => self.space_to_folder(id, target)?,
+            Command::FolderToSpace(id) => self.folder_to_space(id)?,
             Command::MoveToSpace { ids, space } => self.move_tabs_to_space(&ids, space)?,
             Command::ToggleFavorite(id) => {
                 if let Some(index) = self.position(id) {
