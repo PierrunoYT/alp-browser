@@ -12,6 +12,7 @@
     --text: #161c2e;
     --muted: #525c76;
     --accent: #1f4fe0;
+    --selected: #1f4fe038;
   }
   /* A space can be dark while the system is light, and the other way around. */
   :root.dark {
@@ -23,6 +24,7 @@
     --text: #edf0fb;
     --muted: #a4adc8;
     --accent: #8aa4ff;
+    --selected: #8aa4ff4d;
   }
   :root:has(#favorites:not([hidden])) { --toolbar: 116px; }
   :root.private { --strip: #ded7f3; }
@@ -55,6 +57,11 @@
   .tab.beside { box-shadow: inset 0 -2px var(--accent); color: var(--text); }
   .tab.dragged { box-shadow: inset 0 2px var(--accent); }
   .tab.sleeping > span { opacity: .65; }
+  /* Selected together with others. The active tab keeps its own color below this. */
+  .tab.selected { background-image: linear-gradient(var(--selected), var(--selected)) !important; color: var(--text); }
+  .tab.selected:not(:focus-visible) { outline: 1px solid var(--accent); outline-offset: -1px; }
+  /* Only tells screen readers. */
+  #selected { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tab span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab button { width: 22px; height: 22px; }
   .tab button svg { width: 12px; height: 12px; }
@@ -189,6 +196,7 @@
   .colors input:checked { box-shadow: 0 0 0 2px var(--bar), 0 0 0 4px var(--accent); }
   :is(#space, #tab-form) button { flex: 1; width: auto; background: var(--field); }
   #tab-form button { flex: none; height: 28px; padding: 0 10px; }
+  #space #space-to-folder { flex: 1 0 100%; }
   #space label { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; height: 26px; }
   #space label input { margin: 0; accent-color: var(--accent); }
   #space label input[type=range] { flex: 1; min-width: 0; }

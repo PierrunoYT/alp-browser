@@ -6,6 +6,7 @@
 
 use crate::{
     App,
+    selection::gather,
     session::{FolderId, SpaceId},
     tab::{Tab, TabId},
     undo::{Arrangement, Move, Step, TabPlace},
@@ -32,20 +33,27 @@ impl App {
         shown
     }
 
-    /// The place of a tab on screen.
-    pub fn shown_place(&self, id: TabId) -> Option<usize> {
-        self.shown_tabs().iter().position(|index| self.tabs[*index].id == id)
-    }
-
-    /// Moves a tab from one place on screen to another, or as close to it as its group allows.
-    pub fn move_tab(&mut self, from: usize, to: usize) -> wry::Result<()> {
+    /// Moves a tab to another place on screen, or as close to it as its group allows. The others with these IDs come
+    /// along if they are in the same group.
+    pub fn move_tabs(&mut self, id: TabId, ids: &[TabId], to: usize) -> wry::Result<()> {
+        let Some(grabbed) = self.position(id) else { return Ok(()) };
         let shown = self.shown_tabs();
-        let group = |place: usize| self.group(&self.tabs[shown[place]]);
-        let Some(first) = (0..shown.len()).find(|place| group(*place) == group(from)) else { return Ok(()) };
-        let count = (first..shown.len()).take_while(|place| group(*place) == group(from)).count();
-        let to = to.clamp(first, first + count - 1);
-        // Taking the index of the other tab puts this one behind it if it comes from the front.
-        self.reorder(shown[from], shown[to], |_| {})
+        let is_same = |index: &usize| self.group(&self.tabs[*index]) == self.group(&self.tabs[grabbed]);
+        let Some(first) = shown.iter().position(is_same) else { return Ok(()) };
+        let all: Vec<usize> = shown[first..].iter().copied().take_while(is_same).collect();
+        let moved: Vec<usize> = ids.iter().filter_map(|id| self.position(*id)).collect();
+        let order = gather(&all, &moved, grabbed, to.saturating_sub(first));
+
+        let active = self.tabs[self.active].id;
+        // The rest of `tabs` stays where it is.
+        let mut tabs: Vec<Option<Tab>> = std::mem::take(&mut self.tabs).into_iter().map(Some).collect();
+        let ordered: Vec<Option<Tab>> = order.into_iter().map(|index| tabs[index].take()).collect();
+        for (index, tab) in all.into_iter().zip(ordered) {
+            tabs[index] = tab;
+        }
+        self.tabs = tabs.into_iter().flatten().collect();
+        self.active = self.position(active).expect("the active tab is still there");
+        self.render()
     }
 
     /// Changes a tab and gives it another index in `tabs`.
@@ -87,12 +95,20 @@ impl App {
 
     pub fn arrangement(&self) -> Arrangement {
         let tabs = self.tabs.iter().map(TabPlace::of).collect();
-        Arrangement { tabs, folders: self.folders.clone(), splits: self.splits.clone() }
+        Arrangement {
+            tabs,
+            spaces: self.spaces.clone(),
+            folders: self.folders.clone(),
+            splits: self.splits.clone(),
+        }
     }
 
     /// Puts tabs and folders back to where they were. Those that are new since stay, and so do changes that have
     /// nothing to do with this.
     fn arrange(&mut self, mut step: Move) -> wry::Result<()> {
+        let back = step.bring_back_spaces(&mut self.spaces);
+        // Their logins are still there, as only the next start would delete them.
+        self.deleted_spaces.retain(|id| !back.contains(id));
         let has_space = |id: SpaceId| self.spaces.iter().any(|space| space.id == id);
         step.before.folders.retain(|folder| has_space(folder.space));
         step.before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);
@@ -122,6 +138,20 @@ impl App {
                 self.leave_split(id);
             }
         }
+        let source = step.before.tabs.iter().find(|tab| step.moved.contains(&tab.id)).map(|tab| tab.space);
+        for id in step.new_spaces {
+            let is_used = self.tabs.iter().any(|tab| tab.space == id && !tab.favorite)
+                || self.folders.iter().any(|folder| folder.space == id);
+            // The user may have opened something there since, or removed all others.
+            if is_used || self.spaces.len() == 1 {
+                continue;
+            }
+            if self.space == id {
+                let other = self.spaces.iter().map(|space| space.id).find(|other| *other != id);
+                self.space = source.filter(|source| *source != id).or(other).expect("there is another space");
+            }
+            self.drop_space(id);
+        }
         for split in step.before.splits {
             self.bring_back_split(split);
         }
@@ -140,6 +170,11 @@ impl App {
         self.show_pages()?;
         self.layout()?;
         self.render()
+    }
+
+    /// Puts the tabs that the user drags back to where they were.
+    pub fn undo_drag(&mut self) -> wry::Result<()> {
+        self.steps.take_drag().map_or(Ok(()), |step| self.arrange(step))
     }
 
     pub fn undo(&mut self) -> wry::Result<()> {

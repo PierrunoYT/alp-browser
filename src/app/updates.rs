@@ -21,6 +21,7 @@ pub const SETTINGS_CHECK: Duration = Duration::from_secs(60 * 60);
 impl App {
     /// Does what has to happen from time to time. Returns when to call this again.
     pub fn update(&mut self) -> Instant {
+        self.tidy_selection();
         // A list that another window has removed must not be downloaded again.
         if (Instant::now() >= self.next_settings_check || self.factory.blocker.is_due())
             && let Err(error) = self.reload_settings()

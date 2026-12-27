@@ -211,7 +211,11 @@
       ArrowLeft: index - 1, ArrowUp: index - 1, ArrowRight: index + 1, ArrowDown: index + 1, Home: 0, End: -1,
     }[event.key];
     if (next !== undefined) all.at(next % all.length).focus();
-    else if (event.key === "Enter" || event.key === " ") event.target.click();
+    else if (event.key === "Enter" || event.key === " ") {
+      // With Ctrl or Shift, this selects several tabs, as with the mouse.
+      const { ctrlKey, metaKey, shiftKey } = event;
+      event.target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey, metaKey, shiftKey }));
+    }
     else return;
     event.preventDefault();
   };

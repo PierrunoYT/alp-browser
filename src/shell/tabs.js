@@ -19,10 +19,7 @@
     sound.innerHTML = '<svg viewBox="0 0 16 16"><path d="M2 6v4h2.500L8.500 13V3l-4 3z"/><path/></svg>';
     sound.onclick = () => send("toggleMute", id);
     const isButton = event => event.target.closest("button") !== null;
-    tab.onmousedown = event => {
-      if (event.button === 0 && !isButton(event)) send("selectTab", id);
-      if (event.button === 1) event.preventDefault();
-    };
+    tab.onmousedown = event => { if (event.button === 1) event.preventDefault(); };
     tab.onmouseup = event => {
       // Pinned tabs stay when somebody clicks them by mistake.
       if (event.button === 1 && !tab.classList.contains("pinned")) send("closeTab", id);
@@ -31,12 +28,17 @@
     tab.onpointerdown = event => {
       if (event.button === 0 && !isButton(event)) {
         const { clientX: x, clientY: y } = event;
-        drag = { id, x, y, index: shownTabs().indexOf(tab), moving: false };
+        const index = shownTabs().indexOf(tab);
+        drag = { id, x, y, index, start: index, moving: false, at: null };
+        dragged = false;
       }
     };
-    // Screen readers and the keyboard click without pressing the mouse button first.
+    // Not when the mouse goes down, as the page on screen has to stay if the user drags the tab next to it.
     tab.onclick = event => {
-      if (!isButton(event) && id !== state.active) send("selectTab", id);
+      // Some web engines also click a tab at the end of a drag. The keyboard and screen readers have no detail.
+      if (isButton(event) || (dragged && event.detail)) return;
+      const adds = mac ? event.metaKey : event.ctrlKey;
+      send(event.shiftKey ? "selectUpTo" : adds ? "toggleSelected" : "selectTab", id);
     };
     tab.append(title, sound, close);
     tabs.set(id, tab);
@@ -46,38 +48,67 @@
   // Those in closed folders count, too, as Alp knows them by their place.
   const shownTabs = () => [...$("tabs").querySelectorAll(".tab")];
 
-  // The tab under the pressed mouse button, and the place it was sent to last.
+  // The tab under the pressed mouse button and those that come along, the place it was sent to last, and where the
+  // mouse is outside of here.
   let drag = null;
-  $("tabs").onpointermove = event => {
+  // Whether the user has dragged a tab since the mouse button went down last.
+  let dragged = false;
+  // A fast mouse is outside of the tabs before it has moved far enough.
+  addEventListener("pointermove", event => {
     if (!drag) return;
-    if (!(event.buttons & 1)) return endDrag();
+    const { clientX: x, clientY: y } = event;
+    // The page has a webview of its own, which begins where this one ends.
+    const at = x >= innerWidth || y >= innerHeight ? [x, y] : null;
+    if (!(event.buttons & 1)) {
+      // WebKit tells this just before the button goes up.
+      drag.at = at;
+      return endDrag();
+    }
     if (!drag.moving) {
       // A hand that shakes while clicking moves nothing.
-      if (Math.hypot(event.clientX - drag.x, state.sidebar ? event.clientY - drag.y : 0) < 8) return;
-      drag.moving = true;
+      if (Math.hypot(x - drag.x, y - drag.y) < 8) return;
+      drag.moving = dragged = true;
+      const selected = state.tabs.filter(tab => tab.selected).map(tab => tab.id);
+      drag.ids = selected.includes(drag.id) ? selected : [drag.id];
       // Follows the mouse outside of the tabs, too. Before this, it would keep clicks from the close button.
       $("tabs").setPointerCapture(event.pointerId);
-      tabs.get(drag.id)?.classList.add("dragged");
+      for (const id of drag.ids) tabs.get(id)?.classList.add("dragged");
     }
+    if (at || drag.at) {
+      drag.at = at;
+      send("dragOver", { ids: drag.ids, at });
+      // Alp puts the tab back for that.
+      drag.index = drag.start;
+    }
+    if (at) return;
     const all = shownTabs();
     const under = all.findIndex(tab => {
       if (tab.hidden) return false;
       const { right, bottom } = tab.getBoundingClientRect();
       // In the sidebar, favorites share a line.
-      return state.sidebar ? event.clientY < bottom && (event.clientX < right || !tab.classList.contains("small"))
-        : event.clientX < right;
+      return state.sidebar ? y < bottom && (x < right || !tab.classList.contains("small")) : x < right;
     });
     const index = under < 0 ? all.length - 1 : under;
     if (index !== drag.index) {
       drag.index = index;
-      send("moveTab", { id: drag.id, index });
+      send("moveTabs", { id: drag.id, ids: drag.ids, index });
     }
-  };
-  function endDrag() {
-    tabs.get(drag?.id)?.classList.remove("dragged");
+  });
+  function endDrag(cancelled = false) {
+    if (!drag) return;
+    const { ids, moving, at } = drag;
     drag = null;
+    if (!moving) return;
+    for (const id of ids) tabs.get(id)?.classList.remove("dragged");
+    if (cancelled) send("cancelDrag"); else send("dropTabs", { ids, at });
   }
-  $("tabs").onpointerup = $("tabs").onpointercancel = endDrag;
+  addEventListener("pointerup", () => endDrag());
+  addEventListener("pointercancel", () => endDrag(true));
+  addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    if (drag?.moving) endDrag(true);
+    else if (state?.tabs.some(tab => tab.selected) && !event.target.closest("input, select, textarea, #panel")) send("endSelection");
+  });
 
   const folders = new Map();
   function createFolder(id) {

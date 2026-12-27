@@ -63,6 +63,7 @@
     if (focused >= 0) $("spaces").children[focused]?.focus();
   }
   const askToRemove = askTwice("remove-space", "Delete space", "Close its tabs, too?", () => send("removeSpace", edited));
+  $("space-to-folder").onclick = () => send("askForFolderPlace", edited);
   window.editSpace = id => {
     const space = state.spaces.find(space => space.id === id);
     if (!space) return;
@@ -77,7 +78,7 @@
     $("own-logins").firstElementChild.checked = space.own_logins;
     $("own-logins").hidden = !state.has_own_logins;
     askToRemove(false);
-    $("remove-space").hidden = state.spaces.length === 1;
+    $("remove-space").hidden = $("space-to-folder").hidden = state.spaces.length === 1;
     $("space").hidden = false;
     $("title").ariaExpanded = "true";
     $("name").focus();

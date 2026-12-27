@@ -43,6 +43,7 @@ mod quote;
 mod reopen;
 mod routes;
 mod searches;
+mod selection;
 mod session;
 mod settings;
 mod share;
@@ -88,6 +89,7 @@ use launch::{Kind, Start};
 use placement::{Moves, Placement, PlacementFile};
 use routes::Routes;
 use searches::Searches;
+use selection::Selection;
 use session::{Folder, FolderId, SavedSplit, Session, SessionFile, Space, SpaceId};
 use settings::SettingsFile;
 use shell::{Offer, SHELL_PAGE};
@@ -288,6 +290,7 @@ struct App {
     last_tabs: HashMap<SpaceId, TabId>,
     /// All tabs that were active, the last one first.
     recent: Vec<TabId>,
+    selection: Selection,
     /// Tabs whose sound the user has controlled from the sidebar.
     controlled: Vec<media::Controlled>,
     live: live::Live,
@@ -309,6 +312,8 @@ struct App {
     mouse: (f64, f64),
     /// The gap that the user moves, as the place of the tab before it.
     dragged_gap: Option<usize>,
+    /// Where the tabs would go that the user drags over the page.
+    landing: Option<platform::Area>,
     /// Whether to forget everything when the window closes, except for what the user keeps on purpose, such as
     /// bookmarks. A private window has its own process.
     private: bool,
@@ -511,6 +516,7 @@ impl App {
             clearing: Vec::new(),
             last_tabs: HashMap::new(),
             recent: Vec::new(),
+            selection: Selection::default(),
             controlled: Vec::new(),
             live: live::Live::default(),
             calendar: calendar::Calendar::open(&folder),
@@ -525,6 +531,7 @@ impl App {
             splitting: None,
             mouse: (0.0, 0.0),
             dragged_gap: None,
+            landing: None,
             private,
             small,
             #[cfg(target_os = "macos")]
@@ -605,6 +612,12 @@ impl App {
             urls.filter_map(|(space, url)| Some((space, address::resolve(&url, engine)?))).collect();
         let mut active = 0;
         let restore_all = app.settings.get().restore_tabs;
+        // Undoing something cannot bring back a space of the last time anymore.
+        if let Some(session) = &app.session
+            && let Err(error) = app.routes.keep(|id| session.saved().spaces.iter().any(|space| space.id == id))
+        {
+            eprintln!("alp: cannot change the rules for links: {error}");
+        }
         if let Some(session) = &app.session {
             let Session { tabs, active: last, spaces, space, folders, last: last_tabs, splits, .. } = session.saved();
             app.next_space = session.saved().next_space;

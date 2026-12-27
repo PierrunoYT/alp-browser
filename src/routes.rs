@@ -61,12 +61,12 @@ impl Routes {
         })
     }
 
-    /// Forgets the rules for a space that is gone.
-    pub fn remove_space(&mut self, space: SpaceId) -> io::Result<()> {
-        if !self.sites.values().any(|other| *other == space) {
+    /// Forgets the rules for all other spaces, which are gone.
+    pub fn keep(&mut self, exists: impl Fn(SpaceId) -> bool) -> io::Result<()> {
+        if self.sites.values().all(|space| exists(*space)) {
             return Ok(());
         }
-        self.change(|sites| sites.retain(|_, other| *other != space))
+        self.change(|sites| sites.retain(|_, space| exists(*space)))
     }
 
     fn change(&mut self, change: impl FnOnce(&mut BTreeMap<String, SpaceId>)) -> io::Result<()> {
@@ -101,7 +101,7 @@ mod tests {
         assert_eq!(routes.space_for("file:///C:/news.test"), None);
 
         let mut routes = routes;
-        routes.remove_space(1).unwrap();
+        routes.keep(|space| space != 1).unwrap();
         routes.remove("mail.news.test").unwrap();
         assert_eq!(Routes::open(&folder).list().count(), 0);
         std::fs::remove_dir_all(folder).unwrap();

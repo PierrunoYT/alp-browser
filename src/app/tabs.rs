@@ -115,6 +115,7 @@ impl App {
         let known = splits.chain(self.last_tabs.values_mut()).chain(behind).chain(&mut self.recent);
         known.filter(|tab| **tab == old).for_each(|tab| *tab = id);
         self.steps.rename_tab(old, id);
+        self.selection.rename(old, id);
         self.closed_now.iter_mut().for_each(|tab| tab.rename_in_split(old, id));
     }
 
@@ -228,6 +229,9 @@ impl App {
         self.cycle = None;
         self.tabs[index].used = unix_time();
         let Tab { id, peek_of, .. } = self.tabs[index];
+        if !self.selection.contains(id) {
+            self.selection.end();
+        }
         if peek_of.is_none() {
             self.last_tabs.insert(self.space, id);
             self.recent.retain(|tab| *tab != id);
@@ -349,8 +353,8 @@ impl App {
         Ok(())
     }
 
-    pub fn mute_all(&mut self, muted: bool) -> wry::Result<()> {
-        for tab in &mut self.tabs {
+    pub fn mute_tabs(&mut self, is_wanted: impl Fn(TabId) -> bool, muted: bool) -> wry::Result<()> {
+        for tab in self.tabs.iter_mut().filter(|tab| is_wanted(tab.id)) {
             let page = tab.page.as_ref().map(|page| platform::set_muted(&page.webview, muted));
             if page.is_none_or(|result| result.is_ok()) {
                 // Pages that are not loaded yet get this when they are.

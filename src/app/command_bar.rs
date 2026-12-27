@@ -13,7 +13,7 @@ use crate::{
     capture,
     command::{Command, Panel},
     profile::Search,
-    session::SavedTab,
+    session::{Folder, SavedTab, Space},
     settings::SearchEngine,
     share,
     shell::{Offer, Offers},
@@ -27,6 +27,8 @@ const MAX_OFFERS: usize = 6;
 impl App {
     pub fn open_command_bar(&mut self) -> wry::Result<()> {
         self.show_shell()?;
+        // Its page may show where dragged tabs would go.
+        self.landing = None;
         self.command_bar = Some(COMMAND_BAR.1);
         let factory = self.factory.clone();
         let (bar, is_new) = factory.command_bar()?;
@@ -157,7 +159,7 @@ impl App {
         let favorite = if tab.favorite { "Remove tab from favorites" } else { "Add tab to favorites" };
         add(can_pin, favorite, Command::ToggleFavorite(id));
         add(tab.is_away(), "Back to pinned page", Command::BackToPinned(id));
-        add(can_pin, "New folder with this tab", Command::AddFolder(id));
+        add(can_pin, "New folder with this tab", Command::AddFolder(vec![id]));
         add(can_pin, "Change name and icon of this tab", Command::AskForTabName(None));
         add(tab.save().is_some(), "Duplicate tab", Command::DuplicateTab(None));
         let base = self.split_base();
@@ -249,11 +251,23 @@ impl App {
                 actions.push((format!("Open extension \"{name}\""), Command::OpenExtension { id, options: false }));
             }
         }
+        actions.extend(self.selection_actions().into_iter().flatten());
         for space in self.spaces.iter().filter(|space| space.id != self.space) {
             actions.push((format!("Go to space \"{}\"", space.name), Command::SelectSpace(space.id)));
             if !tab.favorite {
-                let command = Command::MoveToSpace { id, space: space.id };
+                let command = Command::MoveToSpace { ids: vec![id], space: space.id };
                 actions.push((format!("Move tab to space \"{}\"", space.name), command));
+            }
+        }
+        if self.has_spaces() {
+            for Folder { id, name, .. } in self.folders.iter().filter(|folder| folder.space == self.space) {
+                let warning = self.logins_warning(self.space, None);
+                actions.push((format!("Turn folder \"{name}\" into a space{warning}"), Command::FolderToSpace(*id)));
+            }
+            for Space { id, name, .. } in self.spaces.iter().filter(|space| space.id != self.space) {
+                let warning = self.logins_warning(self.space, Some(*id));
+                let command = Command::SpaceToFolder { id: self.space, target: *id };
+                actions.push((format!("Turn this space into a folder in \"{name}\"{warning}"), command));
             }
         }
         actions

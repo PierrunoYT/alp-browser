@@ -16,6 +16,22 @@ use crate::{
     tab::TabId,
 };
 
+/// Where dragged tabs would go if the user let go of them now.
+struct Landing {
+    next_to: TabId,
+    side: Side,
+    area: Area,
+}
+
+/// A part of the area for all pages, which starts here and has this size.
+fn part(area: Area, stacked: bool, (start, size): (f64, f64)) -> Area {
+    if stacked {
+        Area { y: area.y + start, height: size, ..area }
+    } else {
+        Area { x: area.x + start, width: size, ..area }
+    }
+}
+
 /// How long pages may tell late that they have had the keyboard, after Alp has given it to another one. Until then,
 /// only the system knows which one really has it.
 const FOCUS_REST: Duration = Duration::from_millis(300);
@@ -117,33 +133,113 @@ impl App {
 
     /// Shows a tab next to another one, and goes there.
     pub fn split(&mut self, first: TabId, id: TabId, side: Side) -> wry::Result<()> {
-        let (Some(base), Some(index)) = (self.position(first), self.position(id)) else { return Ok(()) };
-        if first == id {
-            return Ok(());
+        match self.position(id) {
+            Some(index) if self.shown_split(first).is_some_and(|split| split.tabs.contains(&id)) => self.select(index),
+            _ => self.split_all(first, &[id], side),
         }
-        if !self.shown_split(first).is_some_and(|split| split.tabs.contains(&id)) {
-            self.leave_split(id);
-            if self.shown_split(first).is_none() {
-                // A favorite leaves the split that it has in another space.
-                self.leave_split(first);
-            }
-            let space = if self.tabs[base].favorite { self.space } else { self.tabs[base].space };
-            let tab = &mut self.tabs[index];
+    }
+
+    /// Shows tabs next to another one, and goes to the first of them.
+    pub fn split_all(&mut self, first: TabId, ids: &[TabId], side: Side) -> wry::Result<()> {
+        let Some(base) = self.position(first) else { return Ok(()) };
+        // The user may have closed some meanwhile.
+        let ids: Vec<TabId> = ids.iter().copied().filter(|id| *id != first && self.position(*id).is_some()).collect();
+        let Some(split) = self.split_around(first).with(&ids, first, side) else { return Ok(()) };
+        // A favorite leaves the split that it has in another space.
+        split.tabs.iter().for_each(|id| self.leave_split(*id));
+        self.splits.push(split);
+        let space = if self.tabs[base].favorite { self.space } else { self.tabs[base].space };
+        let places: Vec<usize> = ids.iter().filter_map(|id| self.position(*id)).collect();
+        for index in &places {
+            let tab = &mut self.tabs[*index];
             if !tab.favorite && tab.space != space {
                 tab.space = space;
                 tab.folder = None;
             }
-            match self.splits.iter_mut().find(|split| split.tabs.contains(&first)) {
-                Some(split) => split.insert(id, first, side),
-                None => {
-                    let mut split = Split::new(vec![first], false, Vec::new());
-                    split.insert(id, first, side);
-                    self.splits.push(split);
-                }
-            }
-            self.use_logins_of_space(index)?;
+            self.use_logins_of_space(*index)?;
         }
-        self.select(index)
+        self.select(places[0])
+    }
+
+    /// The split of a tab if it is on screen, or one with nothing else.
+    fn split_around(&self, id: TabId) -> Split {
+        self.shown_split(id).cloned().unwrap_or_else(|| Split::new(vec![id], false, Vec::new()))
+    }
+
+    /// Turns a place in the window into one in the area for pages, if it is there.
+    fn place_on_page(&self, (x, y): (f64, f64)) -> Option<(f64, f64)> {
+        let area = self.page_area();
+        let (x, y) = (x - area.x, y - area.y);
+        ((0.0..area.width).contains(&x) && (0.0..area.height).contains(&y)).then_some((x, y))
+    }
+
+    /// Where these tabs go if the user lets go of them at this place of the window.
+    fn landing(&self, ids: &[TabId], at: (f64, f64)) -> Option<Landing> {
+        let place = self.place_on_page(at).filter(|_| self.panel.is_none() && self.command_bar.is_none())?;
+        let area = self.page_area();
+        let split = self.split_around(self.split_base());
+        let (next_to, side) = split.side_at(place, (area.width, area.height));
+        let split = split.with(ids, next_to, side)?;
+        let added: Vec<TabId> = ids.iter().copied().filter(|id| *id != next_to).collect();
+        let whole = if split.stacked { area.height } else { area.width };
+        Some(Landing { next_to, side, area: part(area, split.stacked, split.part_of(&added, whole)) })
+    }
+
+    /// Shows where dragged tabs would go, which the page of the command bar does in front of the others. Without a
+    /// place, the mouse is back at the tabs.
+    pub fn drag_over(&mut self, ids: &[TabId], at: Option<(f64, f64)>) -> wry::Result<()> {
+        // On its way to the page, the mouse may have moved them.
+        self.undo_drag()?;
+        let Some(Landing { area, .. }) = at.and_then(|at| self.landing(ids, at)) else { return self.hide_landing() };
+        if self.landing == Some(area) {
+            return Ok(());
+        }
+        self.landing = Some(area);
+        let factory = self.factory.clone();
+        let (bar, is_new) = factory.command_bar()?;
+        if is_new {
+            // WebView2 has given the new page the keyboard, but Escape has to arrive at the tabs.
+            self.focus_webview(&factory.shell)?;
+        }
+        self.layout()?;
+        // A new page asks for this itself, through `Command::BarReady`.
+        bar.evaluate_script("window.showLanding?.()")?;
+        bar.set_visible(true)
+    }
+
+    pub fn hide_landing(&mut self) -> wry::Result<()> {
+        match self.factory.command_bar.get() {
+            Some(bar) if self.landing.take().is_some() => bar.set_visible(false),
+            _ => Ok(()),
+        }
+    }
+
+    /// Ends dragging tabs, over the page if there is a place.
+    pub fn drop_tabs(&mut self, ids: &[TabId], at: Option<(f64, f64)>) -> wry::Result<()> {
+        self.steps.end_drag();
+        self.hide_landing()?;
+        let landing = at.and_then(|at| self.landing(ids, at));
+        if let Some(Landing { next_to, side, .. }) = landing {
+            return self.split_all(next_to, ids, side);
+        }
+        if at.and_then(|at| self.place_on_page(at)).is_some() {
+            // Nothing happens to a tab above its own page.
+            let split = self.split_around(self.split_base());
+            if ids.iter().any(|id| !split.tabs.contains(id)) {
+                self.notify("There is no room for more tabs in this split view")?;
+            }
+            return self.focus_page();
+        }
+        match ids {
+            [id] => self.position(*id).map_or(Ok(()), |index| self.select(index)),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn cancel_drag(&mut self) -> wry::Result<()> {
+        self.undo_drag()?;
+        self.hide_landing()?;
+        self.focus_page()
     }
 
     /// Takes a tab out of its split. One tab alone is none anymore.
@@ -230,13 +326,7 @@ impl App {
             return tabs.into_iter().map(|index| (index, area)).chain(front).collect();
         };
         let parts = split.parts(if split.stacked { area.height } else { area.width });
-        let part = |(start, size): (f64, f64)| {
-            if split.stacked {
-                Area { y: area.y + start, height: size, ..area }
-            } else {
-                Area { x: area.x + start, width: size, ..area }
-            }
-        };
-        tabs.into_iter().zip(parts).map(|(index, place)| (index, part(place))).chain(front).collect()
+        let parts = parts.into_iter().map(|place| part(area, split.stacked, place));
+        tabs.into_iter().zip(parts).chain(front).collect()
     }
 }

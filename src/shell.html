@@ -14,6 +14,7 @@
 <div id="edge" aria-hidden="true"></div>
 <div id="strip">
   <div id="tabs" role="tablist" aria-label="Tabs"></div>
+  <span id="selected" role="status"></span>
   <button id="new" aria-label="New tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
   <button id="title" title="Change this space"></button>
   <form id="space" aria-label="Space" hidden>
@@ -32,6 +33,7 @@
     <label id="own-logins" title="Websites then know you apart from your other spaces. Its open pages load again."><input type="checkbox">Own cookies and logins</label>
     <button id="remove-space" type="button"></button>
     <button>Done</button>
+    <button id="space-to-folder" type="button" title="Its pinned tabs and folders become a folder in another space" aria-haspopup="menu">Turn into a folder…</button>
   </form>
   <form id="tab-form" aria-label="Name and icon of the tab" hidden>
     <input id="tab-icon" type="text" aria-label="Icon" placeholder="☺" maxlength="8" autocomplete="off" spellcheck="false">
@@ -163,12 +165,14 @@
       if (!open.has(id)) { tab.remove(); tabs.delete(id); }
     }
     if (renamed !== null && !open.has(renamed)) closeTabForm(false);
-    for (const { id, title, icon, loading, sleeping, playing, muted, pinned, letter, folder, away, beside, unread, calendar } of next.tabs) {
+    for (const { id, title, icon, loading, sleeping, playing, muted, pinned, letter, folder, away, beside, selected, unread, calendar } of next.tabs) {
       const tab = tabs.get(id) ?? createTab(id);
       const text = title || "New tab";
       tab.firstChild.textContent = letter ?? (icon ? `${icon} ${text}` : text);
       tab.title = sleeping ? `${text}\nSleeps to save memory, and wakes up when you select it` : text;
-      tab.ariaLabel = pinned || sleeping ? `${text}${pinned ? ", pinned" : ""}${sleeping ? ", sleeping" : ""}` : null;
+      // `aria-selected` is for the active tab.
+      const states = [pinned && "pinned", sleeping && "sleeping", selected && "in the selection"].filter(Boolean);
+      tab.ariaLabel = states.length ? [text, ...states].join(", ") : null;
       tab.classList.toggle("sleeping", sleeping);
       tab.hidden = false;
       tab.classList.toggle("pinned", pinned);
@@ -178,6 +182,7 @@
       tab.classList.toggle("inside", folder !== null);
       tab.classList.toggle("away", away);
       tab.classList.toggle("beside", beside);
+      tab.classList.toggle("selected", selected);
       tab.ariaSelected = String(id === next.active);
       tab.tabIndex = id === next.active ? 0 : -1;
       tab.classList.toggle("loading", loading);
@@ -188,6 +193,9 @@
       sound.querySelector("path + path").setAttribute("d",
         muted ? "m11 6.500 3 3m0-3-3 3" : "M11 6a3 3 0 0 1 0 4M12.500 4a5.500 5.500 0 0 1 0 8");
     }
+    const selected = next.tabs.filter(tab => tab.selected).length;
+    const told = selected ? `${selected} ${selected === 1 ? "tab" : "tabs"} selected` : "";
+    if ($("selected").textContent !== told) $("selected").textContent = told;
     arrangeTabs(next);
     showSpaces(next);
     const place = next.tabs.findIndex(tab => tab.id === next.active);

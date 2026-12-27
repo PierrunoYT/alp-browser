@@ -555,13 +555,16 @@ class App:
         y = top + TITLE_BAR + 22
         self.drag((from_x, y), (to_x, y))
 
-    def drag(self, start, end):
-        """Moves the mouse from one place on the screen to another with the left button pressed."""
+    def drag(self, start, end, during=lambda: None):
+        """Moves the mouse from one place on the screen to another with the left button pressed. `during` is called
+        before that goes up."""
         steps = [tuple(a + (b - a) * step // 10 for a, b in zip(start, end)) for step in range(1, 11)]
         if MAC:
             at = lambda place: f"{place[0]},{place[1]}"
             moves = [part for place in steps for part in (f"dm:{at(place)}", "w:30")]
-            output("cliclick", f"m:{at(start)}", "w:300", f"dd:{at(start)}", "w:100", *moves, f"du:{at(end)}")
+            output("cliclick", f"m:{at(start)}", "w:300", f"dd:{at(start)}", "w:100", *moves)
+            during()
+            output("cliclick", f"du:{at(end)}")
         elif WINDOWS:
             self.move_mouse(*start)
             time.sleep(0.3)
@@ -570,11 +573,13 @@ class App:
             for place in steps:
                 self.move_mouse(*place)
                 time.sleep(0.03)
+            during()
             send_button("left", False)
         else:
             moves = [part for x, y in steps for part in ("mousemove", str(x), str(y), "sleep", "0.03")]
-            output("xdotool", "mousemove", *map(str, start), "sleep", "0.3", "mousedown", "1", "sleep", "0.1",
-                   *moves, "mouseup", "1")
+            output("xdotool", "mousemove", *map(str, start), "sleep", "0.3", "mousedown", "1", "sleep", "0.1", *moves)
+            during()
+            output("xdotool", "mouseup", "1")
 
     def in_sidebar(self, place, rows=0):
         """The middle of the tab at this place in the sidebar, counted from zero and below that many rows of

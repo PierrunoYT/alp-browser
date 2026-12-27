@@ -40,7 +40,13 @@ pub enum Command {
     MoveToNewWindow(Option<TabId>),
     /// Moves a tab of another window to the main one, or the active one without an ID.
     MoveToMain(Option<TabId>),
+    /// Goes to a tab. This ends the selection of several ones.
     SelectTab(TabId),
+    /// Adds a tab to the selected ones, or takes it out.
+    ToggleSelected(TabId),
+    /// Selects all tabs from the last one that was clicked up to this one.
+    SelectUpTo(TabId),
+    EndSelection,
     /// Selects a tab instead of opening its page here, and closes this tab if it is a new one.
     SwitchToTab(TabId),
     SelectTabAt(usize),
@@ -69,11 +75,23 @@ pub enum Command {
     FloatVideos(bool),
     /// Saves a picture of the page.
     Capture(capture::Kind),
-    /// Moves a tab to another place, counted from zero.
-    MoveTab {
+    /// Moves a tab to another place, counted from zero, while the user drags it. The others with these IDs come along.
+    MoveTabs {
         id: TabId,
+        ids: Vec<TabId>,
         index: usize,
     },
+    /// The user drags tabs over this place of the window, which is not in the toolbar, or is back there.
+    DragOver {
+        ids: Vec<TabId>,
+        at: Option<(f64, f64)>,
+    },
+    /// Lets go of them, at this place if it is not in the toolbar.
+    DropTabs {
+        ids: Vec<TabId>,
+        at: Option<(f64, f64)>,
+    },
+    CancelDrag,
     /// Moves the active tab by one place.
     MoveActiveTab {
         backwards: bool,
@@ -81,6 +99,20 @@ pub enum Command {
     /// Mutes a tab, or the active one without an ID. Does the opposite if it is muted.
     ToggleMute(Option<TabId>),
     CloseTab(TabId),
+    CloseTabs(Vec<TabId>),
+    /// Puts tabs into the archive and closes them.
+    ArchiveTabs(Vec<TabId>),
+    PinTabs {
+        ids: Vec<TabId>,
+        pinned: bool,
+    },
+    MuteTabs {
+        ids: Vec<TabId>,
+        muted: bool,
+    },
+    CopyTabLinks(Vec<TabId>),
+    /// Shows these tabs next to each other.
+    SplitTabs(Vec<TabId>),
     CloseActiveTab,
     ReopenTab,
     /// Undoes the last closing or moving of tabs.
@@ -130,15 +162,23 @@ pub enum Command {
     EditSpace(Space),
     /// Closes the tabs of a space, too.
     RemoveSpace(SpaceId),
+    /// Lets the user choose in which other space this one becomes a folder.
+    AskForFolderPlace(SpaceId),
+    SpaceToFolder {
+        id: SpaceId,
+        target: SpaceId,
+    },
+    /// Makes a space of a folder and everything in it.
+    FolderToSpace(FolderId),
     MoveToSpace {
-        id: TabId,
+        ids: Vec<TabId>,
         space: SpaceId,
     },
-    /// Pins a tab in a new folder.
-    AddFolder(TabId),
-    /// Moves a pinned tab to a folder, or out of it.
+    /// Pins tabs in a new folder.
+    AddFolder(Vec<TabId>),
+    /// Pins tabs in a folder, or outside of all.
     MoveToFolder {
-        id: TabId,
+        ids: Vec<TabId>,
         folder: Option<FolderId>,
     },
     /// Lets the user change the name and icon of a tab, or of the active one without an ID.

@@ -7,7 +7,7 @@
 use crate::{
     App, MenuEntry, capture,
     command::{Command, Panel},
-    session::{Folder, FolderId},
+    session::{Folder, FolderId, SpaceId},
 };
 
 impl App {
@@ -53,6 +53,16 @@ impl App {
         self.factory.host.show_menu(&self.factory.window, entries);
     }
 
+    /// Shows the spaces where this one can become a folder.
+    pub fn show_folder_places(&self, id: SpaceId) {
+        let targets = self.spaces.iter().filter(|space| space.id != id).map(|space| {
+            let warning = self.logins_warning(id, Some(space.id));
+            let text = format!("Folder in \"{}\"{warning}", space.name).into();
+            Some(MenuEntry { text, enabled: true, command: Command::SpaceToFolder { id, target: space.id } })
+        });
+        self.factory.host.show_menu(&self.factory.window, targets.collect());
+    }
+
     pub fn show_folder_menu(&self, id: FolderId) {
         let entry = |text: String, command| Some(MenuEntry { text: text.into(), enabled: true, command });
         let Some(folder) = self.folders.iter().find(|folder| folder.id == id) else { return };
@@ -61,6 +71,7 @@ impl App {
             entry("New folder inside".into(), Command::AddFolderInside(id)),
             entry("Copy links to its tabs".into(), Command::CopyLinks(Some(id))),
             entry("Copy folder to share".into(), Command::ShareFolder(id)),
+            entry(format!("Turn into a space{}", self.logins_warning(folder.space, None)), Command::FolderToSpace(id)),
             entry("Remove folder, keep its tabs".into(), Command::RemoveFolder(id)),
         ];
         let is_target = |other: &&Folder| {
@@ -76,6 +87,19 @@ impl App {
         if !targets.is_empty() {
             entries.push(None);
             entries.append(&mut targets);
+        }
+        self.factory.host.show_menu(&self.factory.window, entries);
+    }
+
+    /// Shows what the user can do with all selected tabs.
+    pub fn show_selection_menu(&self) {
+        let mut entries = Vec::new();
+        for group in self.selection_actions() {
+            if !entries.is_empty() {
+                entries.push(None);
+            }
+            let entry = |(text, command): (String, _)| Some(MenuEntry { text: text.into(), enabled: true, command });
+            entries.extend(group.into_iter().map(entry));
         }
         self.factory.host.show_menu(&self.factory.window, entries);
     }
@@ -124,23 +148,23 @@ impl App {
         if has_spaces && can_pin {
             let favorite = if tab.favorite { "Remove from favorites" } else { "Add to favorites" };
             entries.extend([None, entry(favorite, true, Command::ToggleFavorite(id))]);
-            entries.push(entry("New folder with this tab", true, Command::AddFolder(id)));
+            entries.push(entry("New folder with this tab", true, Command::AddFolder(vec![id])));
             entries.push(entry("Change name and icon", true, Command::AskForTabName(Some(id))));
             if tab.folder.is_some() {
-                entries.push(entry("Take out of folder", true, Command::MoveToFolder { id, folder: None }));
+                entries.push(entry("Take out of folder", true, Command::MoveToFolder { ids: vec![id], folder: None }));
             }
             let folders = self.folders.iter().filter(|folder| folder.space == self.space);
             entries.extend(folders.filter(|folder| tab.folder != Some(folder.id)).map(|folder| {
                 named(
                     format!("Move to folder \"{}\"", self.folder_path(folder)),
-                    Command::MoveToFolder { id, folder: Some(folder.id) },
+                    Command::MoveToFolder { ids: vec![id], folder: Some(folder.id) },
                 )
             }));
         }
         if has_spaces && !tab.favorite && self.spaces.len() > 1 {
             entries.push(None);
             entries.extend(self.spaces.iter().filter(|space| space.id != tab.space).map(|space| {
-                named(format!("Move to \"{}\"", space.name), Command::MoveToSpace { id, space: space.id })
+                named(format!("Move to \"{}\"", space.name), Command::MoveToSpace { ids: vec![id], space: space.id })
             }));
         }
         entries.push(None);

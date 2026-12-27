@@ -7,6 +7,7 @@
 use crate::{
     App,
     session::{self, Folder, FolderId},
+    tab::TabId,
 };
 
 impl App {
@@ -17,17 +18,20 @@ impl App {
         id
     }
 
-    /// Pins a tab in a new folder and lets the user name that.
-    pub fn add_folder(&mut self, index: usize) -> wry::Result<()> {
-        let tab = &self.tabs[index];
-        if tab.save().is_none() {
-            return Ok(());
-        }
-        let space = if tab.favorite { self.space } else { tab.space };
+    /// Pins tabs in a new folder and lets the user name that.
+    pub fn add_folder(&mut self, tabs: &[TabId]) -> wry::Result<()> {
+        let can_pin = |id: &TabId| self.position(*id).is_some_and(|index| self.tabs[index].save().is_some());
+        let tabs: Vec<TabId> = tabs.iter().copied().filter(can_pin).collect();
+        let Some(first) = tabs.first().and_then(|id| self.position(*id)) else { return Ok(()) };
+        let space = if self.tabs[first].favorite { self.space } else { self.tabs[first].space };
         let id = self.take_folder_number();
         self.folders.push(Folder::new(id, space, "New folder".into(), None));
-        self.bring_into(index, space)?;
-        self.pin(index, false, Some(id))?;
+        for tab in tabs {
+            if let Some(index) = self.position(tab) {
+                self.bring_into(index, space)?;
+                self.pin(index, false, Some(id))?;
+            }
+        }
         // Without the sidebar, no folder is there to name.
         if self.has_spaces() { self.ask_for_folder_name(id) } else { Ok(()) }
     }

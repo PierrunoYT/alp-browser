@@ -217,6 +217,8 @@ pub struct ShellTab<'a> {
     pub away: bool,
     /// Whether the tab is on screen next to the active one.
     pub beside: bool,
+    /// Whether the user has selected it together with others.
+    pub selected: bool,
     /// How many messages a favorite tells in its title.
     pub unread: Option<&'a str>,
     /// Whether this is a favorite with a calendar, which shows the coming events under the mouse.
