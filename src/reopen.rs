@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::session::SpaceId;
+use crate::session::{SavedTab, SpaceId};
 
 /// The environment variable with the file of the window that crashed, for the Alp that replaces it.
 pub const REOPEN: &str = "ALP_REOPEN";
@@ -26,8 +26,23 @@ pub const REOPEN: &str = "ALP_REOPEN";
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A tab as a line of the file.
-pub fn line(space: SpaceId, address: &str) -> String {
+fn line(space: SpaceId, address: &str) -> String {
     format!("{space} {address}")
+}
+
+/// The open tabs as lines, without empty ones and those that the next start restores anyway.
+pub fn missing<'a>(
+    restored: impl Iterator<Item = &'a SavedTab>,
+    open: impl Iterator<Item = SavedTab>,
+) -> Vec<String> {
+    let mut restored: Vec<&SavedTab> = restored.collect();
+    let is_missing = |tab: &SavedTab| {
+        let is_same = |other: &&SavedTab| (other.space, other.pinned, &other.url) == (tab.space, tab.pinned, &tab.url);
+        // Several tabs can have the same page.
+        restored.iter().position(is_same).map(|index| restored.swap_remove(index)).is_none()
+    };
+    let open = open.filter(|tab| !tab.url.is_empty()).filter(is_missing);
+    open.map(|tab| line(tab.space, &tab.url)).collect()
 }
 
 /// Addresses that a window has left behind.
@@ -129,6 +144,25 @@ impl Drop for Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_only_tabs_that_do_not_come_back_by_themselves() {
+        let tab = |url: &str, space, pinned| SavedTab {
+            url: url.into(),
+            title: String::new(),
+            pinned,
+            favorite: false,
+            home: None,
+            space,
+            folder: None,
+            used: 0,
+            name: String::new(),
+            icon: String::new(),
+        };
+        let restored = [tab("a", 0, false), tab("b", 0, true), tab("gone", 0, false)];
+        let open = [tab("b", 0, false), tab("a", 0, false), tab("", 0, false), tab("a", 0, false), tab("a", 1, false), tab("b", 0, true)];
+        assert_eq!(missing(restored.iter(), open.into_iter()), ["0 b", "0 a", "1 a"]);
+    }
 
     #[test]
     fn only_one_opens_the_addresses_of_a_crashed_window() {

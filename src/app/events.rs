@@ -226,10 +226,11 @@ impl App {
                 // Another window may have changed this.
                 self.settings.reload();
                 let restores_all = self.settings.get().restore_tabs;
-                let is_restored = |tab: &Tab| self.session.is_some() && (restores_all || tab.pinned);
-                let tabs = self.tabs.iter().filter(|tab| !is_restored(tab)).filter_map(Tab::save);
-                let tabs = tabs.filter(|tab| !tab.url.is_empty());
-                self.reopen = Some(tabs.map(|tab| reopen::line(tab.space, &tab.url)).collect());
+                self.save_session(false);
+                // That may have failed, so only what the file really has comes back from there.
+                let saved = self.session.iter().flat_map(|file| &file.saved().tabs);
+                let restored = saved.filter(|tab| restores_all || tab.pinned);
+                self.reopen = Some(reopen::missing(restored, self.tabs.iter().filter_map(Tab::save)));
                 return Ok(false);
             }
             UserEvent::DownloadStarted(url, path) => {
