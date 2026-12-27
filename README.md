@@ -98,7 +98,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 | System | You need |
 | --- | --- |
 | Windows | Windows 10 (version 1809 or later) or Windows 11, x64, with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it |
-| macOS | macOS 12 or later, on Apple silicon or Intel. Spaces with their own logins need macOS 14 |
+| macOS | macOS 12 or later, on Apple silicon or Intel. Spaces with their own logins need macOS 14. Websites cannot get your location |
 | Linux | WebKitGTK 4.1 and `curl`, on X11 or Wayland |
 
 On Linux, websites run in a sandbox that keeps them away from your files. It needs user namespaces, and Alp does not
