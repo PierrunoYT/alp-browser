@@ -110,19 +110,24 @@ impl Move {
 
 /// The steps, the last one at the end.
 #[derive(Default)]
-pub struct Steps(Vec<Step>);
+pub struct Steps {
+    steps: Vec<Step>,
+    /// How everything was before the user began to drag tabs, and whether the last step is about that.
+    dragged: Option<(Arrangement, bool)>,
+}
 
 impl Steps {
     pub fn add(&mut self, step: Step) {
+        self.dragged = None;
         let is_close = matches!(step, Step::Close(_));
         let is_same = |other: &Step| matches!(other, Step::Close(_)) == is_close;
         let most = if is_close { MAX_CLOSES } else { MAX_MOVES };
-        if self.0.iter().filter(|other| is_same(other)).count() == most
-            && let Some(oldest) = self.0.iter().position(is_same)
+        if self.steps.iter().filter(|other| is_same(other)).count() == most
+            && let Some(oldest) = self.steps.iter().position(is_same)
         {
-            self.0.remove(oldest);
+            self.steps.remove(oldest);
         }
-        self.0.push(step);
+        self.steps.push(step);
     }
 
     /// Starts to move something, which is like this before.
@@ -130,11 +135,44 @@ impl Steps {
         self.add(Step::Move(Move { before, moved: Vec::new(), homes: Vec::new(), next_folder: 0 }));
     }
 
+    /// Starts to move tabs that the user drags. Until `end_drag`, all that is one step.
+    pub fn start_drag(&mut self, now: Arrangement) {
+        let before = match self.dragged.take() {
+            Some((before, has_step)) => {
+                if has_step {
+                    self.steps.pop();
+                }
+                before
+            }
+            None => now,
+        };
+        self.start_move(before.clone());
+        self.dragged = Some((before, true));
+    }
+
+    pub fn end_drag(&mut self) {
+        self.dragged = None;
+    }
+
+    /// Takes what the user has moved by dragging tabs, which goes on.
+    pub fn take_drag(&mut self) -> Option<Move> {
+        match self.dragged.take() {
+            Some((_, true)) => match self.steps.pop() {
+                Some(Step::Move(step)) => Some(step),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Notes what that has moved. Without anything, there is no step.
     pub fn finish_move(&mut self, now: &Arrangement, next_folder: FolderId) {
-        let Some(Step::Move(step)) = self.0.last_mut() else { return };
+        let Some(Step::Move(step)) = self.steps.last_mut() else { return };
         if step.before == *now {
-            self.0.pop();
+            self.steps.pop();
+            if let Some((_, has_step)) = &mut self.dragged {
+                *has_step = false;
+            }
             return;
         }
         let has_moved = |tab: &&TabPlace| now.place(tab.id).is_some_and(|now| now != *tab);
@@ -146,26 +184,28 @@ impl Steps {
     }
 
     pub fn last(&self) -> Option<&Step> {
-        self.0.last()
+        self.steps.last()
     }
 
     pub fn take(&mut self) -> Option<Step> {
-        self.0.pop()
+        self.dragged = None;
+        self.steps.pop()
     }
 
     pub fn has_closed(&self) -> bool {
-        self.0.iter().any(|step| matches!(step, Step::Close(_)))
+        self.steps.iter().any(|step| matches!(step, Step::Close(_)))
     }
 
     /// Takes the tab that was closed last, whatever has moved since.
     pub fn take_closed(&mut self) -> Option<ClosedTab> {
-        let (index, tabs) = self.0.iter_mut().enumerate().rev().find_map(|(index, step)| match step {
+        self.dragged = None;
+        let (index, tabs) = self.steps.iter_mut().enumerate().rev().find_map(|(index, step)| match step {
             Step::Close(tabs) => Some((index, tabs)),
             Step::Move(_) => None,
         })?;
         let tab = tabs.pop();
         if tabs.is_empty() {
-            self.0.remove(index);
+            self.steps.remove(index);
         }
         tab
     }
@@ -174,7 +214,7 @@ impl Steps {
     /// tab into it again.
     pub fn miss_folder(&mut self, index: usize, place: TabPlace) {
         let is_missing = |folder: &Folder| (Some(folder.id), folder.space) == (place.folder, place.space);
-        let removal = self.0.iter_mut().rev().find_map(|step| match step {
+        let removal = self.steps.iter_mut().rev().find_map(|step| match step {
             Step::Move(step) if step.before.folders.iter().any(is_missing) => Some(step),
             _ => None,
         });
@@ -186,7 +226,8 @@ impl Steps {
 
     /// Notes that a tab has another ID now.
     pub fn rename_tab(&mut self, old: TabId, id: TabId) {
-        for step in &mut self.0 {
+        self.dragged = None;
+        for step in &mut self.steps {
             match step {
                 Step::Close(tabs) => tabs.iter_mut().for_each(|tab| tab.rename_in_split(old, id)),
                 Step::Move(Move { before, moved, homes, .. }) => {
@@ -271,15 +312,35 @@ mod tests {
     fn forgets_the_oldest_steps_but_no_part_of_one() {
         let mut steps = Steps::default();
         steps.add(Step::Close((0..100).map(|id| closed(id, None)).collect()));
-        // Moving a tab with the mouse adds many.
         for id in 0..2 * MAX_MOVES as TabId {
             steps.start_move(arrangement(&[id]));
         }
-        assert!(matches!(&steps.0[0], Step::Close(tabs) if tabs.len() == 100));
-        assert_eq!(steps.0.len(), 1 + MAX_MOVES);
+        assert!(matches!(&steps.steps[0], Step::Close(tabs) if tabs.len() == 100));
+        assert_eq!(steps.steps.len(), 1 + MAX_MOVES);
         (0..MAX_CLOSES as TabId).for_each(|id| steps.add(Step::Close(vec![closed(id, None)])));
-        assert_eq!(steps.0.len(), MAX_CLOSES + MAX_MOVES);
-        assert!(matches!(&steps.0[0], Step::Move(_)));
+        assert_eq!(steps.steps.len(), MAX_CLOSES + MAX_MOVES);
+        assert!(matches!(&steps.steps[0], Step::Move(_)));
+    }
+
+    #[test]
+    fn dragging_is_one_step() {
+        let mut steps = Steps::default();
+        let drag = |steps: &mut Steps, from: &[TabId], to: &[TabId]| {
+            steps.start_drag(arrangement(from));
+            steps.finish_move(&arrangement(to), 0);
+        };
+        drag(&mut steps, &[1, 2, 3], &[2, 1, 3]);
+        drag(&mut steps, &[2, 1, 3], &[2, 3, 1]);
+        steps.end_drag();
+        // The next one goes back to where it was, and then elsewhere.
+        drag(&mut steps, &[2, 3, 1], &[3, 2, 1]);
+        drag(&mut steps, &[3, 2, 1], &[2, 3, 1]);
+        assert_eq!(steps.steps.len(), 1);
+        drag(&mut steps, &[2, 3, 1], &[2, 1, 3]);
+        assert_eq!(steps.take_drag().map(|step| step.before), Some(arrangement(&[2, 3, 1])));
+        assert_eq!(steps.take_drag(), None);
+        assert!(matches!(steps.take(), Some(Step::Move(step)) if step.before == arrangement(&[1, 2, 3])));
+        assert_eq!(steps.take(), None);
     }
 
     #[test]

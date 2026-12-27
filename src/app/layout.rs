@@ -184,6 +184,8 @@ impl App {
             let height = height.min(all.height - y - 16.0).max(COMMAND_BAR.1);
             let x = page_area.x + ((page_area.width - width) / 2.0).round();
             pages.push((bar, Area { x, y, width, height }));
+        } else if let (Some(area), Some(bar)) = (self.landing, self.factory.command_bar.get()) {
+            pages.push((bar, area));
         }
         platform::layout(window, shell, shell_area, &pages)
     }

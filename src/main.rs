@@ -287,6 +287,8 @@ struct App {
     mouse: (f64, f64),
     /// The gap that the user moves, as the place of the tab before it.
     dragged_gap: Option<usize>,
+    /// Where the tabs would go that the user drags over the page.
+    landing: Option<platform::Area>,
     /// Whether to forget everything when the window closes, except for what the user keeps on purpose, such as
     /// bookmarks. A private window has its own process.
     private: bool,
@@ -483,6 +485,7 @@ impl App {
             splitting: None,
             mouse: (0.0, 0.0),
             dragged_gap: None,
+            landing: None,
             private,
             small,
             used_at: Instant::now(),

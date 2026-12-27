@@ -142,6 +142,11 @@ impl App {
         self.render()
     }
 
+    /// Puts the tabs that the user drags back to where they were.
+    pub fn undo_drag(&mut self) -> wry::Result<()> {
+        self.steps.take_drag().map_or(Ok(()), |step| self.arrange(step))
+    }
+
     pub fn undo(&mut self) -> wry::Result<()> {
         match self.steps.take() {
             Some(Step::Close(tabs)) => self.reopen(tabs),

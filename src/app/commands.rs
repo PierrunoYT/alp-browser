@@ -38,8 +38,7 @@ impl App {
         self.settle_focus()?;
         let moves = matches!(
             command,
-            Command::MoveTab { .. }
-                | Command::MoveActiveTab { .. }
+            Command::MoveActiveTab { .. }
                 | Command::MoveToSpace { .. }
                 | Command::MoveToFolder { .. }
                 | Command::TogglePin(_)
@@ -49,12 +48,15 @@ impl App {
                 | Command::MoveFolder { .. }
                 | Command::RemoveFolder(_)
         );
-        if moves {
-            // Already now, as a tab gets another ID when it moves to other logins.
+        let drags = matches!(command, Command::MoveTab { .. });
+        // Already now, as a tab gets another ID when it moves to other logins.
+        if drags {
+            self.steps.start_drag(self.arrangement());
+        } else if moves {
             self.steps.start_move(self.arrangement());
         }
         let goes_on = self.execute(command);
-        if moves {
+        if drags || moves {
             self.steps.finish_move(&self.arrangement(), self.next_folder);
         }
         let closed = std::mem::take(&mut self.closed_now);
@@ -140,10 +142,12 @@ impl App {
                 self.focus_address()?;
             }
             Command::BarReady => {
-                if self.command_bar.is_some()
-                    && let Some(bar) = self.factory.command_bar.get()
-                {
-                    bar.evaluate_script("window.show()")?;
+                if let Some(bar) = self.factory.command_bar.get() {
+                    if self.command_bar.is_some() {
+                        bar.evaluate_script("window.show()")?;
+                    } else if self.landing.is_some() {
+                        bar.evaluate_script("window.showLanding()")?;
+                    }
                 }
             }
             Command::AskCommandBar(input) if self.command_bar.is_some() => self.fill_command_bar(&input)?,
@@ -409,6 +413,9 @@ impl App {
                     self.move_tab(from, index)?;
                 }
             }
+            Command::DragOver { ids, at } => self.drag_over(&ids, at)?,
+            Command::DropTabs { ids, at } => self.drop_tabs(&ids, at)?,
+            Command::CancelDrag => self.cancel_drag()?,
             Command::MoveActiveTab { backwards } => {
                 self.move_tab(place, if backwards { place.saturating_sub(1) } else { place + 1 })?;
             }

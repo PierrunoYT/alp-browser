@@ -26,6 +26,8 @@ const MAX_OFFERS: usize = 6;
 impl App {
     pub fn open_command_bar(&mut self) -> wry::Result<()> {
         self.show_shell()?;
+        // Its page may show where dragged tabs would go.
+        self.landing = None;
         self.command_bar = Some(COMMAND_BAR.1);
         let factory = self.factory.clone();
         let (bar, is_new) = factory.command_bar()?;

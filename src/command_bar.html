@@ -33,6 +33,9 @@
   li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li span + span { flex: 1; color: var(--muted); font-size: 12px; }
   li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
+  /* In place of the bar while the user drags a tab over the page. */
+  #landing { position: fixed; inset: 0; display: grid; place-items: center; border: 3px dashed var(--accent); background: var(--bar); font-weight: 600; }
+  #landing[hidden] { display: none; }
 </style>
 
 <main>
@@ -41,6 +44,7 @@
   <span id="hint" role="status" hidden></span>
   <ul id="offers" role="listbox" aria-label="Suggestions"></ul>
 </main>
+<div id="landing" hidden>Split view</div>
 
 <script>
   const send = (type, value) => window.ipc.postMessage(JSON.stringify({ type, value }));
@@ -78,7 +82,10 @@
     send("takeOffer", outdated ? 0 : index);
   }
 
+  const landing = document.getElementById("landing");
+  window.showLanding = () => { landing.hidden = false; };
   window.show = () => {
+    landing.hidden = true;
     open = true;
     focused = document.hasFocus();
     // The last offers are gone, also for Alp.

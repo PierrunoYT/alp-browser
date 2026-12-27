@@ -341,6 +341,46 @@ def test_shows_tabs_next_to_each_other():
     app.start_anew()
 
 
+def test_splits_by_dragging_a_tab():
+    open_tabs("one", "two")
+    left, top, width, height = app.bounds()
+    middle, first = left + (250 + width) // 2, (left + 86, top + TITLE_BAR + 22)
+    splits = lambda: [(split["tabs"], split["stacked"]) for split in json.loads(saved("session.json"))["splits"]]
+
+    def look(name):
+        # The first time, the page that shows the place has to load.
+        time.sleep(1.5)
+        app.screenshot(name)
+
+    def cancel():
+        look("drag_tab")
+        app.script("key code 53") if MAC else app.key("Escape")
+        time.sleep(0.5)
+
+    bottom = middle, top + height - 60
+    app.drag(first, bottom, during=cancel)
+    time.sleep(1)
+    check(app.title().startswith("two") and not splits(), "Escape did not stop it")
+    app.drag(first, bottom, during=lambda: look("drag_tab_again"))
+    wait_title("one")
+    wait_for("the tab is not below the other one", lambda: splits() == [([1, 0], True)])
+    app.press("sidebar")
+    app.open_with_command_bar(url("a", "three"))
+    wait_title("three")
+    side = lambda share: (left + 250 + int((width - 250) * share), top + TITLE_BAR + 250)
+    app.drag(app.in_sidebar(0), side(0.1), during=lambda: look("drag_tab_from_sidebar"))
+    wait_title("one")
+    wait_for("the tab is not on the left", lambda: splits() == [([0, 2], False)])
+    # It can also change its place.
+    app.drag(app.in_sidebar(0), side(0.95))
+    wait_for("the tab is not on the right", lambda: splits() == [([2, 0], False)])
+    # Above its own page, nothing happens.
+    app.drag(app.in_sidebar(0), side(0.75))
+    time.sleep(1)
+    check(splits() == [([2, 0], False)] and app.title().startswith("one"), f"the split is {splits()}")
+    app.start_anew()
+
+
 def test_knows_the_page_of_a_split_that_was_used_last():
     app.start_anew()
     app.press("sidebar")

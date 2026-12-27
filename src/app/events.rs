@@ -223,6 +223,9 @@ impl App {
                     return Ok(false);
                 }
                 self.close_command_bar()?;
+                // It cannot tell anymore how dragging a tab ends.
+                self.steps.end_drag();
+                self.hide_landing()?;
                 self.factory.shell_load.set(true);
                 self.factory.shell.load_html(&SHELL_PAGE)?;
                 self.suggestions_height = 0.0;
@@ -231,6 +234,7 @@ impl App {
             }
             UserEvent::FrontCrashed => {
                 self.close_command_bar()?;
+                self.hide_landing()?;
                 if let Some(bar) = self.factory.command_bar.get() {
                     self.factory.command_bar_load.set(true);
                     bar.load_html(COMMAND_BAR_PAGE)?;

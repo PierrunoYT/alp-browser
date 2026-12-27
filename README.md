@@ -54,7 +54,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Spaces.** Sort your tabs into spaces with their own name, icon and color. A space can have its own cookies and
   logins, to use two accounts of one website.
 - **Command bar.** With the sidebar, Ctrl+T finds tabs, bookmarks, visited pages and commands.
-- **Split view.** Up to four pages share the window. Drag the gap between them to give one more room.
+- **Split view.** Up to four pages share the window. Drag a tab to a side of the page to put it there, and drag the gap
+  between them to give one more room.
 - **Previews.** Shift+click a link to look at its page in front of the one you are on.
 - **Archive.** Alp can put away tabs that you have not looked at for a while. This is off at first.
 - **Undo.** Closed or moved a tab by mistake? Bring it back.

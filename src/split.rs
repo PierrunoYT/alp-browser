@@ -25,6 +25,12 @@ pub enum Side {
     Below,
 }
 
+impl Side {
+    fn is_stacked(self) -> bool {
+        matches!(self, Self::Above | Self::Below)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Split {
     pub tabs: Vec<TabId>,
@@ -49,7 +55,57 @@ impl Split {
         let share = self.shares.iter().sum::<f64>() / self.shares.len() as f64;
         self.tabs.insert(place, id);
         self.shares.insert(place, share);
-        self.stacked = matches!(side, Side::Above | Side::Below);
+        self.stacked = side.is_stacked();
+    }
+
+    /// This split with these tabs next to one of its own, in this order. Those that are in it already only move.
+    /// Returns `None` if there is no room, or nothing to add.
+    pub fn with(&self, ids: &[TabId], mut next_to: TabId, mut side: Side) -> Option<Self> {
+        let ids: Vec<TabId> = ids.iter().copied().filter(|id| *id != next_to).collect();
+        let mut split = self.clone();
+        ids.iter().for_each(|id| split.remove(*id));
+        if ids.is_empty() || split.tabs.len() + ids.len() > MAX_TABS {
+            return None;
+        }
+        for id in ids {
+            split.insert(id, next_to, side);
+            // The others follow this one.
+            (next_to, side) = (id, if side.is_stacked() { Side::Below } else { Side::Right });
+        }
+        // Tabs that have not moved keep their room.
+        let is_same = (&split.tabs, split.stacked) == (&self.tabs, self.stacked);
+        Some(if is_same { self.clone() } else { split })
+    }
+
+    /// The tab at this place, and which of its sides is the nearest. If there are several tabs, the user has to go
+    /// closer to a side that turns all of them.
+    pub fn side_at(&self, (x, y): (f64, f64), (width, height): (f64, f64)) -> (TabId, Side) {
+        let (at, whole) = if self.stacked { (y, height) } else { (x, width) };
+        let parts = self.parts(whole);
+        let place = parts.iter().rposition(|(start, _)| *start <= at).unwrap_or_default();
+        let (start, size) = parts[place];
+        let along = ((at - start) / size.max(1.0)).min(1.0);
+        let (x, y) = if self.stacked { (x / width.max(1.0), along) } else { (along, y / height.max(1.0)) };
+        let distance = |side: Side, distance: f64| {
+            let turns = self.tabs.len() > 1 && side.is_stacked() != self.stacked;
+            (side, if turns { 2.0 * distance } else { distance })
+        };
+        let sides = [
+            distance(Side::Left, x),
+            distance(Side::Right, 1.0 - x),
+            distance(Side::Above, y),
+            distance(Side::Below, 1.0 - y),
+        ];
+        let (side, _) = sides.into_iter().min_by(|(_, one), (_, two)| one.total_cmp(two)).expect("there are four");
+        (self.tabs[place], side)
+    }
+
+    /// Where the first of these tabs starts, and how much room it has together with the others.
+    pub fn part_of(&self, ids: &[TabId], whole: f64) -> (f64, f64) {
+        let parts = self.tabs.iter().zip(self.parts(whole)).filter(|(id, _)| ids.contains(id));
+        let edges = parts.map(|(_, (start, size))| (start, start + size));
+        let (start, end) = edges.reduce(|(start, _), (_, end)| (start, end)).unwrap_or_default();
+        (start, end - start)
     }
 
     pub fn remove(&mut self, id: TabId) {
@@ -163,6 +219,47 @@ mod tests {
         split.move_tab(0, true);
         split.move_tab(1, true);
         assert_eq!(split.tabs, [4, 3, 2, 5]);
+    }
+
+    #[test]
+    fn finds_the_side_where_a_tab_lands() {
+        let size = (906.0, 600.0);
+        let alone = Split::new(vec![1], false, Vec::new());
+        for (place, side) in [
+            ((100.0, 300.0), Side::Left),
+            ((800.0, 300.0), Side::Right),
+            ((450.0, 50.0), Side::Above),
+            ((450.0, 550.0), Side::Below),
+        ] {
+            assert_eq!(alone.side_at(place, size), (1, side));
+        }
+        let two = Split::new(vec![1, 2], false, Vec::new());
+        assert_eq!(two.side_at((10.0, 300.0), size), (1, Side::Left));
+        assert_eq!(two.side_at((400.0, 300.0), size), (1, Side::Right));
+        // In the gap, and close to the top.
+        assert_eq!(two.side_at((453.0, 300.0), size), (1, Side::Right));
+        assert_eq!(two.side_at((700.0, 180.0), size), (2, Side::Right));
+        assert_eq!(two.side_at((680.0, 20.0), size), (2, Side::Above));
+        let stacked = Split::new(vec![1, 2], true, Vec::new());
+        assert_eq!(stacked.side_at((450.0, 590.0), size), (2, Side::Below));
+        assert_eq!(stacked.side_at((10.0, 450.0), size), (2, Side::Left));
+    }
+
+    #[test]
+    fn adds_several_tabs_in_their_order() {
+        let split = Split::new(vec![1, 2], false, vec![1.0, 3.0]);
+        let tabs = |ids: &[TabId], next_to, side| split.with(ids, next_to, side).map(|split| split.tabs);
+        assert_eq!(tabs(&[3, 4], 2, Side::Left), Some(vec![1, 3, 4, 2]));
+        assert_eq!(tabs(&[3, 4], 1, Side::Right), Some(vec![1, 3, 4, 2]));
+        assert_eq!(tabs(&[3, 4, 5], 1, Side::Right), None);
+        // Those in the split move, and the one next to them stays.
+        assert_eq!(tabs(&[1, 2, 3], 1, Side::Left), Some(vec![2, 3, 1]));
+        assert_eq!(tabs(&[1], 1, Side::Left), None);
+        assert_eq!(split.with(&[2], 1, Side::Right), Some(split.clone()));
+        let turned = split.with(&[2], 1, Side::Above).unwrap();
+        assert_eq!((&*turned.tabs, turned.stacked), (&[2, 1][..], true));
+        let three = split.with(&[3, 4], 1, Side::Right).unwrap();
+        assert_eq!(three.part_of(&[3, 4], 818.0), (106.0, 406.0));
     }
 
     #[test]

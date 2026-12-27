@@ -61,11 +61,22 @@ pub enum Command {
     FloatVideos(bool),
     /// Saves a picture of the page.
     Capture(capture::Kind),
-    /// Moves a tab to another place, counted from zero.
+    /// Moves a tab to another place, counted from zero, while the user drags it.
     MoveTab {
         id: TabId,
         index: usize,
     },
+    /// The user drags tabs over this place of the window, which is not in the toolbar, or is back there.
+    DragOver {
+        ids: Vec<TabId>,
+        at: Option<(f64, f64)>,
+    },
+    /// Lets go of them, at this place if it is not in the toolbar.
+    DropTabs {
+        ids: Vec<TabId>,
+        at: Option<(f64, f64)>,
+    },
+    CancelDrag,
     /// Moves the active tab by one place.
     MoveActiveTab {
         backwards: bool,
