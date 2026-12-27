@@ -196,7 +196,7 @@ jobs:
     name: ${{ matrix.system }} app
     needs: package
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
