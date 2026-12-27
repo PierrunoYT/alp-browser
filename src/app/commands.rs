@@ -679,10 +679,15 @@ impl App {
                 }
                 Some(Panel::AdBlocking) => self.change_blocking(self.factory.blocker.remove_site(&url))?,
                 Some(Panel::Downloads) => {
-                    self.downloads.remove(url.as_ref());
-                    // Without an answer, the file goes.
+                    let path = std::path::Path::new(&url);
+                    self.downloads.remove(path);
                     #[cfg(windows)]
-                    self.keep_requests.retain(|request| request.path != std::path::Path::new(&url));
+                    {
+                        // Without an answer, the file goes.
+                        self.keep_requests.retain(|request| request.path != path);
+                        let pages = self.tabs.iter().filter_map(|tab| tab.page.as_ref()).chain(&self.closed_pages);
+                        pages.for_each(|page| platform::cancel_download(&page.hooks, path));
+                    }
                 }
                 Some(Panel::Boost | Panel::Ask | Panel::Settings | Panel::Captures | Panel::AllTabs | Panel::Notes)
                 | None => {}

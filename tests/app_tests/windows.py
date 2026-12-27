@@ -272,6 +272,46 @@ def test_downloads_files_from_a_new_tab():
         file.unlink(missing_ok=True)
 
 
+def test_finishes_a_slow_download_from_a_new_tab():
+    if not WINDOWS:
+        # WebKit leaves an empty tab.
+        return
+    file = app.downloads / f"{app.home.name}-slow.bin"
+    app.go(url("a", "opener", link=url("a", "file", name=file.name, slow=8), target="_blank"))
+    wait_title("opener")
+    app.click_page()
+    try:
+        wait_for("the download did not start", file.exists)
+        # WebView2 lets others read the file while it writes.
+        wait_for("the file is not complete", lambda: file.stat().st_size == 40_000)
+        time.sleep(1)
+        check(file.exists(), "the file is gone")
+    finally:
+        file.unlink(missing_ok=True)
+
+
+def test_stops_a_download_that_the_user_removes():
+    if not WINDOWS:
+        # WebKit has no way to stop one that wry has started.
+        return
+    app.go(url("a", "before"))
+    wait_title("before")
+    file = app.downloads / f"{app.home.name}-removed.bin"
+    app.go(url("a", "file", name=file.name, slow=6))
+    try:
+        wait_for("the download did not start", file.exists)
+        app.press("downloads")
+        time.sleep(1)
+        left, top, width, _ = app.bounds()
+        app.click(left + width - max(24, (width - 800) // 2) - 16, top + TITLE_BAR + 214)
+        wait_for("the file is still there", lambda: not file.exists(), 3)
+        time.sleep(6)
+        check(not file.exists(), "the download went on")
+        app.press("downloads")
+    finally:
+        file.unlink(missing_ok=True)
+
+
 def test_asks_before_it_keeps_a_program():
     if not WINDOWS:
         # Windows is the only one that runs a file because of its name.

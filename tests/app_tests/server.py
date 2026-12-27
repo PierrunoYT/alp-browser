@@ -109,9 +109,14 @@ class Server(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", f'attachment; filename="{query["name"]}"')
-            self.send_header("Content-Length", "4")
+            # Browsers wait for more of a small file before they start the download.
+            content = b"data" * 10_000 if "slow" in query else b"data"
+            half = len(content) // 2
+            self.send_header("Content-Length", str(len(content)))
             self.end_headers()
-            self.wfile.write(b"data")
+            self.wfile.write(content[:half])
+            time.sleep(float(query.get("slow", 0)))
+            self.wfile.write(content[half:])
             return
         content = ""
         if "link" in query:

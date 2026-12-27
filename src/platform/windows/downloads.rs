@@ -16,7 +16,9 @@ use std::{
 
 use tao::event_loop::EventLoopProxy;
 use webview2_com::{
-    Microsoft::Web::WebView2::Win32::{ICoreWebView2Deferral, ICoreWebView2SaveFileSecurityCheckStartingEventArgs},
+    Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Deferral, ICoreWebView2DownloadOperation, ICoreWebView2SaveFileSecurityCheckStartingEventArgs,
+    },
     take_pwstr,
 };
 use windows::{
@@ -31,6 +33,32 @@ use wry::WebView;
 
 use super::{Hooks, Sender, set_muted};
 use crate::UserEvent;
+
+/// A download that has not ended.
+pub struct Running {
+    pub url: String,
+    pub path: PathBuf,
+    pub operation: ICoreWebView2DownloadOperation,
+}
+
+impl Running {
+    /// Whether it goes to this file, whose name may have other capital letters.
+    pub fn is_for(&self, file: &Path) -> bool {
+        self.path == file || self.path.to_string_lossy().to_lowercase() == file.to_string_lossy().to_lowercase()
+    }
+}
+
+/// Ends the download to this file if it is one of this page. WebView2 deletes what is there already.
+pub fn cancel_download(hooks: &Hooks, file: &Path) {
+    let operation = |running: &Running| running.is_for(file).then(|| running.operation.clone());
+    let found = hooks.downloads.borrow().iter().find_map(operation);
+    // Its end changes the list.
+    if let Some(operation) = found
+        && let Err(error) = unsafe { operation.Cancel() }
+    {
+        eprintln!("alp: cannot stop a download: {error}");
+    }
+}
 
 /// The files of the downloads that wait for the user.
 static WAITING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -103,7 +131,7 @@ pub fn keep_for_downloads(tab: &WebView, hooks: &Hooks, proxy: &EventLoopProxy<U
     if !exists || hooks.opening.get() {
         // A link opened the tab for a file. Some versions of WebView2 close such a page themselves, now or in a
         // moment, and then it does not tell anymore.
-        for (url, path) in &*hooks.downloads.borrow() {
+        for Running { url, path, .. } in &*hooks.downloads.borrow() {
             watch_download(url.clone(), path.clone(), proxy);
         }
     }

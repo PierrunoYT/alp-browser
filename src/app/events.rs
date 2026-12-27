@@ -246,7 +246,7 @@ impl App {
                     self.keep_requests.retain(|request| Some(&request.path) != path.as_ref());
                     self.closed_pages.retain(|page| {
                         let mut running = page.hooks.downloads.borrow_mut();
-                        running.retain(|(_, file)| Some(file) != path.as_ref());
+                        running.retain(|download| Some(&download.path) != path.as_ref());
                         !running.is_empty()
                     });
                     // Both the page and its file may tell, or the user has removed the download from the list.
@@ -264,8 +264,7 @@ impl App {
             #[cfg(windows)]
             UserEvent::AskToKeep(request) => {
                 if !self.downloads.list().any(|download| download.path == request.path) {
-                    // The user has just chosen to save this file.
-                    request.keep()?;
+                    // The user has removed it from the list, so the file goes.
                     return Ok(true);
                 }
                 self.keep_requests.push(request);

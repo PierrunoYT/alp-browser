@@ -33,6 +33,7 @@ use windows::{
 };
 use wry::{WebView, WebViewExtWindows};
 
+use super::RunningDownload;
 use crate::{
     UserEvent,
     blocker::{Blocker, ListText},
@@ -69,8 +70,8 @@ pub fn curl() -> Command {
 
 /// The ad blocker of a tab.
 pub struct TabBlocker {
-    /// The addresses and files of the running downloads of the tab, which the ad blocker does not need.
-    pub downloads: Rc<RefCell<Vec<(String, PathBuf)>>>,
+    /// The running downloads of the tab, which the ad blocker does not need.
+    pub downloads: Rc<RefCell<Vec<RunningDownload>>>,
     /// Whether the next page is the first one of a popup.
     pub opening: Rc<Cell<bool>>,
     /// The first page of the tab, until WebView2 starts to load it.

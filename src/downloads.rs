@@ -20,6 +20,9 @@ pub struct Download {
     url: String,
     pub path: PathBuf,
     pub state: State,
+    /// Whether the user has removed it from the list while it was running. Its end must not count as that of
+    /// another one.
+    removed: bool,
 }
 
 impl Download {
@@ -40,17 +43,17 @@ pub struct Downloads {
 impl Downloads {
     /// Starts with the last one.
     pub fn list(&self) -> impl Iterator<Item = &Download> {
-        self.list.iter().rev()
+        self.list.iter().rev().filter(|download| !download.removed)
     }
 
     pub fn start(&mut self, url: String, path: PathBuf) {
         // The new one replaces the file, as after the user has deleted the first one.
-        self.list.retain(|download| download.path != path);
-        self.list.push(Download { url, path, state: State::Running });
+        self.remove(&path);
+        self.list.push(Download { url, path, state: State::Running, removed: false });
     }
 
     /// Records the end of a download. WebKit often only names it by its address. Returns the name of the file,
-    /// unless several from this address were running and nobody can tell which one it was.
+    /// unless the user has removed it, or several from this address were running and nobody can tell which one it was.
     pub fn finish(&mut self, url: &str, path: Option<&Path>, success: bool) -> Option<String> {
         let is_running = |download: &&mut Download| {
             let is_same = path.map_or(download.url == url, |path| download.path == path);
@@ -58,13 +61,17 @@ impl Downloads {
         };
         let mut running = self.list.iter_mut().filter(is_running);
         let first = running.next()?;
-        if running.next().is_none() && !self.ended.iter().any(|(ended, _)| ended == url) {
+        let is_known = path.is_some() || running.next().is_none() && !self.ended.iter().any(|(ended, _)| ended == url);
+        let name = if is_known {
             first.state = if success { State::Done } else { State::Failed };
-            return Some(first.name());
-        }
-        self.ended.push((url.to_owned(), success));
+            (!first.removed).then(|| first.name())
+        } else {
+            self.ended.push((url.to_owned(), success));
+            None
+        };
         self.settle(url);
-        None
+        self.list.retain(|download| !download.removed || download.state == State::Running);
+        name
     }
 
     /// Records how the downloads from this address have ended once none of them is running anymore.
@@ -73,7 +80,7 @@ impl Downloads {
             self.ended.iter().filter(|(ended, _)| ended == url).map(|(_, success)| *success).collect();
         let is_running = |download: &&mut Download| download.state == State::Running && download.url == url;
         let running: Vec<&mut Download> = self.list.iter_mut().filter(is_running).collect();
-        if results.len() < running.len() {
+        if results.is_empty() || results.len() < running.len() {
             return;
         }
         let state = match (results.contains(&true), results.contains(&false)) {
@@ -87,12 +94,12 @@ impl Downloads {
         self.ended.retain(|(ended, _)| ended != url);
     }
 
-    /// Forgets a download. The file stays.
+    /// Takes a download off the list. The file stays.
     pub fn remove(&mut self, path: &Path) {
-        let removed: Vec<Download> = self.list.extract_if(.., |download| download.path == path).collect();
-        for Download { url, .. } in removed {
-            self.settle(&url);
-        }
+        self.list.retain_mut(|download| {
+            download.removed |= download.path == path;
+            !download.removed || download.state == State::Running
+        });
     }
 }
 
@@ -135,12 +142,32 @@ mod tests {
         downloads.start("a".into(), "/d/3.pdf".into());
         assert_eq!(downloads.finish("a", None, true).as_deref(), Some("3.pdf"));
 
-        // Without the one that the user removes, no other can be running.
+        // The one that has ended may be the one that the user has removed.
         downloads.start("a".into(), "/d/4.pdf".into());
         downloads.start("a".into(), "/d/5.pdf".into());
-        assert_eq!(downloads.finish("a", None, true), None);
         downloads.remove(Path::new("/d/4.pdf"));
-        assert_eq!(states(&downloads)[0], State::Done);
+        assert_eq!(downloads.finish("a", None, true), None);
+        assert_eq!(states(&downloads)[..2], [State::Running, State::Done]);
+        assert_eq!(downloads.finish("a", None, false), None);
+        assert_eq!(states(&downloads)[..2], [State::Unclear, State::Done]);
+    }
+
+    #[test]
+    fn counts_the_ends_of_named_and_unnamed_downloads() {
+        let mut downloads = Downloads::default();
+        downloads.start("a".into(), "/d/1.pdf".into());
+        downloads.start("a".into(), "/d/2.pdf".into());
+        // WebKitGTK only names those that succeed.
+        assert_eq!(downloads.finish("a", None, false), None);
+        assert_eq!(downloads.finish("a", Some(Path::new("/d/1.pdf")), true).as_deref(), Some("1.pdf"));
+        assert_eq!(states(&downloads), [State::Failed, State::Done]);
+
+        // A removed one is gone for good once it has ended.
+        downloads.start("b".into(), "/d/3.pdf".into());
+        downloads.remove(Path::new("/d/3.pdf"));
+        assert_eq!(downloads.finish("b", Some(Path::new("/d/3.pdf")), true), None);
+        assert_eq!(downloads.finish("b", None, true), None);
+        assert_eq!(downloads.list().count(), 2);
     }
 
     fn states(downloads: &Downloads) -> Vec<State> {

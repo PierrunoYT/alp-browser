@@ -67,7 +67,9 @@ use super::{
 };
 pub use super::shortcuts::usual_keys;
 use downloads::is_dangerous;
-pub use downloads::{KeepRequest, downloads_dir, keep_for_downloads, show_in_folder};
+pub use downloads::{
+    KeepRequest, Running as RunningDownload, cancel_download, downloads_dir, keep_for_downloads, show_in_folder,
+};
 pub use first_page::{FirstLoad, check_first, load_first, retry};
 use profiles::PrivateProfile;
 pub use profiles::{clear_data_of_site, clear_site_data, delete_logins, forget_permissions, has_own_logins};
@@ -629,18 +631,22 @@ pub fn attach_tab(
 
         // Older versions of the runtime can only ask in their own window.
         let asks = webview.cast::<ICoreWebView2_26>().is_ok_and(|webview| {
-            let events = proxy.clone();
+            let (events, running) = (proxy.clone(), hooks.downloads.clone());
             let handler = SaveFileSecurityCheckStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut path = PWSTR::null();
                 args.FilePath(&mut path)?;
                 let path = PathBuf::from(take_pwstr(path));
-                // WebView2 has a rule for each of these types, which may be to keep the file.
-                if is_dangerous(&path) {
-                    let _ = events.send_event(UserEvent::AskToKeep(KeepRequest::new(args, path)?));
-                    Ok(())
-                } else {
-                    args.SetSuppressDefaultPolicy(true)
+                let is_for_it = |download: &RunningDownload| download.is_for(&path).then(|| download.path.clone());
+                let started = running.borrow().iter().find_map(is_for_it);
+                // WebView2 has a rule for each of these types, which may be to keep the file. If no download has
+                // told of it, the user has just chosen to save the file.
+                match started.filter(|path| is_dangerous(path)) {
+                    Some(path) => {
+                        let _ = events.send_event(UserEvent::AskToKeep(KeepRequest::new(args, path)?));
+                        Ok(())
+                    }
+                    None => args.SetSuppressDefaultPolicy(true),
                 }
             }));
             webview.add_SaveFileSecurityCheckStarting(&handler, &mut 0).is_ok()
@@ -657,7 +663,11 @@ pub fn attach_tab(
                 // The window of WebView2 would cover the page, and stays empty in some versions.
                 args.SetHandled(asks)?;
                 let _ = events.send_event(UserEvent::DownloadStarted(url.clone(), path.clone()));
-                running.borrow_mut().push((url.clone(), path.clone()));
+                running.borrow_mut().push(RunningDownload {
+                    url: url.clone(),
+                    path: path.clone(),
+                    operation: download.clone(),
+                });
                 if opening.get() {
                     // The tab has no page and will not get one.
                     let _ = events.send_event(UserEvent::Closed(id));
@@ -669,7 +679,7 @@ pub fn attach_tab(
                         let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
                         download.State(&mut state)?;
                         if state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
-                            running.borrow_mut().retain(|(_, file)| *file != path);
+                            running.borrow_mut().retain(|download| download.path != path);
                             let success = state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
                             let (url, path) = (url.clone(), Some(path.clone()));
                             let _ = ended.send_event(UserEvent::Downloaded { url, path, success });
