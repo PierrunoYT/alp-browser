@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
@@ -43,6 +44,20 @@ struct Source {
     name: String,
     kind: Kind,
     path: PathBuf,
+}
+
+impl Source {
+    /// What nothing else has, unlike the name.
+    fn id(&self) -> String {
+        self.path.to_string_lossy().into_owned()
+    }
+}
+
+/// What the toolbar knows of a source.
+#[derive(Serialize)]
+pub struct OldBrowser {
+    id: String,
+    name: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -207,7 +222,21 @@ fn find_sources(folders: Vec<(&'static str, Kind, PathBuf)>) -> Vec<Source> {
             Source { name, kind, path }
         }));
     }
+    tell_apart(&mut sources);
     sources
+}
+
+/// Adds the folder to names that several have, such as those of equal profiles in the old and the new folder.
+fn tell_apart(sources: &mut [Source]) {
+    let names: Vec<String> = sources.iter().map(|source| source.name.clone()).collect();
+    let home = env::home_dir().unwrap_or_default();
+    for Source { name, path, .. } in sources {
+        if names.iter().filter(|other| *other == name).count() > 1
+            && let Some(folder) = path.parent()
+        {
+            *name += &format!(" in {}", folder.strip_prefix(&home).unwrap_or(folder).display());
+        }
+    }
 }
 
 /// Where the copies go. Not into the shared folder for temporary files, as they contain the history of the user. The
@@ -366,15 +395,15 @@ impl App {
         self.call_shell("showBrowsers", &self.old_browsers())
     }
 
-    /// The names of what there is to take over from.
-    pub fn old_browsers(&self) -> Vec<String> {
+    /// What there is to take over from.
+    pub fn old_browsers(&self) -> Vec<OldBrowser> {
         // A private window leaves nothing behind.
         let folders = if self.private { Vec::new() } else { browser_folders() };
-        find_sources(folders).into_iter().map(|source| source.name).collect()
+        find_sources(folders).into_iter().map(|source| OldBrowser { id: source.id(), name: source.name }).collect()
     }
 
-    pub fn import_from(&mut self, name: &str) -> wry::Result<()> {
-        let source = find_sources(browser_folders()).into_iter().find(|source| source.name == name);
+    pub fn import_from(&mut self, id: &str) -> wry::Result<()> {
+        let source = find_sources(browser_folders()).into_iter().find(|source| source.id() == id);
         let can_import = self.import.is_none() && !self.private;
         let (Some(source), Some(profile)) = (source.filter(|_| can_import), platform::profile_dir()) else {
             return self.call_shell("imported", &false);
@@ -398,45 +427,60 @@ impl App {
             return Ok(self.import.is_some().then(|| Instant::now() + WORKER_CHECK));
         };
         let found = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")));
-        self.call_shell("imported", &found.is_ok())?;
-        match found {
+        let is_saved = match found {
             Ok(found) if !found.spaces.is_empty() || !found.favorites.is_empty() => self.add_old_spaces(found)?,
             Ok(found) => self.add_old_pages(found)?,
             Err(error) => {
                 eprintln!("alp: cannot read another browser: {error}");
                 self.notify("Could not read the other browser. Close it and try again.")?;
+                false
             }
-        }
+        };
+        self.call_shell("imported", &is_saved)?;
         Ok(None)
     }
 
-    fn add_old_pages(&mut self, Found { bookmarks, visits, .. }: Found) -> wry::Result<()> {
-        let mut added = 0;
+    /// Returns whether everything is saved. The user can otherwise try again, which adds nothing twice.
+    fn add_old_pages(&mut self, Found { bookmarks, visits, .. }: Found) -> wry::Result<bool> {
+        let mut added = None;
         self.change_bookmarks(|own| {
-            added = own.import(bookmarks)?.1;
+            added = Some(own.import(bookmarks)?.1);
             Ok(())
         })?;
+        let Some(added) = added else { return Ok(false) };
         let pages = match self.history.import(visits) {
             Ok(pages) => pages,
             Err(error) => {
                 eprintln!("alp: cannot save the history: {error}");
-                return self.notify("Could not save the history");
+                self.notify("Could not save the history")?;
+                return Ok(false);
             }
         };
         self.call_shell("refreshPanel", &())?;
         self.notify(&match (added, pages) {
             (0, 0) => "You already have everything of it".to_owned(),
             _ => format!("Added to Alp: {added} of the bookmarks, {pages} of the visited pages"),
-        })
+        })?;
+        Ok(true)
     }
 
-    fn add_old_spaces(&mut self, found: Found) -> wry::Result<()> {
+    /// Returns whether everything is saved. Otherwise, nothing is added, so that the user can try again.
+    fn add_old_spaces(&mut self, found: Found) -> wry::Result<bool> {
         let (space, spaces) = (self.space, found.spaces.len());
+        let before = (self.tabs.len(), self.spaces.len(), self.next_folder);
         let mut count = self.add_items(found.favorites, space, None, true, 0);
         for OldSpace { name, icon, items } in found.spaces {
             let id = self.take_space_number();
             self.spaces.push(Space { icon, ..Space::new(id, name) });
             count += self.add_items(items, id, None, false, 0);
+        }
+        if !self.save_session(false) {
+            let (tabs, spaces, next_folder) = before;
+            self.tabs.truncate(tabs);
+            self.spaces.truncate(spaces);
+            self.folders.retain(|folder| folder.id < next_folder);
+            self.notify("Could not save the spaces and tabs")?;
+            return Ok(false);
         }
         if self.panel != Some(Panel::Welcome) {
             self.hide_panel()?;
@@ -446,9 +490,8 @@ impl App {
         }
         self.render()?;
         self.refresh_settings()?;
-        // No event follows that would do this.
-        self.save_session(false);
-        self.notify(&format!("Added from Arc: spaces: {spaces}, tabs: {count}"))
+        self.notify(&format!("Added from Arc: spaces: {spaces}, tabs: {count}"))?;
+        Ok(true)
     }
 }
 
@@ -512,6 +555,26 @@ mod tests {
         ]);
         let names: Vec<_> = sources.iter().map(|source| &*source.name).collect();
         assert_eq!(names, ["Zen (a.default)", "Zen (b.default)", "Waterfox"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn tells_equal_profiles_in_two_folders_apart() {
+        let folder = folder("equal");
+        for profile in ["new/work.default", "old/work.default", "old/b.default"] {
+            fs::create_dir_all(folder.join(profile)).unwrap();
+            fs::write(folder.join(profile).join("places.sqlite"), "").unwrap();
+        }
+        let sources = find_sources(["old", "new"].map(|name| ("Zen", Kind::Firefox, folder.join(name))).into());
+        let named = |name: &str| sources.iter().filter(|source| source.name == name).count();
+        assert_eq!((sources.len(), named("Zen (b.default)")), (3, 1));
+        for place in ["new", "old"] {
+            let path = folder.join(place).join("work.default");
+            let source = sources.iter().find(|source| source.id() == path.to_string_lossy()).unwrap();
+            assert_eq!(source.path, path);
+            assert!(source.name.starts_with("Zen (work.default) in ") && source.name.ends_with(place), "{}", source.name);
+            assert_eq!(named(&source.name), 1);
+        }
         fs::remove_dir_all(folder).unwrap();
     }
 

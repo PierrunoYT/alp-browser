@@ -88,13 +88,13 @@
     if (folder !== null) $("sync-password").value = "";
     $("sync-state").textContent = problem ?? (folder === null ? "" : `Shares through ${folder}`);
   };
-  window.showBrowsers = names => {
-    $("other-browsers").hidden = !names.length;
-    $("other-browsers").lastElementChild.replaceChildren(...names.map(name => {
+  window.showBrowsers = browsers => {
+    $("other-browsers").hidden = !browsers.length;
+    $("other-browsers").lastElementChild.replaceChildren(...browsers.map(({ id, name }) => {
       const button = document.createElement("button");
       button.className = "text";
       button.textContent = name;
-      button.onclick = () => send("importFrom", name);
+      button.onclick = () => send("importFrom", id);
       return button;
     }));
   };

@@ -140,9 +140,11 @@ fn guessed_url(input: &str) -> Option<Url> {
         Host::Domain(domain) if domain == "localhost" || domain.ends_with(".localhost") => false,
         Host::Domain(domain) => {
             let labels: Vec<&str> = domain.trim_end_matches('.').split('.').collect();
+            // No top-level domain starts with a digit, but `8.5x11` and `3.5mm` have one there.
+            let is_tld = |label: &&str| label.len() > 1 && !label.as_bytes()[0].is_ascii_digit();
             let is_public = labels.len() > 1
                 && labels.iter().all(|label| !label.is_empty())
-                && labels.last().is_some_and(|tld| tld.len() > 1);
+                && labels.last().is_some_and(is_tld);
             if !is_public && !has_port {
                 return None;
             }
@@ -155,7 +157,8 @@ fn guessed_url(input: &str) -> Option<Url> {
     Some(url)
 }
 
-fn search(input: &str, engine: SearchEngine) -> Url {
+/// Where this engine, or the one that the text names, searches for the text.
+pub fn search(input: &str, engine: SearchEngine) -> Url {
     let (engine, query) = SearchEngine::named_in(input).unwrap_or((engine, input));
     let (address, parameter) = engine.address();
     Url::parse_with_params(address, [(parameter, query)]).expect("search URL is valid")
@@ -258,6 +261,9 @@ mod tests {
         check("rust", "https://duckduckgo.com/?q=rust");
         check("what is example.com", "https://duckduckgo.com/?q=what+is+example.com");
         check("3.14", "https://duckduckgo.com/?q=3.14");
+        check("8.5x11", "https://duckduckgo.com/?q=8.5x11");
+        check("3.5mm", "https://duckduckgo.com/?q=3.5mm");
+        check("12*3.55=", "https://duckduckgo.com/?q=12*3.55%3D");
         check("c++ & c#", "https://duckduckgo.com/?q=c%2B%2B+%26+c%23");
         check("me@example.com", "https://duckduckgo.com/?q=me%40example.com");
         check("etc...", "https://duckduckgo.com/?q=etc...");

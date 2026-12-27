@@ -50,17 +50,26 @@
       suggestions.append(hint);
     }
     if (result !== null) {
+      const [number, searchUrl] = result;
+      const line = (texts, press) => {
+        const item = document.createElement("li");
+        item.role = "option";
+        for (const text of texts) {
+          const part = document.createElement("span");
+          part.textContent = text;
+          item.append(part);
+        }
+        item.onclick = press;
+        return item;
+      };
       // Enter copies this, too, as long as the user has chosen nothing else.
-      const item = document.createElement("li");
-      item.role = "option";
-      item.title = "Copy the result";
-      for (const text of [`= ${result}`, "Enter copies the result"]) {
-        const part = document.createElement("span");
-        part.textContent = text;
-        item.append(part);
-      }
-      item.onclick = () => openAddress(typed);
-      suggestions.prepend(item);
+      const copy = line([`= ${number}`, "Enter copies the result"], () => openAddress(typed));
+      copy.title = "Copy the result";
+      // The user may have meant something else.
+      const searchItem = line([typed.trim(), "Search the web"], () => openAddress(searchUrl));
+      searchItem.id = "suggestion-search";
+      searchItem.dataset.url = searchUrl;
+      suggestions.prepend(copy, searchItem);
     }
     suggestions.hidden = !pages.length && !search && result === null;
     address.ariaExpanded = String(!suggestions.hidden);

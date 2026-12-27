@@ -63,6 +63,7 @@ impl App {
                 | Command::SpaceToFolder { .. }
         );
         let drags = matches!(command, Command::MoveTabs { .. });
+        let was_welcome = self.panel == Some(Panel::Welcome);
         // Already now, as a tab gets another ID when it moves to other logins.
         if drags {
             self.steps.start_drag(self.arrangement());
@@ -70,6 +71,10 @@ impl App {
             self.steps.start_move(self.arrangement());
         }
         let goes_on = self.execute(command);
+        // Whatever the user does to leave it. Addresses from outside and crashes do not come through here.
+        if was_welcome && self.panel != Some(Panel::Welcome) {
+            self.note_welcome(false);
+        }
         if drags || moves {
             self.steps.finish_move(&self.arrangement(), self.next_folder);
         }
@@ -728,7 +733,13 @@ impl App {
             Command::ZoomIn => self.zoom(zoom::larger)?,
             Command::ZoomOut => self.zoom(zoom::smaller)?,
             Command::ZoomReset => self.zoom(|_| 1.0)?,
-            Command::FocusAddress => self.focus_address()?,
+            Command::FocusAddress => {
+                // It covers the address bar.
+                if self.panel == Some(Panel::Welcome) {
+                    self.hide_panel()?;
+                }
+                self.focus_address()?;
+            }
             Command::ToggleFullscreen => {
                 self.fullscreen = !self.is_fullscreen();
                 self.page_fullscreen = false;
@@ -815,11 +826,12 @@ impl App {
             Command::AddNoteWithCapture(path) => self.add_note_with_capture(&path)?,
             Command::ShowNote(id) => self.show_note(&id)?,
             Command::SaveNote(note) => self.save_note(note)?,
+            Command::DiscardNote(id) => self.notes.discard(&id),
             Command::PreparePictures(prepares) => self.prepare_pictures(prepares),
             Command::AddPictureToNote { id, picture, width, height } => {
                 self.add_picture_to_note(&id, picture, width, height)?;
             }
-            Command::NoteFinished => return Ok(self.closing.is_none()),
+            Command::NoteFinished => return self.finish_notes(),
             Command::DeleteNote(id) => self.delete_note(&id)?,
             Command::UndoName(path) => self.undo_name(&path)?,
             Command::ShowDownload(path) => {
@@ -896,7 +908,7 @@ impl App {
                 }
             }
             Command::ImportBookmarks(bookmarks) => self.import_bookmarks(bookmarks)?,
-            Command::ImportFrom(name) => self.import_from(&name)?,
+            Command::ImportFrom(id) => self.import_from(&id)?,
             Command::ShareWithDevices { folder, password } => self.share_with_devices(&folder, password)?,
             Command::StopSharing => self.stop_sharing()?,
             Command::ExportBookmarks => self.export_bookmarks()?,
@@ -1000,7 +1012,9 @@ impl App {
                 let icons = self.send_icons(&pages.iter().map(icon).collect::<Vec<_>>())?;
                 pages.iter_mut().zip(icons).for_each(|(page, icon)| page.icon = icon);
                 let search = self.searches.named_like(&input);
-                let result = calculator::calculate(&input);
+                let engine = self.settings.get().search;
+                let result = calculator::calculate(&input)
+                    .map(|result| (result, address::search(input.trim(), engine).into()));
                 self.call_shell("suggest", &Suggestions { search, result, pages, input: input.clone() })?;
             }
             Command::ResizeSuggestions(height) => {

@@ -26,11 +26,12 @@
   #welcome .choice {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; width: auto; height: auto; min-height: 44px;
     padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bar); text-align: left; line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   #welcome .choice:hover:not(:disabled) { border-color: var(--accent); background: var(--bar); }
   #welcome .choice:is([aria-pressed=true], .done) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   #welcome .choice.done { opacity: 1; }
-  #welcome .choice small { color: var(--muted); font-size: 13px; }
+  #welcome .choice small { color: var(--muted); font-size: 13px; overflow-wrap: normal; }
   #welcome .places { grid-template-columns: 1fr 1fr; gap: 16px; }
   #welcome .places .choice { display: block; padding: 12px; }
   #welcome .places svg { display: block; width: 100%; margin-bottom: 10px; border-radius: 6px; }
@@ -53,7 +54,7 @@
     #welcome .logo svg { width: 64px; height: 64px; }
   }
 </style>
-<div id="welcome" role="dialog" aria-label="Welcome to Alp" hidden>
+<div id="welcome" role="dialog" aria-modal="true" aria-label="Welcome to Alp" hidden>
   {view}
   <main>
     <section>
@@ -112,7 +113,7 @@
   const [atTop, inSidebar] = welcome.querySelector(".places").children;
   // The place of the step that needs other browsers.
   const oldBrowsers = 1;
-  // The browsers that Alp has copied, and the one that it is reading.
+  // The IDs of the browsers that Alp has copied, and of the one that it is reading.
   const copied = new Set();
   let reading = null;
   let steps = [], step = 0;
@@ -135,10 +136,11 @@
   next.onclick = goOn;
   back.onclick = () => go(step - 1);
   skip.onclick = () => send("endWelcome");
-  welcome.onkeydown = event => {
-    if (event.key === "Escape") send("endWelcome");
-    else if (event.key === "Enter" && event.target.matches("h2")) goOn();
-  };
+  welcome.onkeydown = event => { if (event.key === "Enter" && event.target.matches("h2")) goOn(); };
+  // A click next to the buttons takes the keyboard out of the welcome.
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !welcome.hidden) send("endWelcome");
+  });
 
   function choice(text, press) {
     const button = document.createElement("button");
@@ -149,22 +151,23 @@
   }
   function showCopied() {
     for (const button of $("old-browsers").children) {
-      const { name } = button.dataset;
-      const state = name === reading ? "Copying…" : copied.has(name) ? "Copied" : "";
+      const { id } = button.dataset;
+      const state = id === reading ? "Copying…" : copied.has(id) ? "Copied" : "";
       button.querySelector("small").textContent = state;
-      button.classList.toggle("done", copied.has(name));
+      button.classList.toggle("done", copied.has(id));
       // Not `disabled`, which would take the keyboard away.
-      button.ariaDisabled = String(reading !== null || copied.has(name));
+      button.ariaDisabled = String(reading !== null || copied.has(id));
     }
   }
-  function copy(name) {
-    if (reading !== null || copied.has(name)) return;
-    reading = name;
+  function copy(id) {
+    if (reading !== null || copied.has(id)) return;
+    reading = id;
     showCopied();
-    send("importFrom", name);
+    send("importFrom", id);
   }
-  window.imported = isDone => {
-    if (isDone && reading !== null) copied.add(reading);
+  // Alp calls this once everything is saved, or has failed.
+  window.imported = isSaved => {
+    if (isSaved && reading !== null) copied.add(reading);
     reading = null;
     showCopied();
   };
@@ -196,9 +199,9 @@
         button.dataset.engine = engine;
         return button;
       }));
-      $("old-browsers").replaceChildren(...browsers.map(name => {
-        const button = choice(name, () => copy(name));
-        button.dataset.name = name;
+      $("old-browsers").replaceChildren(...browsers.map(({ id, name }) => {
+        const button = choice(name, () => copy(id));
+        button.dataset.id = id;
         button.append(document.createElement("small"));
         return button;
       }));

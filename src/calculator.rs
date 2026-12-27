@@ -40,14 +40,13 @@ pub fn calculate(input: &str) -> Option<String> {
     Some(if has_comma { result.replace('.', ",") } else { result })
 }
 
-/// Whether the text could also be something like `24/7`, `2026-12-27`, `555-1234` or `1920x1080`. These have no
+/// Whether the text could also be something like `24/7`, `120/80`, `2026-12-27`, `555-1234` or `8.5x11`. These have no
 /// spaces, and the same sign between all their numbers.
 fn is_ambiguous(sum: &str) -> bool {
-    let Some(sign) = sum.chars().find(|sign| "-−/÷xX×".contains(*sign)) else { return false };
+    let Some(sign) = sum.chars().find(|sign| "-−/xX×".contains(*sign)) else { return false };
     let parts: Vec<&str> = sum.split(sign).map(|part| part.strip_suffix('%').unwrap_or(part)).collect();
     let is_number = |part: &&str| {
-        part.starts_with(|digit: char| digit.is_ascii_digit())
-            && part.chars().all(|character| character.is_ascii_digit() || ".,".contains(character))
+        !part.is_empty() && part.chars().all(|character| character.is_ascii_digit() || ".,".contains(character))
     };
     if !parts.iter().all(is_number) {
         return false;
@@ -60,10 +59,12 @@ fn is_ambiguous(sum: &str) -> bool {
             let is_short = first.len() <= 2 && second.len() <= 2;
             number(first) <= number(second) || is_whole && (is_short || first.len() > 3 || second.len() > 3)
         }
-        ('/' | '÷', [first, second]) => {
+        ('/', [first, second]) => {
             let is_year = |part: &str| part.len() == 4 && (part.starts_with("19") || part.starts_with("20"));
-            is_whole && (first.len() <= 2 && second.len() <= 2 || is_year(first) || is_year(second))
+            is_whole && (first.len() <= 3 && second.len() <= 3 || is_year(first) || is_year(second))
         }
+        // A size.
+        ('x' | 'X' | '×', _) => true,
         _ => is_whole,
     }
 }
@@ -367,7 +368,7 @@ mod tests {
         check("1-0.9", "0.1");
         check("1.1*3", "3.3");
         check("10 / 4", "2.5");
-        check("100/3", "33.3333333333333");
+        check("100 / 3", "33.3333333333333");
         check("2/3+0", "0.666666666666667");
         check("1000000000000001 - 1000000000000000", "1");
         check("0*-1", "0");
@@ -409,8 +410,10 @@ mod tests {
             "555-1234", "1-800-555-0199", "+49 30 123456", "+1-202-555-0123", "030-123456", "089/1234567", "089 / 1234567",
             "(202) 555-0123", "0171 2345678",
             // Sizes and others.
-            "1920x1080", "4x4", "3x5x7", "0x10+1", "c++", "c++ & c#", "a+b", "x", "2x", "e^2", "1e5+1", "covid-19", "@bing 1+1",
-            "what is 2+2",
+            "1920x1080", "4x4", "3x5x7", "8.5x11", "3,5X5", "2.5×3.5", ".5x3", "10.5x5x2.5", "0x10+1", "c++", "c++ & c#",
+            "a+b", "x", "2x", "e^2", "1e5+1", "covid-19", "@bing 1+1", "what is 2+2",
+            // A blood pressure, an eyesight and a tire.
+            "120/80", "20/200", "205/55",
         ] {
             assert_eq!(calculate(text), None, "{text}");
         }
@@ -423,8 +426,15 @@ mod tests {
         check("12 - 5", "7");
         check("4 x 4", "16");
         check("1920x1080 =", "2073600");
+        check("8.5 x 11", "93.5");
+        check("8.5x11=", "93.5");
+        check("120 / 80", "1.5");
+        check("120/80=", "1.5");
         // Nobody writes a date or a phone number like this.
-        check("100/4", "25");
+        check("1000/8", "125");
+        check("100/1.5", "66.6666666666667");
+        check("100÷4", "25");
+        check("12*3.5", "42");
         check("100-30", "70");
         check("5.5-2.1", "3.4");
         check("4*4", "16");

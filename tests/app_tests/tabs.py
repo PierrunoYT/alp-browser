@@ -559,9 +559,13 @@ def test_calculates():
         check(seen("a", f"/result?is={result}"), "the result was not copied")
         app.go(url("a", "home"))
         wait_title("home")
-    # This could be anything, so it is searched.
-    app.go("24/7")
-    wait_for("the text was not searched", lambda: "https://duckduckgo.com/?q=24%2F7" in saved("session.json"))
+    # These could be anything, so they are searched. The arrow key leads to a search for a sum, too.
+    for text, query, suggestion in (("24/7", "24%2F7", False), ("120/80", "120%2F80", False),
+                                    ("8.5x11", "8.5x11", False), ("12+30", "12%2B30", True)):
+        app.go(text, suggestion)
+        # Alp saves the address before the site answers.
+        wait_for(f"{text} was not searched",
+                 lambda: f"https://duckduckgo.com/?q={query}" in saved("session.json"))
     app.start_anew()
 
 

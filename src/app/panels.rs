@@ -123,9 +123,8 @@ impl App {
     }
 
     pub fn hide_panel(&mut self) -> wry::Result<()> {
-        let Some(panel) = self.panel.take() else { return Ok(()) };
-        if panel == Panel::Welcome {
-            self.note_welcome(false);
+        if self.panel.take().is_none() {
+            return Ok(());
         }
         self.record_shortcut(false);
         self.show_pages()?;

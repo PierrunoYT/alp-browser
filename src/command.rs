@@ -395,7 +395,7 @@ pub enum Command {
     SetSearchEngine(SearchEngine),
     /// Adds the bookmarks from a file of another browser.
     ImportBookmarks(Vec<Bookmark>),
-    /// Takes over what the user has in the browser with this name.
+    /// Takes over what the user has in the browser with this ID.
     ImportFrom(String),
     /// Shares bookmarks, spaces and more with other devices through a folder.
     ShareWithDevices {
@@ -442,6 +442,8 @@ pub enum Command {
     AddNoteWithCapture(std::path::PathBuf),
     ShowNote(String),
     SaveNote(notes::Note),
+    /// Forgets what could not be saved of a note.
+    DiscardNote(String),
     /// Whether the toolbar is preparing pictures for a note.
     PreparePictures(bool),
     /// Adds a picture to a note that is not on screen anymore.
