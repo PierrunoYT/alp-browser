@@ -51,16 +51,14 @@ impl App {
         );
         if moves {
             // Already now, as a tab gets another ID when it moves to other logins.
-            self.steps.add(Step::Move(self.arrangement()));
+            self.steps.start_move(self.arrangement());
         }
-        self.closed_now = 0;
         let goes_on = self.execute(command);
-        if moves && matches!(self.steps.last(), Some(Step::Move(before)) if *before == self.arrangement()) {
-            self.steps.take();
+        if moves {
+            self.steps.finish_move(&self.arrangement(), self.next_folder);
         }
-        // The command bar runs commands from here, too, and nobody should count twice.
         let closed = std::mem::take(&mut self.closed_now);
-        if closed > 0 {
+        if !closed.is_empty() {
             self.steps.add(Step::Close(closed));
         }
         goes_on
@@ -575,8 +573,8 @@ impl App {
             }
             Command::CloseActiveTab => return self.close_for_user(self.active),
             Command::ReopenTab => {
-                self.steps.reopened();
-                self.reopen(1)?;
+                let closed = self.steps.take_closed();
+                self.reopen(closed.into_iter().collect())?;
             }
             Command::Undo => self.undo()?,
             Command::DuplicateTab(id) => {

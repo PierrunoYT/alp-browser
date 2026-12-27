@@ -11,6 +11,7 @@ use tao::window::CursorIcon;
 use crate::{
     App,
     platform::{self, Area},
+    session::SpaceId,
     split::{self, Side, Split},
     tab::TabId,
 };
@@ -147,8 +148,26 @@ impl App {
 
     /// Takes a tab out of its split. One tab alone is none anymore.
     pub fn leave_split(&mut self, id: TabId) {
-        self.splits.iter_mut().for_each(|split| split.remove(id));
-        self.splits.retain(|split| split.tabs.len() > 1);
+        split::leave(&mut self.splits, id);
+    }
+
+    /// Whether a tab shares the window with one of another space than this.
+    pub fn has_split_outside(&self, id: TabId, space: SpaceId) -> bool {
+        let is_outside = |other: &TabId| {
+            let other = self.position(*other).map(|index| &self.tabs[index]);
+            other.is_some_and(|other| !other.favorite && other.space != space)
+        };
+        self.split_of(id).is_some_and(|split| split.tabs.iter().any(is_outside))
+    }
+
+    /// Brings a split back with those of its tabs that can still be together.
+    pub fn bring_back_split(&mut self, mut split: Split) {
+        let tab = |id: &TabId| self.position(*id).map(|index| &self.tabs[index]);
+        let space = split.tabs.iter().filter_map(tab).find(|tab| !tab.favorite).map(|tab| tab.space);
+        let fits = |id: &TabId| tab(id).is_some_and(|tab| tab.favorite || Some(tab.space) == space);
+        let others: Vec<TabId> = split.tabs.iter().copied().filter(|id| !fits(id)).collect();
+        others.into_iter().for_each(|id| split.remove(id));
+        split::bring_back(&mut self.splits, split);
     }
 
     /// Changes the split on screen, if there is one. Gets the place of the active tab there, too.

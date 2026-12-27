@@ -138,7 +138,7 @@ impl App {
             }
         };
         let can_pin = self.session.is_some() && (tab.pinned || tab.save().is_some());
-        add(!self.closed_tabs.is_empty(), "Reopen closed tab", Command::ReopenTab);
+        add(self.steps.has_closed(), "Reopen closed tab", Command::ReopenTab);
         match self.steps.last() {
             Some(Step::Close(_)) => add(true, "Undo closing", Command::Undo),
             Some(Step::Move(_)) => add(true, "Undo moving", Command::Undo),

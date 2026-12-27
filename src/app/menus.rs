@@ -101,7 +101,7 @@ impl App {
             entry(other, !self.others(index, false).is_empty(), Command::CloseOtherTabs(id)),
             entry(right, !self.others(index, true).is_empty(), Command::CloseTabsToRight(id)),
             None,
-            entry("Reopen closed tab", !self.closed_tabs.is_empty(), Command::ReopenTab),
+            entry("Reopen closed tab", self.steps.has_closed(), Command::ReopenTab),
         ];
         if tab.pinned {
             let can_replace = tab.is_away() && tab.lasting_url().is_some();

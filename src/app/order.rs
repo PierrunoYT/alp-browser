@@ -8,7 +8,7 @@ use crate::{
     App,
     session::{FolderId, SpaceId},
     tab::{Tab, TabId},
-    undo::{Arrangement, Step, TabPlace},
+    undo::{Arrangement, Move, Step, TabPlace},
 };
 
 impl App {
@@ -94,22 +94,18 @@ impl App {
             space: tab.space,
             folder: tab.folder,
         };
-        Arrangement { tabs: self.tabs.iter().map(place).collect(), folders: self.folders.clone() }
+        let tabs = self.tabs.iter().map(place).collect();
+        Arrangement { tabs, folders: self.folders.clone(), splits: self.splits.clone() }
     }
 
-    /// Puts tabs and folders back to where they were. Tabs that are new since stay, and so do changes that have
-    /// nothing to do with their place.
-    fn arrange(&mut self, mut before: Arrangement) -> wry::Result<()> {
+    /// Puts tabs and folders back to where they were. Those that are new since stay, and so do changes that have
+    /// nothing to do with this.
+    fn arrange(&mut self, mut step: Move) -> wry::Result<()> {
         let has_space = |id: SpaceId| self.spaces.iter().any(|space| space.id == id);
-        before.folders.retain(|folder| has_space(folder.space));
-        before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);
-        for folder in &mut before.folders {
-            if let Some(now) = self.folders.iter().find(|now| now.id == folder.id) {
-                folder.open = now.open;
-                folder.name.clone_from(&now.name);
-            }
-        }
-        self.folders = std::mem::take(&mut before.folders);
+        step.before.folders.retain(|folder| has_space(folder.space));
+        step.before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);
+        self.folders = step.folders(std::mem::take(&mut self.folders));
+        let Move { before, moved, .. } = step;
 
         let active = self.tabs[self.active].id;
         let numbers = before.order(self.tabs.iter().map(|tab| tab.id));
@@ -120,26 +116,35 @@ impl App {
 
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
-            let mut has_moved = false;
-            if let Some(place) = before.place(tab.id) {
-                has_moved = tab.space != place.space;
+            let mut has_other_space = false;
+            let place = before.place(tab.id).filter(|place| moved.contains(&place.id));
+            if let Some(place) = place {
+                has_other_space = tab.space != place.space;
                 (tab.pinned, tab.favorite, tab.space) = (place.pinned, place.favorite, place.space);
                 (tab.home, tab.folder) = (place.home.clone(), place.folder);
             }
             let (space, folders) = (tab.space, &self.folders);
             tab.folder.take_if(|id| !folders.iter().any(|folder| (folder.id, folder.space) == (*id, space)));
-            if has_moved {
-                let id = tab.id;
-                // A split only has tabs of one space.
+            let (id, favorite) = (tab.id, tab.favorite);
+            // A split only has tabs of one space, besides favorites.
+            if has_other_space || !favorite && self.has_split_outside(id, space) {
                 self.leave_split(id);
-                self.use_logins_of_space(index)?;
             }
+        }
+        for split in before.splits {
+            self.bring_back_split(split);
+        }
+        for index in 0..self.tabs.len() {
+            self.use_logins_of_space(index)?;
         }
         // The user may have a look at another page in front of the tab.
         let main = self.behind_peek().unwrap_or(self.active);
         let tab = &self.tabs[main];
         if !tab.favorite && tab.space != self.space {
             return self.select(main);
+        }
+        for index in self.on_screen() {
+            self.wake(index)?;
         }
         self.show_pages()?;
         self.layout()?;
@@ -148,8 +153,8 @@ impl App {
 
     pub fn undo(&mut self) -> wry::Result<()> {
         match self.steps.take() {
-            Some(Step::Close(count)) => self.reopen(count),
-            Some(Step::Move(before)) => self.arrange(before),
+            Some(Step::Close(tabs)) => self.reopen(tabs),
+            Some(Step::Move(step)) => self.arrange(step),
             None => Ok(()),
         }
     }

@@ -105,7 +105,7 @@ impl App {
         if !is_name(name) {
             return self.notify("This is not a name on GitHub");
         }
-        let id = self.folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
+        let id = self.take_folder_number();
         let mut folder = Folder::new(id, self.space, format!("Pull requests of {name}"), None);
         folder.github = Some(name.to_owned());
         self.folders.push(folder);

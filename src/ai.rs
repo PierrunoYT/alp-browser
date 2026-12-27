@@ -397,7 +397,7 @@ impl App {
             if ids.len() < 2 {
                 continue;
             }
-            let folder = self.folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
+            let folder = self.take_folder_number();
             self.folders.push(Folder::new(folder, space, name, None));
             for id in ids {
                 if let Some(index) = self.position(id) {

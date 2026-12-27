@@ -13,6 +13,7 @@ use wry::WebView;
 use crate::{
     address, platform,
     session::{FolderId, SavedTab, SpaceId},
+    split::Split,
     start::{self, START},
 };
 
@@ -67,10 +68,22 @@ pub struct Tab {
 }
 
 /// A tab the user closed, and where it was.
+#[derive(Debug, PartialEq)]
 pub struct ClosedTab {
     pub id: TabId,
     pub index: usize,
     pub tab: SavedTab,
+    /// The split that it was in.
+    pub split: Option<Split>,
+}
+
+impl ClosedTab {
+    /// Notes that one of the tabs next to it has another ID now.
+    pub fn rename_in_split(&mut self, old: TabId, id: TabId) {
+        if let Some(split) = &mut self.split {
+            split.rename(old, id);
+        }
+    }
 }
 
 impl Tab {

@@ -10,6 +10,13 @@ use crate::{
 };
 
 impl App {
+    /// A folder that is gone does not give its number to another one, as closed tabs may still name it.
+    pub fn take_folder_number(&mut self) -> FolderId {
+        let id = self.next_folder;
+        self.next_folder += 1;
+        id
+    }
+
     /// Pins a tab in a new folder and lets the user name that.
     pub fn add_folder(&mut self, index: usize) -> wry::Result<()> {
         let tab = &self.tabs[index];
@@ -17,7 +24,7 @@ impl App {
             return Ok(());
         }
         let space = if tab.favorite { self.space } else { tab.space };
-        let id = self.folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
+        let id = self.take_folder_number();
         self.folders.push(Folder::new(id, space, "New folder".into(), None));
         self.bring_into(index, space)?;
         self.pin(index, false, Some(id))?;
@@ -54,10 +61,10 @@ impl App {
     }
 
     pub fn add_folder_inside(&mut self, parent: FolderId) -> wry::Result<()> {
-        let id = self.folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
         let Some(outer) = self.folders.iter_mut().find(|folder| folder.id == parent) else { return Ok(()) };
         outer.open = true;
         let space = outer.space;
+        let id = self.take_folder_number();
         self.folders.push(Folder::new(id, space, "New folder".into(), Some(parent)));
         session::arrange_folders(&mut self.folders);
         self.render()?;

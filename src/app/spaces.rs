@@ -247,11 +247,7 @@ impl App {
     pub fn bring_into(&mut self, index: usize, space: SpaceId) -> wry::Result<()> {
         self.tabs[index].space = space;
         let id = self.tabs[index].id;
-        let is_elsewhere = |other: &TabId| {
-            let other = self.position(*other).map(|index| &self.tabs[index]);
-            other.is_some_and(|other| !other.favorite && other.space != space)
-        };
-        if self.split_of(id).is_some_and(|split| split.tabs.iter().any(is_elsewhere)) {
+        if self.has_split_outside(id, space) {
             self.leave_split(id);
         }
         self.use_logins_of_space(index)

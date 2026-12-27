@@ -218,7 +218,7 @@ impl App {
                     count += self.add_items(items, space, folder, favorite, depth + 1);
                 }
                 Item::Folder { name, items } => {
-                    let id = self.folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
+                    let id = self.take_folder_number();
                     // One among others would fill the sidebar.
                     self.folders.push(Folder { open: depth == 0, ..Folder::new(id, space, name, folder) });
                     count += self.add_items(items, space, Some(id), false, depth + 1);

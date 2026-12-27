@@ -506,7 +506,7 @@ impl App {
         for name in names {
             let is_it = |folder: &&Folder| (folder.space, folder.parent, &folder.name) == (space, parent, name);
             let id = self.folders.iter().find(is_it).map(|folder| folder.id).unwrap_or_else(|| {
-                let id = self.folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
+                let id = self.take_folder_number();
                 self.folders.push(Folder::new(id, space, name.clone(), parent));
                 id
             });

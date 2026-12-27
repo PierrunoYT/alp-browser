@@ -85,7 +85,7 @@ use launch::{Handover, hand_over};
 use placement::{Moves, Placement, PlacementFile};
 use routes::Routes;
 use searches::Searches;
-use session::{Folder, SavedSplit, Session, SessionFile, Space, SpaceId};
+use session::{Folder, FolderId, SavedSplit, Session, SessionFile, Space, SpaceId};
 use settings::SettingsFile;
 use shell::{Offer, SHELL_PAGE};
 use shortcuts::Shortcuts;
@@ -223,16 +223,16 @@ struct App {
     keep_requests: Vec<platform::KeepRequest>,
     /// `shown_tabs` has the order on screen.
     tabs: Vec<Tab>,
-    /// The last one was closed last.
-    closed_tabs: Vec<ClosedTab>,
-    /// How many of them the current command has closed.
-    closed_now: usize,
+    /// What the current command has closed.
+    closed_now: Vec<ClosedTab>,
     steps: Steps,
     /// There is at least one.
     spaces: Vec<Space>,
     /// The one on screen.
     space: SpaceId,
     folders: Vec<Folder>,
+    /// The number of the next folder.
+    next_folder: FolderId,
     /// Whether spaces can have their own logins. Only the window that keeps its tabs knows the spaces of the user.
     has_own_logins: bool,
     /// The number of the next space.
@@ -433,12 +433,12 @@ impl App {
             #[cfg(windows)]
             keep_requests: Vec::new(),
             tabs: Vec::new(),
-            closed_tabs: Vec::new(),
-            closed_now: 0,
+            closed_now: Vec::new(),
             steps: Steps::default(),
             spaces: vec![Space::new(0, "Main".into())],
             space: 0,
             folders: Vec::new(),
+            next_folder: 0,
             has_own_logins,
             next_space: 1,
             deleted_spaces: Vec::new(),
@@ -546,6 +546,7 @@ impl App {
             app.spaces = spaces.clone();
             app.space = *space;
             app.folders = folders.clone();
+            app.next_folder = folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
             let tabs = tabs.iter().filter(|tab| restore_all || tab.pinned);
             // An empty tab is of no use next to the addresses to open, unless it is pinned.
             if urls.is_empty() || tabs.clone().any(|tab| !tab.url.is_empty() || tab.pinned) {

@@ -297,6 +297,11 @@ def test_shows_tabs_next_to_each_other():
     wait_for("the third page has another width", lambda: all(part(name, 3)() for name in ("left", "right", "third")))
     app.press("close tab")
     wait_for("the others did not take the room", lambda: part("left", 2)() and part("right", 2)())
+    app.press("reopen")
+    wait_for("the third page is not back in its place", lambda: all(part(name, 3)() for name in ("left", "right", "third")))
+    wait_title("third")
+    app.press("close tab")
+    wait_for("the others did not take the room again", lambda: part("left", 2)() and part("right", 2)())
     # Another tab is alone, and does not end the split.
     app.press("new tab")
     wait_title("New tab")

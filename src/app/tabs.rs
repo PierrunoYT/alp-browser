@@ -114,6 +114,7 @@ impl App {
         let known = splits.chain(self.last_tabs.values_mut()).chain(behind).chain(&mut self.recent);
         known.filter(|tab| **tab == old).for_each(|tab| *tab = id);
         self.steps.rename_tab(old, id);
+        self.closed_now.iter_mut().for_each(|tab| tab.rename_in_split(old, id));
     }
 
     /// Opens addresses that come from other programs, and shows the window.

@@ -12,9 +12,6 @@ use crate::{
     tab::{ClosedTab, TabId},
 };
 
-/// How many closed tabs can be reopened.
-const MAX_CLOSED_TABS: usize = 25;
-
 impl App {
     /// Selects the next tab of the space in place of the active one, or a new one if there is no other. Returns
     /// `false` if the window has no other tab and shows no other space.
@@ -60,20 +57,16 @@ impl App {
     /// Closes a tab for the user, who may want it back. Returns `false` once none are left.
     pub fn close_for_user(&mut self, index: usize) -> wry::Result<bool> {
         if let Some(tab) = self.tabs[index].save() {
-            if self.closed_tabs.len() == MAX_CLOSED_TABS {
-                self.closed_tabs.remove(0);
-            }
-            self.closed_tabs.push(ClosedTab { id: self.tabs[index].id, index, tab });
-            self.closed_now += 1;
+            let id = self.tabs[index].id;
+            self.closed_now.push(ClosedTab { id, index, tab, split: self.split_of(id).cloned() });
         }
         self.close(index)
     }
 
-    /// Opens the tabs again that the user closed last, and shows one of them.
-    pub fn reopen(&mut self, count: usize) -> wry::Result<()> {
+    /// Opens closed tabs again, starting with the last one, and shows one of them.
+    pub fn reopen(&mut self, mut closed: Vec<ClosedTab>) -> wry::Result<()> {
         let mut last = None;
-        let closed = self.closed_tabs.split_off(self.closed_tabs.len().saturating_sub(count));
-        for ClosedTab { id, index, tab } in closed.into_iter().rev() {
+        while let Some(ClosedTab { id, index, tab, split }) = closed.pop() {
             let index = index.min(self.tabs.len());
             let mut tab = self.factory.restore(&tab);
             // Its space or folder may be gone since.
@@ -82,11 +75,17 @@ impl App {
             }
             let (space, folders) = (tab.space, &self.folders);
             tab.folder.take_if(|id| !folders.iter().any(|folder| (folder.id, folder.space) == (*id, space)));
-            self.steps.rename_tab(id, tab.id);
-            last = Some(tab.id);
+            let new_id = tab.id;
+            self.steps.rename_tab(id, new_id);
+            closed.iter_mut().for_each(|tab| tab.rename_in_split(id, new_id));
+            last = Some(new_id);
             self.tabs.insert(index, tab);
             if index <= self.active {
                 self.active += 1;
+            }
+            if let Some(mut split) = split {
+                split.rename(id, new_id);
+                self.bring_back_split(split);
             }
         }
         match last.and_then(|id| self.position(id)) {

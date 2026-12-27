@@ -25,7 +25,7 @@ pub enum Side {
     Below,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Split {
     pub tabs: Vec<TabId>,
     /// Whether they are above each other rather than side by side.
@@ -57,6 +57,11 @@ impl Split {
             self.tabs.remove(place);
             self.shares.remove(place);
         }
+    }
+
+    /// Notes that a tab has another ID now.
+    pub fn rename(&mut self, old: TabId, id: TabId) {
+        self.tabs.iter_mut().filter(|tab| **tab == old).for_each(|tab| *tab = id);
     }
 
     /// Lets the tab at this place change with the one before or behind it.
@@ -115,6 +120,26 @@ impl Split {
     }
 }
 
+/// Takes a tab out of its split. One tab alone is none anymore.
+pub fn leave(splits: &mut Vec<Split>, id: TabId) {
+    splits.iter_mut().for_each(|split| split.remove(id));
+    splits.retain(|split| split.tabs.len() > 1);
+}
+
+/// Brings a split back in place of what is left of it. Tabs that share the window with others since then stay there.
+pub fn bring_back(splits: &mut Vec<Split>, mut split: Split) {
+    let is_elsewhere = |id: &TabId| {
+        let now = splits.iter().find(|now| now.tabs.contains(id));
+        now.is_some_and(|now| now.tabs.iter().any(|tab| !split.tabs.contains(tab)))
+    };
+    let elsewhere: Vec<TabId> = split.tabs.iter().copied().filter(is_elsewhere).collect();
+    elsewhere.into_iter().for_each(|id| split.remove(id));
+    if split.tabs.len() > 1 {
+        split.tabs.iter().for_each(|id| leave(splits, *id));
+        splits.push(split);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +182,24 @@ mod tests {
         // Not even with little room.
         split.move_gap(0, 10.0, 300.0);
         assert_eq!(sizes(&split, whole), [120, 480, 300]);
+    }
+
+    #[test]
+    fn brings_a_split_back() {
+        let split = |ids: &[TabId], stacked| Split::new(ids.to_vec(), stacked, (1..=ids.len()).map(|share| share as f64).collect());
+        // Two of three were left, or none.
+        for left in [vec![Split::new(vec![1, 2], false, Vec::new())], Vec::new()] {
+            let mut splits = left;
+            splits.push(split(&[8, 9], false));
+            bring_back(&mut splits, split(&[1, 2, 3], true));
+            assert_eq!(splits, [split(&[8, 9], false), split(&[1, 2, 3], true)]);
+        }
+        // The first one has gone to another tab since.
+        let mut splits = vec![split(&[1, 8], false)];
+        bring_back(&mut splits, split(&[1, 2], false));
+        assert_eq!(splits, [split(&[1, 8], false)]);
+        bring_back(&mut splits, split(&[1, 2, 3], true));
+        assert_eq!((splits.len(), &*splits[1].tabs, &*splits[1].shares), (2, &[2, 3][..], &[2.0, 3.0][..]));
     }
 
     #[test]
