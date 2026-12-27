@@ -613,7 +613,21 @@ def test_goes_on_after_a_popup_has_closed_itself():
     app.click_page()
     wait_title("brief")
     wait_title("opener")
-    wait_for("the tab is still there", lambda: len(json.loads(saved("session.json"))["tabs"]) == 1)
+    tabs = lambda: len(json.loads(saved("session.json"))["tabs"])
+    wait_for("the tab is still there", lambda: tabs() == 1)
+    # With the sidebar, Alp asks a page that plays something to let its video float.
+    app.press("sidebar")
+    app.go(url("a", "opener", link=url("a", "song", close=8000, audio=1), target="_blank"))
+    left, top, *_ = app.bounds()
+    # The first click opens the popup, and the second one starts its sound.
+    for title in ("opener", "song"):
+        wait_title(title)
+        time.sleep(0.5)
+        app.click(left + 500, top + TITLE_BAR + 100)
+    wait_for("the popup does not play", lambda: seen("a", "/audio?is=playing"))
+    wait_title("opener")
+    wait_for("the tab is still there", lambda: tabs() == 1)
+    app.start_anew()
 
 
 def test_changes_the_look_of_a_site():

@@ -122,8 +122,11 @@ impl App {
         let now: Vec<TabId> = self.on_screen().into_iter().map(|index| self.tabs[index].id).collect();
         if cfg!(not(target_os = "linux")) && self.has_spaces() && self.settings.get().float_videos {
             for id in before.iter().filter(|id| !now.contains(id)) {
-                if self.position(*id).is_some_and(|index| self.tabs[index].playing) {
-                    self.control_media(*id, Action::Leave)?;
+                // WebView2 refuses this for a page that has just closed itself, whose tab is about to go.
+                if self.position(*id).is_some_and(|index| self.tabs[index].playing)
+                    && let Err(error) = self.control_media(*id, Action::Leave)
+                {
+                    eprintln!("alp: cannot let a video float: {error}");
                 }
             }
         }
