@@ -151,7 +151,8 @@ impl App {
         add(can_pin, "New folder with this tab", Command::AddFolder(id));
         add(can_pin, "Change name and icon of this tab", Command::AskForTabName(None));
         add(tab.save().is_some(), "Duplicate tab", Command::DuplicateTab(None));
-        let split = self.split_of(id);
+        let base = self.split_base();
+        let split = self.shown_split(base);
         add(true, "Add a tab on the right (split view)", Command::AddToSplit(Side::Right));
         add(true, "Add a tab on the left (split view)", Command::AddToSplit(Side::Left));
         add(true, "Add a tab below (split view)", Command::AddToSplit(Side::Below));
@@ -161,9 +162,9 @@ impl App {
         add(split.is_some(), "Give this page more room", Command::ResizeInSplit { larger: true });
         add(split.is_some(), "Give this page less room", Command::ResizeInSplit { larger: false });
         add(split.is_some(), "Give all pages the same room", Command::EvenSplit);
-        add(split.is_some(), "Leave split view", Command::LeaveSplit(id));
-        add(split.is_some_and(|split| split.stacked), "Put split view side by side", Command::TurnSplit(id));
-        add(split.is_some_and(|split| !split.stacked), "Stack split view", Command::TurnSplit(id));
+        add(split.is_some(), "Leave split view", Command::LeaveSplit(base));
+        add(split.is_some_and(|split| split.stacked), "Put split view side by side", Command::TurnSplit(base));
+        add(split.is_some_and(|split| !split.stacked), "Stack split view", Command::TurnSplit(base));
         add(true, if tab.muted { "Unmute tab" } else { "Mute tab" }, Command::ToggleMute(None));
         add(true, "Mute all tabs", Command::MuteAll(true));
         add(self.tabs.iter().any(|tab| tab.muted), "Unmute all tabs", Command::MuteAll(false));
@@ -175,7 +176,7 @@ impl App {
         add(self.has_spaces(), "Copy this space to share", Command::ShareSpace);
         add(split.is_some(), "Copy this split view to share", Command::ShareSplit);
         add(true, "Close tab", Command::CloseActiveTab);
-        add(true, "Archive other tabs", Command::CloseOtherTabs(self.split_base()));
+        add(true, "Archive other tabs", Command::CloseOtherTabs(base));
         add(!self.folders.is_empty(), "Open all folders", Command::OpenAllFolders(true));
         add(!self.folders.is_empty(), "Close all folders", Command::OpenAllFolders(false));
         add(true, "Close all tabs that are not pinned", Command::CloseUnpinned);

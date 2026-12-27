@@ -131,7 +131,7 @@ impl App {
     }
 
     pub fn share_split(&self) -> wry::Result<()> {
-        let Some(split) = self.split_of(self.tabs[self.active].id) else { return Ok(()) };
+        let Some(split) = self.shown_split(self.split_base()) else { return Ok(()) };
         let pages = split.tabs.iter().zip(&split.shares).filter_map(|(id, share)| {
             Some((self.link(self.position(*id)?)?, *share))
         });

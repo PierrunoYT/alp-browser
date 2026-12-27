@@ -112,7 +112,7 @@ impl App {
             ]);
         }
         entries.push(None);
-        if let Some(split) = self.split_of(id) {
+        if let Some(split) = self.shown_split(id) {
             let turn = if split.stacked { "Put split view side by side" } else { "Stack split view" };
             entries.extend([
                 entry("Leave split view", true, Command::LeaveSplit(id)),

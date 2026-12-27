@@ -211,7 +211,7 @@ impl App {
         let name = if self.private { "Private - Alp" } else { "Alp" };
         self.factory.window.set_title(&format!("{title} - {name}"));
 
-        let beside = self.split_of(tab.id);
+        let beside = self.shown_split(self.split_base());
         let zoom = self.zoom_levels.get(&tab.url);
         let blocker = &self.factory.blocker;
         let web_page = tab.lasting_url().filter(|url| url.starts_with("http") && blocker.is_enabled());
