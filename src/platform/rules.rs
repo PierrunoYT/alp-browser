@@ -194,22 +194,32 @@ fn convert(
     let is_exception = |rule: &CbRule| matches!(rule.action.typ, CbType::IgnorePreviousRules);
     let (exceptions, rules): (Vec<_>, Vec<_>) = rules.into_iter().partition(is_exception);
     let mut sites = if types.loads_cosmetic_rules() { generic_hiding_exceptions(lists) } else { Vec::new() };
-    // WebKit cannot read IPv6 addresses here. The star includes the subdomains.
-    sites.extend(allowed_sites.iter().filter(|site| !site.starts_with('[')).map(|site| format!("*{site}")));
-    let last = (!sites.is_empty()).then(|| {
-        json!({
-            "trigger": { "url-filter": ".*", "if-domain": sites },
-            "action": { "type": "ignore-previous-rules" },
+    // WebKit cannot read IPv6 addresses as domains.
+    let (addresses, names): (Vec<_>, Vec<_>) = allowed_sites.iter().partition(|site| site.starts_with('['));
+    // The star includes the subdomains.
+    sites.extend(names.iter().map(|site| format!("*{site}")));
+    let pages: Vec<String> = addresses
+        .iter()
+        .map(|site| format!("^https?://{}", site.replace('[', r"\[").replace(']', r"\]")))
+        .collect();
+    let last: Vec<serde_json::Value> = [("if-domain", sites), ("if-top-url", pages)]
+        .into_iter()
+        .filter(|(_, pages)| !pages.is_empty())
+        .map(|(condition, pages)| {
+            json!({
+                "trigger": { "url-filter": ".*", condition: pages },
+                "action": { "type": "ignore-previous-rules" },
+            })
         })
-    });
+        .collect();
     if rules.is_empty() {
         return Some(Vec::new());
     }
-    let part = max.checked_sub(exceptions.len() + 1).filter(|part| *part > 0)?;
+    let part = max.checked_sub(exceptions.len() + last.len()).filter(|part| *part > 0)?;
     let to_json = |(index, rules): (usize, &[CbRule])| {
         let rules: Vec<&CbRule> = rules.iter().chain(&exceptions).collect();
         let mut json = serde_json::to_string(&rules).expect("rules are serializable");
-        if let Some(last) = &last {
+        for last in &last {
             json.truncate(json.len() - 1);
             json.push_str(&format!(",{last}]"));
         }
@@ -503,7 +513,9 @@ mod tests {
         for (rules, sites) in shared.iter().zip([r#"["*b.test"]"#, r#"["*a.test","*b.test"]"#]) {
             // The exception must be the last rule, as it only works on those before.
             assert_eq!(kinds(rules).last().unwrap(), "ignore-previous-rules");
-            assert!(rules.json.as_ref().unwrap().contains(&format!(r#""if-domain":{sites}"#)));
+            let json = rules.json.as_ref().unwrap();
+            assert!(json.contains(&format!(r#""if-domain":{sites}"#)));
+            assert!(json.contains(r#""if-top-url":["^https?://\\[::1\\]"]"#));
         }
 
         let compiled = [&["1".to_owned()], &*names(&own), &*names(&shared)].concat().join("\n");
