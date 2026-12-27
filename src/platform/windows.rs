@@ -28,7 +28,7 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, BasicAuthenticationRequestedEventHandler,
     ContainsFullScreenElementChangedEventHandler,
     DownloadStartingEventHandler, FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
-    HistoryChangedEventHandler,
+    HistoryChangedEventHandler, IsDefaultDownloadDialogOpenChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, ProcessFailedEventHandler, SaveFileSecurityCheckStartingEventHandler,
@@ -657,6 +657,17 @@ pub fn attach_tab(
             }));
             webview.add_SaveFileSecurityCheckStarting(&handler, &mut 0).is_ok()
         });
+        // WebView2 sometimes opens its window by itself when the tab of a download closes, and that takes the keyboard.
+        if asks && let Ok(webview) = webview.cast::<ICoreWebView2_9>() {
+            let handler = IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(|webview, _| {
+                let Some(webview) = webview else { return Ok(()) };
+                let webview = webview.cast::<ICoreWebView2_9>()?;
+                let mut is_open = BOOL::default();
+                webview.IsDefaultDownloadDialogOpen(&mut is_open)?;
+                if is_open.as_bool() { webview.CloseDefaultDownloadDialog() } else { Ok(()) }
+            }));
+            webview.add_IsDefaultDownloadDialogOpenChanged(&handler, &mut token)?;
+        }
         let (events, running, opening) = (proxy.clone(), hooks.downloads.clone(), hooks.opening.clone());
         webview.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
             &DownloadStartingEventHandler::create(Box::new(move |_, args| {
