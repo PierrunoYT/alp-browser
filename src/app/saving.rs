@@ -4,6 +4,8 @@
 
 //! Keeping the tabs and the place of the window for the next start, and copying links to the tabs.
 
+use std::borrow::Cow;
+
 use crate::{
     App, links,
     placement::{Moves, Place},
@@ -130,6 +132,7 @@ impl App {
         tabs.sort_by_key(|tab| self.group(tab));
         let saved = tabs.iter().filter_map(|tab| Some((tab.shown_name(), tab.save()?.url)));
         let saved: Vec<(&str, String)> = saved.filter(|(_, url)| !url.is_empty()).collect();
+        let saved: Vec<(&str, Cow<'_, str>)> = saved.iter().map(|(title, url)| (*title, self.to_copy(url))).collect();
         links::list(saved.iter().map(|(title, url)| (*title, &**url)))
     }
 

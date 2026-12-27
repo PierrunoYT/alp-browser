@@ -93,6 +93,8 @@ pub struct Settings {
     pub small_windows_after: Option<u32>,
     /// Whether links to other sites open as a preview in pinned tabs of the sidebar.
     pub peek_from_pinned: bool,
+    /// Whether to leave out the parts of an address that only track when the user copies it.
+    pub copy_without_trackers: bool,
     /// Whether Ctrl+Tab goes to the tab that was used last, with the sidebar.
     pub recent_tabs: bool,
     /// Whether a video goes on in a small window when the user leaves its tab, with the sidebar.
@@ -123,6 +125,7 @@ impl Default for Settings {
             small_windows: false,
             small_windows_after: Some(6),
             peek_from_pinned: true,
+            copy_without_trackers: true,
             recent_tabs: true,
             float_videos: true,
             developer_mode: false,

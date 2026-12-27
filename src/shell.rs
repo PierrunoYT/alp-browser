@@ -95,6 +95,7 @@ pub struct ShellSettings<'a> {
     pub small_windows: Option<bool>,
     pub small_windows_after: Option<u32>,
     pub peek_from_pinned: bool,
+    pub copy_without_trackers: bool,
     pub recent_tabs: bool,
     /// `None` if the web engine cannot do this.
     pub float_videos: Option<bool>,

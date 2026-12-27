@@ -198,6 +198,36 @@ def test_copies_the_address():
     check(seen("a", "/copied"), "the page did not come from the address")
 
 
+def test_copies_the_address_without_trackers():
+    app.start_anew()
+    address = url("a", "clean", part="1", utm_source="mail", fbclid="x", last="2")
+    # The other parameters stay as they are and in their order.
+    clean = url("a", "clean", part="1", last="2")
+    for wanted in (clean, address):
+        app.go(address)
+        wait_title("clean")
+        app.press("copy address")
+        time.sleep(0.5)
+        app.press("new tab")
+        wait_title("New tab")
+        requests.clear()
+        app.press("address")
+        time.sleep(0.5)
+        app.press("paste")
+        time.sleep(0.3)
+        app.script("key code 36") if MAC else app.key("Return")
+        wait_title("clean")
+        path = wanted.split(f":{PORT}")[1]
+        check([request[2] for request in seen("a", "/clean")] == [path], "another address was copied")
+        app.stop()
+        (app.profile / "settings.json").write_text('{"copy_without_trackers": false, "check_version": false}')
+        app.start()
+        wait_title("clean")
+        app.focus()
+        time.sleep(0.5)
+    app.start_anew()
+
+
 def test_shares_a_space():
     app.start_anew()
     app.press("sidebar")

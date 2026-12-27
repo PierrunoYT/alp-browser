@@ -100,6 +100,8 @@ pub enum Command {
     CopyAddress {
         markdown: bool,
     },
+    /// Whether to leave out the parts of an address that only track when copying it.
+    CopyWithoutTrackers(bool),
     /// Copies links to the tabs in a folder, or in the space on screen.
     CopyLinks(Option<FolderId>),
     /// Copies links to all tabs, by space and folder.

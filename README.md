@@ -67,6 +67,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Boosts.** Change the colors, the font or the look of a website for yourself, and share it as a text.
 - **One box for everything.** Type an address or a search. `@bing ferrets` uses another search engine once, and
   `@wikipedia ferrets` searches on Wikipedia right away. You can add your own searches.
+- **Clean links.** Addresses that you copy or share leave out what only tracks, such as `utm_source`.
 - **Zoom.** Alp keeps the size that you choose for a site.
 - **Captures.** Save an area of a page, what you see of it, or the whole page.
 

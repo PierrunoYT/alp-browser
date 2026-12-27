@@ -51,6 +51,7 @@ mod sqlite;
 mod sync;
 mod start;
 mod tab;
+mod trackers;
 mod undo;
 mod version;
 mod zoom;

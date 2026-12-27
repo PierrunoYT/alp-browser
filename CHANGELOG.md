@@ -25,6 +25,8 @@ The first version, for Windows, macOS and Linux.
 - One box for addresses and searches, with seven search engines. `@wikipedia ferrets` searches on a website right away,
   and you can add your own searches.
 - Ad blocking with the filter lists and scripts of uBlock Origin. You can also hide any part of a page.
+- Addresses that you copy or share leave out what only tracks, such as `utm_source` or `fbclid`. The settings can turn
+  this off.
 - Boosts, which change the colors, the font or the look of a website for you.
 - A button for each site, for its size, look, permissions, cookies and data.
 - Captures of an area, of what you see, or of a whole page.

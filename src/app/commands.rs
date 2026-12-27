@@ -482,12 +482,16 @@ impl App {
             Command::CopyAddress { markdown } => {
                 let tab = &self.tabs[self.active];
                 if let Some(url) = tab.lasting_url() {
+                    let url = self.to_copy(&url);
                     if markdown {
                         self.copy(&links::markdown(&tab.title, &url), "a link as Markdown")?;
                     } else {
                         self.copy(&url, "the address")?;
                     }
                 }
+            }
+            Command::CopyWithoutTrackers(without) => {
+                self.change_settings(|settings| settings.copy_without_trackers = without)?;
             }
             Command::CopyLinks(folder) => {
                 let is_wanted = |tab: &Tab| match folder {

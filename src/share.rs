@@ -100,7 +100,8 @@ fn link(tab: SavedTab) -> Option<Link> {
 
 impl App {
     fn link(&self, index: usize) -> Option<Link> {
-        link(self.tabs[index].save()?)
+        let link = link(self.tabs[index].save()?)?;
+        Some(Link { url: self.to_copy(&link.url).into_owned(), ..link })
     }
 
     /// The folders and tabs in a folder, or in the space itself.

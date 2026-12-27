@@ -62,6 +62,7 @@ impl App {
             small_windows: cfg!(not(target_os = "macos")).then(|| self.settings.get().small_windows),
             small_windows_after: self.settings.get().small_windows_after,
             peek_from_pinned: self.settings.get().peek_from_pinned,
+            copy_without_trackers: self.settings.get().copy_without_trackers,
             recent_tabs: self.settings.get().recent_tabs,
             float_videos: cfg!(not(target_os = "linux")).then(|| self.settings.get().float_videos),
             developer_mode: self.settings.get().developer_mode,

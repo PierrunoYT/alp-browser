@@ -50,6 +50,7 @@ it, never end the process yourself.
 |`src/bookmarks.rs`|Bookmarks|
 |`src/history.rs`|Visited pages, and suggestions for the address bar|
 |`src/links.rs`|Links as Markdown|
+|`src/trackers.rs`|Copying addresses without what only tracks|
 |`src/placement.rs`|Keeping the size and place of the window|
 |`src/settings.rs`|Settings, except for those of the ad blocker|
 |`src/version.rs`|Looking for a new version|
