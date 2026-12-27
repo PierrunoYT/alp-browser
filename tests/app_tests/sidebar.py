@@ -375,6 +375,13 @@ def test_keeps_pinned_tabs_on_their_site():
     check(width_of("other") < full - 80, "the page is not in front of the pinned one")
     app.press("close tab")
     wait_title("list")
+    # A link in a frame stays there.
+    app.go(url("a", "outer", size=1, frame=url("b", "inner", link=url("shop", "framed"))))
+    wait_title("outer")
+    app.click(left + width - 200, top + TITLE_BAR + 150)
+    wait_for("the link in the frame did not open", lambda: seen("shop", "/framed"))
+    time.sleep(1)
+    check(app.title().startswith("outer"), "the link in the frame opened in front of the pinned page")
     # An address that somebody types may go anywhere.
     app.go(url("b", "typed", size=1))
     wait_title("typed")

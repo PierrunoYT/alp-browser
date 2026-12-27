@@ -673,17 +673,23 @@ pub fn attach_tab(
             let (Some(page), Some(url)) = (webview.uri(), request.uri()) else { return false };
             let held = gdk::ModifierType::from_bits_truncate(action.modifiers());
             // WebKit decides about other addresses, such as those of files, which websites must not open.
-            if action.navigation_type() == NavigationType::LinkClicked
+            let can_peek = action.navigation_type() == NavigationType::LinkClicked
                 && (url.starts_with("https://") || url.starts_with("http://"))
-                && (held.contains(gdk::ModifierType::SHIFT_MASK) || frame_blocker.leaves_pinned(id, &url))
-                && !held.contains(gdk::ModifierType::CONTROL_MASK)
-            {
+                && !held.contains(gdk::ModifierType::CONTROL_MASK);
+            if can_peek && held.contains(gdk::ModifierType::SHIFT_MASK) {
                 decision.ignore();
                 let _ = events.send_event(UserEvent::PeekAt(id, url.into()));
                 return true;
             }
             // Also called for the page itself, which starts over with its own script.
             add_scripts(&frame_content, &frame_blocker, &page, &url);
+            if can_peek && frame_blocker.leaves_pinned(id, &url) {
+                let events = events.clone();
+                peek_unless_in_frame(webview, decision, move || {
+                    let _ = events.send_event(UserEvent::PeekAt(id, url.into()));
+                });
+                return true;
+            }
 
             // WebKitGTK does not tell whether this is for the page or for a frame. It gives the tab the
             // address beforehand if Alp asked for it.
@@ -774,6 +780,26 @@ fn show_page_error(webview: &webkit2gtk::WebView, url: &str, reason: &str) {
     let page = url::Url::parse(url).ok();
     let host = page.as_ref().and_then(|page| page.host_str()).unwrap_or(url);
     webview.load_alternate_html(&error_page(host, reason), url, Some(url));
+}
+
+/// Leaves links in a frame to that frame, and calls `peek` instead of following others. WebKitGTK does not tell
+/// where a link is.
+fn peek_unless_in_frame(webview: &webkit2gtk::WebView, decision: &PolicyDecision, peek: impl FnOnce() + 'static) {
+    // A click gives the link the focus. For the page, its frame has that then.
+    let script = "{
+        let focused = document.activeElement;
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        if (focused instanceof HTMLIFrameElement || focused instanceof HTMLFrameElement) throw 0;
+    }";
+    let decision = decision.clone();
+    webview.evaluate_javascript(script, Some(WORLD), None, gio::Cancellable::NONE, move |on_page| {
+        if on_page.is_ok() {
+            decision.ignore();
+            peek();
+        } else {
+            decision.use_();
+        }
+    });
 }
 
 /// Follows a link without the parameters that only serve tracking. If the link may be in a frame, it stays as
