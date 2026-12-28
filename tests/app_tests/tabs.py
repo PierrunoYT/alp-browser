@@ -429,7 +429,7 @@ def test_lets_unused_tabs_sleep():
     app.press("mute")
     popup = url("b", "popup", talk=1, tick=1)
     with_input = {"typed": {"draft": 1}, "hidden": {"draft": "hidden"}, "searched": {"draft": "search"},
-                  "framed": {"frame": frame}}
+                  "emptied": {"draft": "emptied"}, "chosen": {"draft": "chosen"}, "framed": {"frame": frame}}
     for name, query in (*with_input.items(), ("opener", {"popup": popup}), ("active", {})):
         app.press("new tab")
         wait_title("New tab")

@@ -29,9 +29,12 @@
     || field.getClientRects().length > 0 && !isSearch(field);
   const holdsInput = field => {
     if (field.localName === "select") {
-      const chosen = [...field.options].filter(option => option.defaultSelected);
-      return field.multiple ? [...field.options].some(option => option.selected !== option.defaultSelected)
-        : field.selectedIndex > 0 && field.options[field.selectedIndex] !== chosen.at(-1);
+      const options = [...field.options];
+      if (used.has(field)) return true;
+      if (field.multiple) return options.some(option => option.selected !== option.defaultSelected);
+      // Without a choice of the page, the first one that the user can choose is there from the start.
+      const original = options.filter(option => option.defaultSelected).at(-1) ?? options.find(option => !option.disabled);
+      return field.selectedIndex >= 0 && options[field.selectedIndex] !== original;
     }
     if (field.localName !== "input" && field.localName !== "textarea") {
       // For WebKit, nobody can edit what is hidden, so only the attribute tells.
@@ -40,7 +43,10 @@
     if (field.disabled || field.readOnly) return false;
     if (["checkbox", "radio"].includes(field.type)) return field.checked !== field.defaultChecked;
     if (field.type === "file") return field.files.length > 0;
-    if (["text", "textarea", "search", "email", "tel", "url", "password"].includes(field.type)) return field.value.trim() !== "" && isEdited(field);
+    if (["text", "textarea", "search", "email", "tel", "url", "password"].includes(field.type)) {
+      // Chats empty their field after sending, but one that had a text from the start was emptied by the user.
+      return field.value.trim() !== "" ? isEdited(field) : field.defaultValue.trim() !== "" && !isSearch(field);
+    }
     return !["button", "submit", "reset", "image", "hidden"].includes(field.type) && field.value !== field.defaultValue;
   };
   // A call, or what the user has not heard to its end.

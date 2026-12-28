@@ -199,6 +199,9 @@ class Server(BaseHTTPRequestHandler):
                 "hidden": '<div hidden><p contenteditable>ferret</p></div>',
                 "search": '<input type="search" style="display: block; width: 100%; height: 300px" '
                           'oninput="defaultValue = value; document.title = value">',
+                "emptied": '<textarea id="draft">ferret</textarea><script>draft.value = "";</script>',
+                "chosen": '<select id="draft"><option>A</option><option selected>B</option></select>'
+                          '<script>draft.selectedIndex = 0;</script>',
             }.get(query["draft"], '<textarea id="draft"></textarea><script>draft.value = "ferret";</script>')
         if "keep" in query:
             # Tells what the site has kept from the visit before, and by which page.
