@@ -40,6 +40,10 @@ impl App {
     /// Changes the size of the pages of a site.
     fn set_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {
         self.save_zoom(url, zoom)?;
+        // What the wheel has led to before does not count anymore.
+        #[cfg(windows)]
+        self.wheel_rests
+            .retain(|(id, ..)| !self.tabs.iter().any(|tab| tab.id == *id && zoom::same_site(&tab.url, url)));
         for tab in &self.tabs {
             if zoom::same_site(&tab.url, url) {
                 self.apply_zoom(tab)?;
