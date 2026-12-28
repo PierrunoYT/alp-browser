@@ -133,10 +133,11 @@ fn exchange(kept: &Kept, write: bool, known: &Stamps) -> io::Result<Answer> {
         match read() {
             Ok(None) => {}
             Ok(Some((stamp, Some(records)))) => {
-                answer.others.push(records);
-                if stamp.0.elapsed().is_ok_and(|age| age > SETTLED) {
+                // What is too far in the future now counts later, so the file has to be read again.
+                if stamp.0.elapsed().is_ok_and(|age| age > SETTLED) && !records.is_ahead(unix_time()) {
                     answer.stamps.insert(path, stamp);
                 }
+                answer.others.push(records);
             }
             // It is read again the next time, as the service of the folder may not have finished with it.
             Ok(Some((_, None))) => answer.other_password = true,
@@ -848,6 +849,16 @@ mod tests {
         let answer = exchange(&two, true, &Stamps::new()).unwrap();
         // Files that have not changed are not read again.
         assert!(exchange(&two, false, &answer.stamps).unwrap().others.is_empty());
+        // Unless something in them was too far in the future.
+        let mut early = one.clone();
+        early.records.note(&BTreeMap::new(), &mut Behind::new(), unix_time() + 48 * 60 * 60);
+        early.publish().unwrap();
+        let file = fs::File::options().write(true).open(folder.join("one.alp-sync")).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(60)).unwrap();
+        drop(file);
+        let answer = exchange(&two, false, &Stamps::new()).unwrap();
+        assert!(answer.others == [early.records] && answer.stamps.is_empty());
+        one.publish().unwrap();
         let stranger = exchange(&device("three", "ferret 2"), false, &Stamps::new()).unwrap();
         assert!(stranger.others.is_empty() && stranger.other_password);
 
