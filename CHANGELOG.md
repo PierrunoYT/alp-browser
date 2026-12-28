@@ -10,6 +10,7 @@ Notable changes to Alp are listed here. The format follows
 
 - On Windows, changing the size of two pages next to each other with the mouse wheel, one right after the other, keeps
   both sizes when you open the next page.
+- On Windows, the open tab no longer gets lost if you close Alp just after it has started.
 - On macOS and Linux, a tab no longer goes to sleep when you have emptied a text on its page or chosen the first entry of
   a list, which was lost then.
 - Pinning a tab while it moves to another window keeps it.

@@ -107,6 +107,10 @@ impl Tab {
         let Some(Page { webview, .. }) = &self.page else { return };
         // Fails after a crash, and in WKWebView until a page starts loading.
         let Ok(url) = webview.url() else { return };
+        // WebView2 also tells of the empty page that every tab begins with. Alp would forget the tab if it closed then.
+        if url == "about:blank" && self.url.is_empty() && self.pending.as_ref().is_some_and(|pending| *pending != url) {
+            return;
+        }
         // While loading, WebKit gives the address of the next page, with the previous one still on
         // screen. Only accept what that page could also show with `history.pushState`.
         #[cfg(not(windows))]

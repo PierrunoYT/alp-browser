@@ -39,7 +39,8 @@ impl App {
                 if let Some(index) = self.position(id) {
                     let tab = &mut self.tabs[index];
                     tab.update_url();
-                    tab.pending = None;
+                    // Until the first page is there, only this knows its address.
+                    tab.pending.take_if(|_| !tab.url.is_empty());
                     #[cfg(windows)]
                     if self.tabs[index].loading {
                         self.apply_zoom(&self.tabs[index])?;
@@ -70,6 +71,11 @@ impl App {
                     tab.loading = loading;
                     if !loading {
                         tab.pending = None;
+                        // The first page may have become a download, which leaves the tab empty.
+                        #[cfg(windows)]
+                        if tab.url.is_empty() {
+                            tab.update_url();
+                        }
                         #[cfg(not(windows))]
                         {
                             tab.update_url();
