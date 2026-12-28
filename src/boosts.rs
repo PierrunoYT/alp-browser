@@ -49,8 +49,15 @@ pub enum Font {
     #[default]
     Own,
     Sans,
+    /// Wide letters that are easy to tell apart.
+    Clear,
+    Friendly,
+    Narrow,
     Serif,
+    Book,
     Mono,
+    Typewriter,
+    Handwriting,
 }
 
 impl Boost {
@@ -79,9 +86,16 @@ impl Boost {
         }
         let font = match self.font {
             Font::Own => None,
+            // Those that come with Windows and macOS, and then what Linux often has.
             Font::Sans => Some("system-ui, sans-serif"),
+            Font::Clear => Some("Verdana, \"DejaVu Sans\", sans-serif"),
+            Font::Friendly => Some("\"Trebuchet MS\", Ubuntu, \"Noto Sans\", sans-serif"),
+            Font::Narrow => Some("\"Arial Narrow\", \"Liberation Sans Narrow\", \"DejaVu Sans Condensed\", sans-serif"),
             Font::Serif => Some("Georgia, \"Times New Roman\", serif"),
+            Font::Book => Some("\"Palatino Linotype\", Palatino, \"URW Palladio L\", P052, serif"),
             Font::Mono => Some("Consolas, ui-monospace, monospace"),
+            Font::Typewriter => Some("\"Courier New\", Courier, \"Liberation Mono\", monospace"),
+            Font::Handwriting => Some("\"Segoe Print\", \"Bradley Hand\", \"Comic Neue\", \"Comic Sans MS\", cursive"),
         };
         if let Some(font) = font {
             // Many sites have a font whose letters are icons.

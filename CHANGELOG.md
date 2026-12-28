@@ -41,7 +41,7 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 - Ad blocking with the filter lists and scripts of uBlock Origin. You can also hide any part of a page.
 - Clean links. Addresses that you copy or share leave out what only tracks, such as `utm_source`.
 - Links that go to a quote on a page. Select some text, and choose "Copy link to the selected text".
-- Boosts, which change the colors, the font or the look of a website for you.
+- Boosts, which change the colors, the font or the look of a website for you. There are nine fonts to choose from.
 - A button for each site, for its size, look, permissions, cookies and data.
 - Captures of an area, of what you see, or of a whole page.
 - Search in the page, zoom that Alp keeps for each site, printing, fullscreen and developer tools.
