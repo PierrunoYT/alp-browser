@@ -35,17 +35,40 @@ impl App {
 
     /// Changes the size of the pages of a site. This includes the tab where the user turned the mouse wheel:
     /// WebView2 would otherwise go back to the size before when that loads another page.
-    pub fn set_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {
-        if let Err(error) = self.zoom_levels.set(url, zoom) {
-            eprintln!("alp: cannot save the zoom level: {error}");
-            self.notify("Could not save the size of this site")?;
-        }
+    fn set_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {
+        self.save_zoom(url, zoom)?;
         for tab in &self.tabs {
             if zoom::same_site(&tab.url, url) {
                 self.apply_zoom(tab)?;
             }
         }
         self.render()
+    }
+
+    /// Follows the mouse wheel in a tab.
+    #[cfg(windows)]
+    pub fn follow_zoom(&mut self, id: TabId, url: &str, zoom: f64) -> wry::Result<()> {
+        self.save_zoom(url, zoom)?;
+        for tab in &self.tabs {
+            // A fast wheel has gone on while this was saved. Its next event tells where to.
+            let has_gone_on = tab.id == id
+                && match &tab.page {
+                    Some(page) => (platform::zoom(&page.webview)? - zoom).abs() >= 0.001,
+                    None => false,
+                };
+            if zoom::same_site(&tab.url, url) && !has_gone_on {
+                self.apply_zoom(tab)?;
+            }
+        }
+        self.render()
+    }
+
+    fn save_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {
+        if let Err(error) = self.zoom_levels.set(url, zoom) {
+            eprintln!("alp: cannot save the zoom level: {error}");
+            self.notify("Could not save the size of this site")?;
+        }
+        Ok(())
     }
 
     /// Gives a tab the size that the user has chosen for the site on screen.

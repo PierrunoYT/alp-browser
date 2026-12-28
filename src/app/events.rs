@@ -117,7 +117,7 @@ impl App {
                     let is_reset = *loading && is(page.zoom.get());
                     if !is_reset && !is(self.zoom_levels.get(url)) {
                         let url = url.clone();
-                        self.set_zoom(&url, zoom)?;
+                        self.follow_zoom(id, &url, zoom)?;
                     }
                 }
             }
