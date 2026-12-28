@@ -359,6 +359,9 @@ struct App {
     moves: Moves,
     /// When to save the placement, after the window has moved or changed its size.
     placement_due: Option<Instant>,
+    /// The tab where the user turns the mouse wheel to change the size, and when that counts as over.
+    #[cfg(windows)]
+    wheel_rests: Option<(TabId, Instant)>,
     /// When to show the titles that have changed.
     titles_due: Option<Instant>,
     icons: Icons,
@@ -579,6 +582,8 @@ impl App {
             placement,
             moves: Moves::default(),
             placement_due: None,
+            #[cfg(windows)]
+            wheel_rests: None,
             titles_due: None,
             icons: Icons::open(&folder, private),
             icons_due: None,

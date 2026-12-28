@@ -26,6 +26,10 @@ const BOOKMARKS_BAR_HEIGHT: f64 = 34.0;
 const FULLSCREEN_NOTE: Duration = Duration::from_secs(4);
 const FULLSCREEN_NOTE_HEIGHT: f64 = 44.0;
 
+/// How long the mouse wheel must rest until Alp sets the size that it has led to.
+#[cfg(windows)]
+const WHEEL_REST: Duration = Duration::from_millis(400);
+
 impl App {
     /// Changes the size of the pages of the site in the active tab.
     pub fn zoom(&mut self, change: impl Fn(f64) -> f64) -> wry::Result<()> {
@@ -33,8 +37,7 @@ impl App {
         self.set_zoom(&url, change(self.zoom_levels.get(&url)))
     }
 
-    /// Changes the size of the pages of a site. This includes the tab where the user turned the mouse wheel:
-    /// WebView2 would otherwise go back to the size before when that loads another page.
+    /// Changes the size of the pages of a site.
     fn set_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {
         self.save_zoom(url, zoom)?;
         for tab in &self.tabs {
@@ -50,17 +53,27 @@ impl App {
     pub fn follow_zoom(&mut self, id: TabId, url: &str, zoom: f64) -> wry::Result<()> {
         self.save_zoom(url, zoom)?;
         for tab in &self.tabs {
-            // A fast wheel has gone on while this was saved. Its next event tells where to.
-            let has_gone_on = tab.id == id
-                && match &tab.page {
-                    Some(page) => (platform::zoom(&page.webview)? - zoom).abs() >= 0.001,
-                    None => false,
-                };
-            if zoom::same_site(&tab.url, url) && !has_gone_on {
+            if tab.id != id && zoom::same_site(&tab.url, url) {
                 self.apply_zoom(tab)?;
             }
         }
+        // Setting the size now would undo how far a fast wheel has got meanwhile.
+        self.wheel_rests = Some((id, Instant::now() + WHEEL_REST));
         self.render()
+    }
+
+    /// Sets the size that the mouse wheel has led to. WebView2 would otherwise go back to the one before when the tab
+    /// loads another page.
+    #[cfg(windows)]
+    pub fn keep_wheel_zoom(&mut self) -> wry::Result<()> {
+        let Some(tab) = self.wheel_rests.take().and_then(|(id, _)| self.position(id)).map(|index| &self.tabs[index])
+        else {
+            return Ok(());
+        };
+        let Some(page) = &tab.page else { return Ok(()) };
+        // Otherwise, the wheel has gone on, and its next event is on the way.
+        let is_there = (platform::zoom(&page.webview)? - self.zoom_levels.get(&tab.url)).abs() < 0.001;
+        if is_there { self.apply_zoom(tab) } else { Ok(()) }
     }
 
     fn save_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {

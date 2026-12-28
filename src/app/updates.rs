@@ -71,6 +71,16 @@ impl App {
             Some(due) => next = next.min(due),
             None => {}
         }
+        #[cfg(windows)]
+        match self.wheel_rests {
+            Some((_, due)) if due <= Instant::now() => {
+                if let Err(error) = self.keep_wheel_zoom() {
+                    eprintln!("alp: {error}");
+                }
+            }
+            Some((_, due)) => next = next.min(due),
+            None => {}
+        }
         match self.titles_due {
             Some(due) if due <= Instant::now() => {
                 if let Err(error) = self.show_titles() {
