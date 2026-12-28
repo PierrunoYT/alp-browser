@@ -4,20 +4,7 @@ Notable changes to Alp are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Changed
-
-- The start page shows only the eight bookmarks that you use most. Before, many bookmarks covered the whole page.
-- Alp starts with the sidebar when you use it for the first time. The welcome still lets you choose tabs at the top, and
-  nothing changes if you already use Alp.
-
-### Fixed
-
-- Alp now finds the spaces and tabs of Arc if its file also contains an old, empty space. Before, you only got that one.
-- Groups of tabs in Arc come along as folders. Before, their tabs were missing.
-
-## [1.0.0] - 2026-12-28
+## [0.1.0] - 2026-12-28
 
 Alp is a small, open-source browser built in Rust. It blocks ads and trackers from the start, keeps your history on your
 computer, and sorts your tabs into spaces. This is the first version, for Windows, macOS and Linux.
@@ -26,8 +13,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 
 - Tabs that you can move, duplicate, pin, mute, rename and reopen, with the icons of their websites. They come back at
   the next start.
-- A sidebar in place of the bars at the top, with favorites, folders inside folders, and spaces with their own name,
-  icon and colors. A space can have its own cookies and logins.
+- A sidebar with favorites, folders inside folders, and spaces with their own name, icon and colors. A space can have
+  its own cookies and logins. If you prefer your tabs at the top, choose that at the first start or in the settings.
 - A command bar that finds tabs, bookmarks, visited pages and everything that Alp can do.
 - Split view with up to four pages. Drag a tab over the page to put it there.
 - Previews of links in front of the page you are on, and a card for the tab that the mouse rests on. It has the whole
@@ -63,7 +50,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 
 ### More than pages
 
-- Bookmarks, history and downloads, with a search. They stay on your computer.
+- Bookmarks, history and downloads, with a search. They stay on your computer. A new tab shows the bookmarks that you
+  use most.
 - Notes with texts, pictures and links.
 - Your next event in the sidebar, with a button to join its call, and folders with the pull requests of somebody on
   GitHub.
