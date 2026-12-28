@@ -83,6 +83,7 @@ it, never end the process yourself.
 |`src/library.rs`|The lists of captures and of all tabs|
 |`src/naming.rs`|Better names for downloads from the language model|
 |`src/notes.rs`, `src/notes.html`|Notes. The page is a part of `shell.html`|
+|`src/summaries.rs`|What is behind a link, from the language model|
 |`src/start.rs`|Building the start page|
 |`src/welcome.rs`, `src/welcome.html`|Setting Alp up at its first start. The page is a part of `shell.html`|
 |`src/shell.html`, `src/shell/`|Tab strip or sidebar, toolbar and lists. `shell.rs` puts the parts together|
@@ -110,9 +111,9 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
 - **Never create or drop a webview inside a WebView2 callback.** It can deadlock. Send a `UserEvent`
   and do the work in the event loop.
 - **Never act on what a language model answers**, other than showing it as text, or naming and sorting tabs when the
-  user asks for that. If the user has turned that on, it can also give a file that Alp has just downloaded another
-  name. `naming.rs` makes sure that this is only a name, in the same folder, with the same ending, and that the user can
-  undo it. Pages can contain instructions for it.
+  user asks for that or has turned it on for pinned ones. If the user has turned that on, it can also give a file that
+  Alp has just downloaded another name. `naming.rs` makes sure that this is only a name, in the same folder, with the
+  same ending, and that the user can undo it. Pages can contain instructions for it.
 - **Never install an update without a click of the user, or one that is not verified.** `update.rs` compares the SHA-256
   that GitHub names, and on macOS, `update_macos.rs` only takes apps signed by the same team as the running one. The names
   of the packages in a release must stay as they are, as installed copies look for them.

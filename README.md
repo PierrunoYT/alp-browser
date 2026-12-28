@@ -99,12 +99,14 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 ### More than pages
 
 - **Private windows** forget their pages, cookies and logins when you close them.
-- **Notes** hold texts, pictures and links that you can move as you like.
+- **Notes** hold texts, pictures and links that you can move as you like, and you can draw on them.
 - **Calendar.** The sidebar shows your next event, with a button to join its call.
 - **Player.** Control what plays in other tabs. On Windows and macOS, a video goes on in a small window.
 - **Live folders** show the pull requests of somebody on GitHub.
-- **Your own language model.** Ask about a page, or let it sort and name your tabs. It can also give downloads better
-  names, which you can undo. This is off until you choose a service, or a model on your computer.
+- **Your own language model.** Ask about a page, or anything else in the command bar, or let it sort and name your tabs. If
+  you turn that on, it also gives short names to tabs that you pin and better names to downloads, and tells what is behind
+  a link while you hold Shift and rest the mouse on it. All of this is off until you choose a service, or a model on your
+  computer.
 - **Extensions, on Windows.** Add them from the Chrome Web Store or Edge Add-ons. Those that need the tabs or buttons of
   Chrome may not work.
 
@@ -225,6 +227,8 @@ Besides the websites that you open:
 | Your calendar | Every ten minutes with the sidebar, and otherwise when you rest on the tab of a calendar | Remove the calendar |
 | mail.google.com, with the login of the page | You rest on a pinned tab with Gmail, for its unread messages | Turn off previews of tabs |
 | Your language model | You ask about a page, or let it sort or name tabs. It gets the title, site and text of the page, or titles and sites of the tabs | Remove the model |
+| Your language model, if you turn on short names for pinned tabs | You pin a tab with a long title. It gets the title and the site | "Give tabs a short name when you pin them" in the settings |
+| The website of a link and your language model, if you turn on summaries of links | You hold Shift and rest the mouse on a link. Alp loads that page without your logins, and the model gets its text. Not in private windows | "Summarize a link while you hold Shift" in the settings |
 | Your language model, if you turn on better names for downloads | A download has ended. It gets the name of the file, and the title and site of the page that it comes from, but nothing of the content | "Give downloads better names" in the settings |
 | Google Translate | You translate a page. It gets the address | |
 

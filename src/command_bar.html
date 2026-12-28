@@ -43,6 +43,7 @@
   #card h1, #card h2, #card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
   #card h1 { font-size: 14px; font-weight: 600; }
   #card p { color: var(--muted); }
+  #card blockquote { margin: 8px 0 0; overflow-wrap: anywhere; }
   #card h2 { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hover); font-weight: 600; }
   #card div { display: flex; gap: 10px; margin-top: 6px; }
   #card div span { flex: 1; min-width: 0; }
@@ -207,7 +208,7 @@
     return element;
   }
   // The texts come from websites, so they are never anything but text.
-  window.showCard = ({ number, target, width, dark, title, site, facts, heading, lines, note }) => {
+  window.showCard = ({ number, target, width, dark, title, site, facts, heading, lines, text, note }) => {
     open = false;
     landing.hidden = true;
     bar.hidden = true;
@@ -228,14 +229,16 @@
       if (time !== null) line.append(part("time", moment(time)));
       content.push(line);
     }
+    if (text) content.push(part("blockquote", text));
     if (note) content.push(part("p", note));
     card.replaceChildren(...content);
     card.scrollTop = 0;
     card.onclick = () => send("takeCard", target);
-    const texts = [...card.querySelectorAll("h1, h2, p, b, i, time")].map(element => element.textContent);
+    const texts = [...card.querySelectorAll("h1, h2, p, blockquote, b, i, time")].map(element => element.textContent);
     // The window may still have the size of the last card.
     card.style.maxHeight = "none";
-    send("resizeCard", { number, height: card.offsetHeight, text: texts.join("\n") });
+    // Rounded up, also to whole pixels of the screen. The card would otherwise get a scrollbar.
+    send("resizeCard", { number, height: Math.ceil(card.getBoundingClientRect().height) + 1, text: texts.join("\n") });
     card.style.maxHeight = "";
   };
   card.onpointerenter = () => send("mouseOnCard", true);

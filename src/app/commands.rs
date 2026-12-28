@@ -573,10 +573,19 @@ impl App {
             }
             Command::SetModel { address, name, key } => self.set_model(&address, &name, &key)?,
             Command::AskAboutPage(question) => self.ask_about_page(question)?,
+            Command::AskModel(question) => self.ask_model(&question)?,
             Command::TidyTabs => self.tidy_tabs()?,
             Command::NameTab => self.name_tab()?,
             Command::NameDownloads(name) => {
                 self.change_settings(|settings| settings.name_downloads = name)?;
+                self.show_model()?;
+            }
+            Command::NamePinned(name) => {
+                self.change_settings(|settings| settings.name_pinned = name)?;
+                self.show_model()?;
+            }
+            Command::SummarizeLinks(summarize) => {
+                self.change_settings(|settings| settings.link_summaries = summarize)?;
                 self.show_model()?;
             }
             Command::ShareSpace => self.share_space()?,
@@ -756,6 +765,7 @@ impl App {
                     self.call_shell("refreshPanel", &())?;
                 }
             }
+            Command::TogglePanel(Panel::Ask) if self.ai.change_talk(false) => self.show_panel(Panel::Ask)?,
             Command::TogglePanel(panel) if self.panel == Some(panel) => self.hide_panel()?,
             Command::TogglePanel(panel) => self.show_panel(panel)?,
             Command::HidePanel => self.hide_panel()?,

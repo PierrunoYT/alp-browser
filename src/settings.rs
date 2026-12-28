@@ -129,6 +129,10 @@ pub struct Settings {
     pub float_videos: bool,
     /// Whether the language model gives downloads better names.
     pub name_downloads: bool,
+    /// Whether it gives short names to tabs that the user pins.
+    pub name_pinned: bool,
+    /// Whether it summarizes the link that the mouse rests on while the user holds Shift.
+    pub link_summaries: bool,
     /// Whether all websites have a button for the developer tools, and not only those on this computer.
     pub developer_mode: bool,
     /// Whether to show the welcome at the next start.
@@ -166,6 +170,8 @@ impl Default for Settings {
             recent_tabs: true,
             float_videos: true,
             name_downloads: false,
+            name_pinned: false,
+            link_summaries: false,
             developer_mode: false,
             welcome: false,
         }

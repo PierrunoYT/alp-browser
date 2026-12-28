@@ -370,11 +370,12 @@ impl Host {
                     {
                         return Ok(());
                     }
-                    if cards::is_open() {
-                        let _ = proxy.send_event(UserEvent::Command(Command::HideCard));
-                    }
                     let mut code = 0;
                     args.VirtualKey(&mut code)?;
+                    // Windows repeats a key that the user holds, and Shift has opened the card of a link.
+                    if cards::is_open() && code != u32::from(VK_SHIFT.0) {
+                        let _ = proxy.send_event(UserEvent::Command(Command::HideCard));
+                    }
                     let held = |key: VIRTUAL_KEY| GetKeyState(key.0.into()) < 0;
                     let modifiers = Modifiers {
                         ctrl: held(VK_CONTROL),
@@ -826,7 +827,7 @@ fn is_click(args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::R
 }
 
 /// Whether the user holds Shift, and not Ctrl, which opens a new tab.
-fn wants_peek() -> bool {
+pub fn wants_peek() -> bool {
     let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
     held(VK_SHIFT) && !held(VK_CONTROL)
 }

@@ -220,11 +220,17 @@ pub enum Command {
         key: String,
     },
     AskAboutPage(String),
+    /// Asks the language model something that has nothing to do with a page, or lets the user type that.
+    AskModel(String),
     /// Lets the language model sort the open tabs into folders, or name the one on screen.
     TidyTabs,
     NameTab,
     /// Whether it gives downloads better names.
     NameDownloads(bool),
+    /// Whether it gives short names to tabs that the user pins.
+    NamePinned(bool),
+    /// Whether it summarizes links that the mouse rests on.
+    SummarizeLinks(bool),
     /// Downloads the extension at this address in a store.
     #[cfg(windows)]
     AddExtension(String),

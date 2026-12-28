@@ -218,6 +218,16 @@ def test_names_a_tab_with_a_language_model():
     [question] = sent
     check(b"What is this?" in question and b"Site: a." in question, f"the model got {question}")
     check(b"ferret-secret" not in question, f"the model learned the address: {question}")
+    # A question that has nothing to do with the page goes there alone.
+    sent.clear()
+    app.press("new tab")
+    time.sleep(1)
+    app.enter("why is snow white?", suggestion=True)
+    wait_for("the model got no question from the command bar", lambda: sent)
+    [question] = sent
+    check(b"why is snow white?" in question and b"Site:" not in question, f"the model got {question}")
+    time.sleep(1)
+    app.screenshot("question_without_page")
     # WebView2 makes a title from the address for a page without one.
     app.go(url("a", "untitled", untitled=1, token="ferret-secret"))
     wait_for("the page did not open", lambda: seen("a", "/untitled"))

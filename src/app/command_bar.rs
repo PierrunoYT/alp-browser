@@ -93,8 +93,20 @@ impl App {
             let command = Command::OpenInNewTab(input.to_owned());
             offers.push(Offer { title: title.to_owned(), detail, kind: None, command });
         }
+        // Only for texts that could be a question. One that is clearly meant as such goes in front.
+        let is_text = !input.trim().is_empty() && !share::is_shared(input) && !address::is_address(input);
+        let model = self.ai.model_name().filter(|_| is_text && self.splitting.is_none() && !input.starts_with('@'));
+        let mut ask = model.map(|model| Offer {
+            title: input.trim().to_owned(),
+            detail: format!("Ask {model}"),
+            kind: Some("Ask"),
+            command: Command::AskModel(input.to_owned()),
+        });
+        if input.trim_end().ends_with('?') {
+            offers.extend(ask.take());
+        }
         let mut first_result = None;
-        if !share::is_shared(input) && !input.trim().is_empty() && !address::is_address(input) {
+        if is_text {
             // DuckDuckGo goes on to the first result of a search that starts like this.
             let query = url::form_urlencoded::byte_serialize(format!("\\{}", input.trim()).as_bytes()).collect::<String>();
             let command = Command::OpenInNewTab(format!("https://duckduckgo.com/?q={query}"));
@@ -127,6 +139,7 @@ impl App {
         offers.extend(actions.take(MAX_OFFERS).map(|(title, command)| {
             Offer { title, detail: String::new(), kind: Some("Command"), command }
         }));
+        offers.extend(ask);
         offers.extend(first_result);
         self.offers = offers;
         let search = self.searches.named_like(input);
@@ -231,11 +244,18 @@ impl App {
         add(is_site, "Boost: change the look of this site", Command::TogglePanel(Panel::Boost));
         let has_ai = self.ai.is_ready();
         add(is_site, "Ask about this page", Command::TogglePanel(Panel::Ask));
+        add(has_ai, "Ask the language model something else", Command::AskModel(String::new()));
         add(has_ai && self.has_spaces(), "Sort open tabs into folders", Command::TidyTabs);
         add(has_ai && is_site, "Find a short name for this tab", Command::NameTab);
         let names = self.settings.get().name_downloads;
         let name = if names { "Stop giving downloads better names" } else { "Give downloads better names" };
         add(has_ai, name, Command::NameDownloads(!names));
+        let names = self.settings.get().name_pinned;
+        let name = if names { "Stop giving pinned tabs short names" } else { "Give pinned tabs short names" };
+        add(has_ai, name, Command::NamePinned(!names));
+        let summaries = self.settings.get().link_summaries;
+        let name = if summaries { "Turn off summaries of links" } else { "Turn on summaries of links (hold Shift)" };
+        add(has_ai, name, Command::SummarizeLinks(!summaries));
         if let Some(download) = self.downloads.last_renamed() {
             add(true, "Give the last download its old name back", Command::UndoName(download.path.clone()));
         }

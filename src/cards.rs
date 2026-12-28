@@ -20,6 +20,7 @@ use crate::{
     live::Known,
     platform::{self, Area},
     start::START,
+    summaries::Summary,
     tab::{Tab, TabId},
     text::one_line,
 };
@@ -59,6 +60,8 @@ pub enum Target {
     Tab(TabId),
     /// The address of a pull request in a live folder.
     Pull(String),
+    /// The address of a link in the page.
+    Link(String),
 }
 
 /// Something in the toolbar on which the mouse or the keyboard rests.
@@ -120,6 +123,11 @@ pub struct Cards {
 }
 
 impl Cards {
+    /// What the card on screen is about.
+    pub fn target(&self) -> Option<&Target> {
+        self.open.as_ref().map(|card| &card.rest.target)
+    }
+
     /// Follows a tab that has another ID now. Its page is gone, and so is what that has told.
     pub fn rename_tab(&mut self, old: TabId, id: TabId) {
         if let Some(Card { rest: Rest { target: Target::Tab(tab), .. }, .. }) = &mut self.open
@@ -177,6 +185,8 @@ struct Content<'a> {
     /// What the lines are.
     heading: Option<&'static str>,
     lines: Vec<Line>,
+    /// Something longer to read.
+    text: Option<&'a str>,
     note: Option<&'static str>,
 }
 
@@ -264,8 +274,18 @@ fn read_text(text: &str) -> Option<String> {
     Some(one_line(&read, MAX_TEXT))
 }
 
-/// Where a card of this height goes: next to the sidebar, or below a tab at the top.
+/// Where a card of this height goes: next to the sidebar, or below a tab at the top. That of a link is below it, or above
+/// if there is more room.
 fn place(rest: &Rest, window: Area, sidebar: Option<f64>, height: f64) -> Area {
+    if let Target::Link(_) = rest.target {
+        let width = WIDTH.min(window.width - 2.0 * MARGIN).max(0.0);
+        let x = rest.left.min(window.width - width - MARGIN).max(MARGIN);
+        let (above, below) = (rest.top - GAP - MARGIN, window.height - MARGIN - rest.bottom - GAP);
+        let is_below = below >= height || below >= above;
+        let height = height.min(if is_below { below } else { above }).max(0.0);
+        let y = if is_below { rest.bottom + GAP } else { rest.top - GAP - height };
+        return Area { x: x.round(), y: y.round(), width: width.round(), height: height.round() };
+    }
     let (x, y) = match sidebar {
         Some(sidebar) => (sidebar + GAP, rest.top),
         None => (rest.left, rest.bottom + GAP),
@@ -300,6 +320,25 @@ impl App {
             }
             self.ask_for_mail(index);
         }
+        self.open_card(rest)
+    }
+
+    /// Shows a card about a link in the page. The place is that of the link in the window.
+    pub fn show_link_card(&mut self, url: String, left: f64, top: f64, bottom: f64) -> wry::Result<()> {
+        // The toolbar counts its cards from one, and must not take this for one of them.
+        let rest = Rest { number: 0, target: Target::Link(url), left, top, bottom, keyboard: false, events: None };
+        self.open_card(rest)
+    }
+
+    /// Tells the card about a link whether the mouse is still there.
+    pub fn mouse_on_link(&mut self, is_there: bool) {
+        // Otherwise, the card would wait anew each time.
+        if self.cards.open.as_ref().is_some_and(|card| card.on_target != is_there) {
+            self.follow_mouse(Some(is_there), None);
+        }
+    }
+
+    fn open_card(&mut self, rest: Rest) -> wry::Result<()> {
         match &mut self.cards.open {
             // The calendar has arrived for the same card.
             Some(card) if card.rest.target == rest.target => card.rest = rest,
@@ -375,6 +414,7 @@ impl App {
         self.run(match target {
             Target::Tab(id) => Command::SelectTab(id),
             Target::Pull(url) => Command::OpenLive(url),
+            Target::Link(url) => Command::OpenInNewTab(url),
         })
     }
 
@@ -382,7 +422,7 @@ impl App {
     pub fn carded_pull(&self) -> Option<&str> {
         match &self.cards.open.as_ref()?.rest.target {
             Target::Pull(url) => Some(url),
-            Target::Tab(_) => None,
+            Target::Tab(_) | Target::Link(_) => None,
         }
     }
 
@@ -398,9 +438,19 @@ impl App {
             facts: Vec::new(),
             heading: None,
             lines: Vec::new(),
+            text: None,
             note: None,
         };
         match &rest.target {
+            Target::Link(url) => {
+                content.title = "What is behind this link";
+                content.site = Url::parse(url).ok().and_then(|url| Some(url.host_str()?.to_owned())).unwrap_or_default();
+                match self.summaries.of(url)? {
+                    Summary::Waiting => content.note = Some("Reading the page…"),
+                    Summary::Known(text) => content.text = Some(text),
+                    Summary::Failed => content.note = Some("This page does not tell enough without opening it."),
+                }
+            }
             Target::Pull(url) => {
                 let pull = self.live.pull(url)?;
                 content.title = &pull.title;

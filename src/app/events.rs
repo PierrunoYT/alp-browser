@@ -199,6 +199,7 @@ impl App {
             }
             UserEvent::PageRead { id, url, text, question } => self.page_read(id, url, text, question)?,
             UserEvent::QuoteRead { id, url, answer } => self.quote_read(id, &url, &answer)?,
+            UserEvent::LinkRested { id, answer } => self.link_rested(id, &answer)?,
             UserEvent::Rested { id, answer } => self.rested(id, &answer)?,
             #[cfg(windows)]
             UserEvent::Suspended(id) => self.suspended(id)?,

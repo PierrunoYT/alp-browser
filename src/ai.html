@@ -13,7 +13,7 @@
   #talk p.user { margin-left: auto; background: var(--field); }
 </style>
 <section id="ask-page" hidden>
-  <h2>Ask about this page</h2>
+  <h2 id="ask-title"></h2>
   <p id="ask-target"></p>
   <div id="talk" role="log"></div>
   <p id="ask-state" role="status"></p>
@@ -26,7 +26,7 @@
 </section>
 <section id="ai-settings">
   <h2>Language model</h2>
-  <p>Alp can answer questions about a page, sort your tabs and name them. This is off until you choose a model, and nothing is sent until you ask for something. Then the model gets the title, the site and the text of the page, or the titles and sites of the tabs, but no whole addresses. It works with services that use the format of OpenAI, such as https://api.openai.com/v1, and with models on this computer, such as http://localhost:11434/v1 for Ollama. The service may cost money. Alp keeps the key in your profile, without encryption.</p>
+  <p>Alp can answer questions, also about a page, sort your tabs and name them. This is off until you choose a model, and nothing is sent until you ask for something. Then the model gets your question, the title, the site and the text of the page, or the titles and sites of the tabs, but no whole addresses. It works with services that use the format of OpenAI, such as https://api.openai.com/v1, and with models on this computer, such as http://localhost:11434/v1 for Ollama. The service may cost money. Alp keeps the key in your profile, without encryption.</p>
   <form id="set-model">
     <input id="model-address" aria-label="Address of the service" placeholder="https://…/v1" autocomplete="off" spellcheck="false">
     <input id="model-name" aria-label="Name of the model" placeholder="Name of the model" autocomplete="off" spellcheck="false">
@@ -35,8 +35,12 @@
   </form>
   <button id="remove-model" class="text" hidden>Remove</button>
   <p id="model-state" role="status"></p>
-  <div id="name-downloads" hidden>
-    <label><input type="checkbox">Give downloads better names</label>
+  <div id="ai-extras" hidden>
+    <label><input id="name-pinned" type="checkbox">Give tabs a short name when you pin them</label>
+    <p>The model gets the title and the site of the tab. Names that you have given stay, and so do short titles, favorites and all tabs in private windows.</p>
+    <label><input id="summarize-links" type="checkbox">Summarize a link while you hold Shift and rest the mouse on it</label>
+    <p>Alp loads the page behind the link without your logins, and the model gets its text. This works for public websites with https, but not in private windows. The website sees the visit, so do not do this with links that confirm or unsubscribe something.</p>
+    <label><input id="name-downloads" type="checkbox">Give downloads better names</label>
     <p>After each download, the model gets the name of the file, and the title and the site of the page that it comes from, but nothing of what is in the file. Programs keep their names, and so do all downloads in private windows. The list of downloads can give a file its old name back.</p>
   </div>
 </section>
@@ -46,7 +50,7 @@
   $("other-browsers").before($("ai-settings"));
   const ask = question => {
     if (!question.trim()) return;
-    $("ask-state").textContent = "Reading the page…";
+    $("ask-state").textContent = $("summarize").hidden ? "" : "Reading the page…";
     // `showTalk` turns them on again.
     allowAsking(false);
     send("askAboutPage", question);
@@ -60,8 +64,13 @@
   window.showTalk = ({ host, model, title, talk, waiting, problem }) => {
     $("ask-page").querySelector("form").hidden = !host;
     $("choose-model").hidden = !!host;
+    const isGeneral = title === null;
+    $("ask-title").textContent = isGeneral ? "Ask the language model" : "Ask about this page";
+    $("summarize").hidden = isGeneral;
     // The user sees where the page goes before asking.
-    $("ask-target").textContent = host ? `Your questions and the title, site and text of "${title}" go to ${model} at ${host}.` : "Choose a language model in the settings first.";
+    $("ask-target").textContent = !host ? "Choose a language model in the settings first."
+      : isGeneral ? `Your questions go to ${model} at ${host}. It learns nothing about your tabs.`
+      : `Your questions and the title, site and text of "${title}" go to ${model} at ${host}.`;
     $("talk").replaceChildren(...talk.map(({ role, content }) => {
       const line = document.createElement("p");
       line.className = role;
@@ -80,10 +89,14 @@
     send("setModel", { address: $("model-address").value, name: $("model-name").value, key: $("model-key").value });
   };
   $("remove-model").onclick = () => send("setModel", { address: "", name: "", key: "" });
-  $("name-downloads").querySelector("input").onchange = event => send("nameDownloads", event.target.checked);
-  window.showModel = ([host, name, namesDownloads]) => {
-    $("name-downloads").hidden = !host;
-    $("name-downloads").querySelector("input").checked = namesDownloads;
+  $("name-downloads").onchange = event => send("nameDownloads", event.target.checked);
+  $("name-pinned").onchange = event => send("namePinned", event.target.checked);
+  $("summarize-links").onchange = event => send("summarizeLinks", event.target.checked);
+  window.showModel = ([host, name, [namesDownloads, namesPinned, summarizesLinks]]) => {
+    $("ai-extras").hidden = !host;
+    $("name-downloads").checked = namesDownloads;
+    $("name-pinned").checked = namesPinned;
+    $("summarize-links").checked = summarizesLinks;
     $("set-model").hidden = !!host;
     $("remove-model").hidden = !host;
     $("model-state").textContent = host ? `Alp asks ${name} at ${host}.` : "";

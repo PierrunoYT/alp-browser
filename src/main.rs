@@ -58,6 +58,7 @@ mod split;
 mod sqlite;
 mod sync;
 mod start;
+mod summaries;
 mod tab;
 mod text;
 mod tint;
@@ -167,6 +168,11 @@ enum UserEvent {
         url: String,
         text: String,
         question: String,
+    },
+    /// The link below the mouse, for a summary of it.
+    LinkRested {
+        id: TabId,
+        answer: String,
     },
     /// What a page says about letting it sleep.
     Rested {
@@ -387,6 +393,7 @@ struct App {
     next_settings_check: Instant,
     latest: LatestVersion,
     updater: Updater,
+    summaries: summaries::Summaries,
     downloads: downloads::Downloads,
     naming: naming::Naming,
     /// The pages of closed tabs with running downloads.
@@ -606,6 +613,7 @@ impl App {
             next_settings_check: Instant::now() + SETTINGS_CHECK,
             latest: LatestVersion::open(&folder),
             updater: Updater::new(&folder),
+            summaries: Default::default(),
             downloads: Default::default(),
             naming: Default::default(),
             #[cfg(windows)]

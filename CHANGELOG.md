@@ -52,12 +52,15 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 
 - Bookmarks, history and downloads, with a search. They stay on your computer. A new tab shows the bookmarks that you
   use most.
-- Notes with texts, pictures and links.
+- Notes with texts, pictures and links, on which you can also draw.
 - Your next event in the sidebar, with a button to join its call, and folders with the pull requests of somebody on
   GitHub.
 - A player in the sidebar for tabs that play something. On Windows and macOS, a video goes on in a small window.
-- Questions to a language model of your choice about the page you are on. It can also sort and name your tabs. This is
-  off until you set it up.
+- Questions to a language model of your choice, about the page you are on or right from the command bar. It can also sort
+  and name your tabs. This is off until you set it up.
+- Summaries of links, if you turn this on. Hold Shift and rest the mouse on a link, and the language model tells what is
+  behind it.
+- Short names from the language model for tabs that you pin, if you turn this on.
 - Better names for downloads from that language model, if you turn this on. The list of downloads can undo them.
 - Extensions from the Chrome Web Store and Edge Add-ons, on Windows.
 
