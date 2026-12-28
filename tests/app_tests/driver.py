@@ -270,8 +270,8 @@ class App:
             codes = [KEYS.get(key) or ord(key.upper()) for key in keys.split("+")]
             for code in codes:
                 send_key(code)
-            # Nobody is faster, and Alp looks at Ctrl, Shift and Alt when it learns of the other key.
-            time.sleep(0.05)
+            # Alp looks at Ctrl, Shift and Alt when it learns of the other key, which takes a while on a busy PC.
+            time.sleep(0.12)
             for code in reversed(codes):
                 send_key(code, RELEASED)
         else:
