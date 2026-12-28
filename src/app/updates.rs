@@ -72,14 +72,13 @@ impl App {
             None => {}
         }
         #[cfg(windows)]
-        match self.wheel_rests {
-            Some((_, due)) if due <= Instant::now() => {
-                if let Err(error) = self.keep_wheel_zoom() {
-                    eprintln!("alp: {error}");
-                }
+        {
+            if let Err(error) = self.keep_wheel_zoom() {
+                eprintln!("alp: {error}");
             }
-            Some((_, due)) => next = next.min(due),
-            None => {}
+            if let Some(due) = self.wheel_rests.iter().map(|(.., due)| *due).min() {
+                next = next.min(due);
+            }
         }
         match self.titles_due {
             Some(due) if due <= Instant::now() => {

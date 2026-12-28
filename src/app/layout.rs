@@ -57,23 +57,31 @@ impl App {
                 self.apply_zoom(tab)?;
             }
         }
-        // Setting the size now would undo how far a fast wheel has got meanwhile.
-        self.wheel_rests = Some((id, Instant::now() + WHEEL_REST));
+        // Setting the size now would undo how far a fast wheel has got meanwhile. While a page loads, it cannot wait:
+        // going back to the size that Alp has set last looks like what WebView2 does for the next page.
+        let is_loading = self.tabs.iter().any(|tab| tab.id == id && tab.loading);
+        let due = Instant::now() + if is_loading { Duration::ZERO } else { WHEEL_REST };
+        self.wheel_rests.retain(|(other, ..)| *other != id);
+        self.wheel_rests.push((id, zoom, due));
+        self.keep_wheel_zoom()?;
         self.render()
     }
 
-    /// Sets the size that the mouse wheel has led to. WebView2 would otherwise go back to the one before when the tab
-    /// loads another page.
+    /// Sets the sizes that the mouse wheel has led to, where it rests. WebView2 would otherwise go back to the one
+    /// before when the tab loads another page.
     #[cfg(windows)]
     pub fn keep_wheel_zoom(&mut self) -> wry::Result<()> {
-        let Some(tab) = self.wheel_rests.take().and_then(|(id, _)| self.position(id)).map(|index| &self.tabs[index])
-        else {
-            return Ok(());
-        };
-        let Some(page) = &tab.page else { return Ok(()) };
-        // Otherwise, the wheel has gone on, and its next event is on the way.
-        let is_there = (platform::zoom(&page.webview)? - self.zoom_levels.get(&tab.url)).abs() < 0.001;
-        if is_there { self.apply_zoom(tab) } else { Ok(()) }
+        let now = Instant::now();
+        while let Some(index) = self.wheel_rests.iter().position(|(.., due)| *due <= now) {
+            let (id, zoom, _) = self.wheel_rests.swap_remove(index);
+            let Some(tab) = self.position(id).map(|index| &self.tabs[index]) else { continue };
+            let Some(page) = &tab.page else { continue };
+            // Otherwise, the wheel has gone on, and its next event is on the way.
+            if (platform::zoom(&page.webview)? - zoom).abs() < 0.001 {
+                self.apply_zoom(tab)?;
+            }
+        }
+        Ok(())
     }
 
     fn save_zoom(&mut self, url: &str, zoom: f64) -> wry::Result<()> {
