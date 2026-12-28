@@ -9,6 +9,8 @@ Notable changes to Alp are listed here. The format follows
 ### Changed
 
 - The start page shows only the eight bookmarks that you use most. Before, many bookmarks covered the whole page.
+- Alp starts with the sidebar when you use it for the first time. The welcome still lets you choose tabs at the top, and
+  nothing changes if you already use Alp.
 
 ## [1.0.0] - 2026-12-28
 

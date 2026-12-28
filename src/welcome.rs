@@ -19,11 +19,13 @@ struct Welcome {
 
 impl App {
     /// Shows the welcome if nobody has used this profile yet, or if Alp has closed during it. An address to open goes
-    /// first, and the welcome waits for the next start. Only the window that keeps its tabs does this.
+    /// first, and the welcome waits for the next start. Only the window that keeps its tabs does this. A new profile
+    /// starts with the sidebar, while older ones keep what they have.
     pub fn welcome(&mut self, has_address: bool) -> wry::Result<()> {
         let Some(session) = &self.session else { return Ok(()) };
         if self.settings.is_new() && session.saved().tabs.is_empty() {
             self.note_welcome(true);
+            self.show_sidebar()?;
         }
         if self.settings.get().welcome && !has_address { self.show_panel(Panel::Welcome) } else { Ok(()) }
     }

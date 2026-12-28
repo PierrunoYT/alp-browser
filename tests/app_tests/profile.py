@@ -96,6 +96,8 @@ def test_welcomes_new_users():
     app.start(url("a", "home"))
     wait_title("home")
     check(due(), "Alp forgets the welcome")
+    in_sidebar = lambda: json.loads(saved("settings.json"))["sidebar"]
+    check(in_sidebar(), "a new profile does not start with the sidebar")
     # The user may close Alp before the end.
     for _ in range(2):
         app.stop()
@@ -110,8 +112,9 @@ def test_welcomes_new_users():
     enter()
     time.sleep(1)
     app.screenshot("welcome_tabs")
-    app.click(middle + 150, page + (height - TITLE_BAR) * 4 // 10 + 20)
-    wait_for("the sidebar was not chosen", lambda: json.loads(saved("settings.json"))["sidebar"])
+    for side, chosen in ((-150, False), (150, True)):
+        app.click(middle + side, page + (height - TITLE_BAR) * 4 // 10 + 20)
+        wait_for("the place of the tabs was not chosen", lambda: in_sidebar() == chosen)
     for _ in range(3):
         check(due(), "the welcome has ended too early")
         app.click(middle + 250, page + (height - TITLE_BAR) * 8 // 10 - 36)
