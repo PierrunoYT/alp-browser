@@ -222,6 +222,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install cliclick
+          # Lets the keyboard reach buttons, too.
+          defaults write -g AppleKeyboardUIMode -int 3
           echo '127.0.0.1 a.test b.test ads.test bad.test shop.test' | sudo tee -a /etc/hosts
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/image" Alp.dmg
           cp -R "$RUNNER_TEMP/image/Alp.app" /Applications

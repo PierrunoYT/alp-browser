@@ -136,6 +136,25 @@ if WINDOWS:
         user32.GetWindowTextW(wintypes.HWND(window), text, len(text))
         return text.value
 
+    class ThreadInfo(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD)] + [
+            (name, wintypes.HWND) for name in ("active", "focus", "capture", "menu", "moved", "caret")
+        ] + [("place", wintypes.RECT)]
+
+    def keyboard_in(window):
+        """The part of this window that has the keyboard, with those around it."""
+        info = ThreadInfo(size=ctypes.sizeof(ThreadInfo))
+        thread = user32.GetWindowThreadProcessId(wintypes.HWND(window), None)
+        user32.GetGUIThreadInfo(thread, ctypes.byref(info))
+        parts, part = [], info.focus
+        while part:
+            name = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(wintypes.HWND(part), name, len(name))
+            shown = "" if user32.IsWindowVisible(wintypes.HWND(part)) else " (hidden)"
+            parts.append(f"{name.value}{shown}")
+            part = user32.GetAncestor(wintypes.HWND(part), 1) if part != window else None
+        return parts
+
     def window_of(process):
         """The window of the Alp with this process ID."""
         found = []

@@ -19,7 +19,8 @@ def wait_for(what, check, seconds=15):
     elif WINDOWS:
         messages = app.home / "messages.txt"
         said = messages.read_text(errors="replace").splitlines()[-3:] if messages.exists() else []
-        focus = (f"; the window {text_of(user32.GetForegroundWindow())!r} has the keyboard; Alp said {said}; "
+        front = user32.GetForegroundWindow()
+        focus = (f"; the window {text_of(front)!r} has the keyboard in {keyboard_in(front)}; Alp said {said}; "
                  f"requests: {requests[-4:]}")
     else:
         focus = f"; window {output('xdotool', 'getwindowfocus')} has the keyboard, not {app.window()}"
