@@ -17,7 +17,7 @@ function Invoke-Step([string]$program, [string[]]$options) {
   & $program @options 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE) { throw "$program ended with $LASTEXITCODE." }
 }
-function Install([string[]]$options) {
+function Install([string[]]$options = @()) {
   $setup = Start-Process $installer (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') + $options) -PassThru
   if (-not $setup.WaitForExit(300000)) { throw 'The installer did not finish.' }
   if ($setup.ExitCode) { throw "The installer failed with $($setup.ExitCode)." }
