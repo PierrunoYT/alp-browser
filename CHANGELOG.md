@@ -12,6 +12,11 @@ Notable changes to Alp are listed here. The format follows
 - Alp starts with the sidebar when you use it for the first time. The welcome still lets you choose tabs at the top, and
   nothing changes if you already use Alp.
 
+### Fixed
+
+- Alp now finds the spaces and tabs of Arc if its file also contains an old, empty space. Before, you only got that one.
+- Groups of tabs in Arc come along as folders. Before, their tabs were missing.
+
 ## [1.0.0] - 2026-12-28
 
 Alp is a small, open-source browser built in Rust. It blocks ads and trackers from the start, keeps your history on your

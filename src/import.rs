@@ -337,7 +337,11 @@ fn read_firefox(profile: &Path, folder: &Path) -> io::Result<Found> {
 /// Reads the spaces of Arc. Its file has all things in one list, and they name each other.
 fn read_arc(file: &Value) -> Option<Found> {
     let containers = file["sidebar"]["containers"].as_array()?;
-    let sidebar = containers.iter().find(|container| container["spaces"].is_array())?;
+    // Some files also have an old one with a single empty space, which can be the first.
+    let sidebar = containers
+        .iter()
+        .filter(|container| container["spaces"].is_array())
+        .max_by_key(|container| container["items"].as_array().map_or(0, Vec::len))?;
     // The lists alternate between names and objects.
     let objects = |list: &'_ str| sidebar[list].as_array().into_iter().flatten().filter(|entry| entry.is_object());
     let items: HashMap<&str, &Value> = objects("items").filter_map(|item| Some((item["id"].as_str()?, item))).collect();
@@ -368,7 +372,7 @@ fn items_in(id: &str, items: &HashMap<&str, &Value>, depth: usize) -> Vec<Item> 
         if let Some(url) = tab["savedURL"].as_str() {
             let title = tab["savedTitle"].as_str().unwrap_or_default().to_owned();
             found.push(Item::Tab(Link { name, title, url: url.to_owned(), pinned: true, ..Link::default() }));
-        } else if data["list"].is_object() {
+        } else if data["list"].is_object() || data["tabGroup"].is_object() {
             let name = if name.is_empty() { "Folder".to_owned() } else { name };
             found.push(Item::Folder { name, items: items_in(child, items, depth + 1) });
         } else if data["splitView"].is_object() {
@@ -640,10 +644,12 @@ mod tests {
         let items = [
             item("top", Value::Null, &["mail"], json!({ "itemContainer": {} })),
             item("mail", json!("My mail"), &[], tab("mail")),
-            item("pins", Value::Null, &["work", "gone"], json!({ "itemContainer": {} })),
+            item("pins", Value::Null, &["work", "gone", "group"], json!({ "itemContainer": {} })),
             // It is in itself.
             item("work", json!("Work"), &["docs", "work"], json!({ "list": {} })),
             item("docs", Value::Null, &[], tab("docs")),
+            item("group", json!("Trip"), &["hut"], json!({ "tabGroup": {} })),
+            item("hut", Value::Null, &[], tab("hut")),
         ];
         let items: Vec<Value> = items.into_iter().flat_map(|item| [item["id"].clone(), item]).collect();
         let space = json!({
@@ -654,6 +660,12 @@ mod tests {
             "items": items, "spaces": ["s", space], "topAppsContainerIDs": [{ "default": true }, "top"],
         }] } });
         let found = read_arc(&file).unwrap();
+        // As in the file of somebody who has used Arc for years.
+        let mut with_stub = file.clone();
+        let stub = json!({ "items": ["y", { "id": "y", "childrenIds": [], "data": { "itemContainer": {} } }],
+                           "spaces": ["z", { "id": "z", "containerIDs": ["unpinned", "y"] }] });
+        with_stub["sidebar"]["containers"].as_array_mut().unwrap().insert(0, stub);
+        assert_eq!(read_arc(&with_stub).unwrap().spaces, found.spaces);
         let link = |name: &str, title: &str| {
             let (name, title, url) = (name.into(), title.into(), format!("https://{title}.test/"));
             Item::Tab(Link { name, title, url, pinned: true, ..Link::default() })
@@ -663,6 +675,7 @@ mod tests {
         let Item::Folder { name, items } = &found.spaces[0].items[0] else { panic!("this is a folder") };
         assert_eq!(name, "Work");
         assert_eq!(items[0], link("", "docs"));
+        assert_eq!(found.spaces[0].items[1], Item::Folder { name: "Trip".into(), items: vec![link("", "hut")] });
         assert!(read_arc(&json!({ "sidebar": 5 })).is_none());
     }
 }
