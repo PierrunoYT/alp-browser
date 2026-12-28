@@ -371,7 +371,7 @@ impl App {
             return Ok(true);
         }
         let Some(id) = self.notes.save_rest() else { return Ok(false) };
-        self.stay_open();
+        self.stay_open()?;
         self.factory.window.set_minimized(false);
         if self.panel != Some(Panel::Notes) {
             self.show_panel(Panel::Notes)?;
@@ -382,7 +382,7 @@ impl App {
     }
 
     /// Does not close the window after all.
-    fn stay_open(&mut self) {
+    fn stay_open(&mut self) -> wry::Result<()> {
         self.closing = None;
         // The last tab is still there, so nobody can open it again.
         let tab = self.closing_tab.take();
@@ -391,6 +391,8 @@ impl App {
         {
             self.steps.take_closed();
         }
+        // An update that waits for this can be tried again.
+        self.render()
     }
 
     /// Notes whether the toolbar prepares pictures, which the window has to wait for when it closes.
@@ -408,7 +410,7 @@ impl App {
             Err(error) => {
                 eprintln!("alp: cannot add a picture to a note: {error}");
                 // Nobody would see the message otherwise.
-                self.stay_open();
+                self.stay_open()?;
                 self.notify("Could not add the picture to the note")
             }
         }

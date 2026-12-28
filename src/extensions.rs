@@ -89,6 +89,9 @@ pub struct Extensions {
     kept: Kept,
     /// The profiles that have got the current extensions, and when to try again if that has failed.
     applied: HashMap<Option<SpaceId>, Option<Instant>>,
+    /// Whether the user has changed them since the profile without own logins got them. It must not wait for a page
+    /// here, as other windows use it.
+    shared_is_old: bool,
     /// Those whose files have changed since the start.
     changed: HashSet<String>,
     /// The profiles that have loaded them again since.
@@ -406,6 +409,7 @@ impl Extensions {
             folder,
             kept,
             applied: HashMap::new(),
+            shared_is_old: false,
             changed: HashSet::new(),
             renewed: HashSet::new(),
             queue: VecDeque::new(),
@@ -437,6 +441,17 @@ impl Extensions {
         self.renewed.retain(|(_, other)| other != id);
         self.applied.clear();
         Ok(())
+    }
+
+    /// Has all profiles get the extensions again after the user has changed them.
+    fn apply_again(&mut self) {
+        self.applied.clear();
+        self.shared_is_old = true;
+    }
+
+    /// Whether it is time for a profile to get the extensions.
+    fn is_due(&self, profile: Option<SpaceId>) -> bool {
+        self.applied.get(&profile).is_none_or(|retry| retry.is_some_and(|due| due <= Instant::now()))
     }
 
     fn shown(&self) -> Vec<Shown> {
@@ -513,6 +528,7 @@ impl App {
         }
         let saved = &mut extensions.kept.extensions[index];
         (saved.accepted, saved.enabled) = (true, true);
+        extensions.apply_again();
         extensions.save();
         self.show_extensions()
     }
@@ -521,7 +537,7 @@ impl App {
         let extensions = &mut self.extensions;
         if let Some(saved) = extensions.kept.extensions.iter_mut().find(|saved| saved.id == id) {
             saved.enabled = enabled;
-            extensions.applied.clear();
+            extensions.apply_again();
             extensions.save();
         }
         self.show_extensions()
@@ -532,7 +548,7 @@ impl App {
         if let Some(index) = extensions.kept.extensions.iter().position(|saved| saved.id == id) {
             let saved = extensions.kept.extensions.remove(index);
             extensions.kept.gone.extend(saved.running);
-            extensions.applied.clear();
+            extensions.apply_again();
             extensions.save();
             for files in [extensions.files(id), extensions.new_files(id)] {
                 if files.exists() && let Err(error) = fs::remove_dir_all(files) {
@@ -581,6 +597,7 @@ impl App {
                 if !saved.enabled {
                     // The user has turned it off while it was loading, which has turned it on.
                     extensions.applied.remove(&profile);
+                    extensions.shared_is_old |= profile.is_none();
                 }
                 extensions.renewed.insert((profile, id.to_owned()));
                 extensions.save();
@@ -589,6 +606,7 @@ impl App {
                 // The user has removed it in the meantime.
                 extensions.kept.gone.insert(running);
                 extensions.applied.remove(&profile);
+                extensions.shared_is_old |= profile.is_none();
                 extensions.save();
             }
             (Err(_), None) => return Ok(()),
@@ -597,7 +615,7 @@ impl App {
                 saved.enabled = false;
                 extensions.problem = Some(format!("WebView2 cannot run this extension: {error}"));
                 // The profiles may still have an older version, or have it already.
-                extensions.applied.clear();
+                extensions.apply_again();
                 extensions.save();
             }
         }
@@ -618,6 +636,7 @@ impl App {
             Err(error) => {
                 eprintln!("alp: cannot change the extensions of a profile: {error}");
                 extensions.applied.insert(profile, Some(Instant::now() + RETRY_AFTER));
+                extensions.shared_is_old |= profile.is_none();
                 extensions.problem = Some(NOT_APPLIED.into());
             }
         }
@@ -727,12 +746,20 @@ impl App {
         if kept.gone.is_empty() && !kept.extensions.iter().any(|saved| saved.accepted) {
             return Ok(());
         }
-        for tab in &self.tabs {
-            let Some(page) = &tab.page else { continue };
-            match self.extensions.applied.get(&tab.logins) {
-                Some(None) => continue,
-                Some(Some(due)) if Instant::now() < *due => continue,
-                _ => {}
+        let has_shared = self.tabs.iter().any(|tab| tab.page.is_some() && tab.logins.is_none())
+            || self.clearing.iter().any(|(_, space, _)| space.is_none());
+        if self.extensions.shared_is_old
+            && !has_shared
+            && self.extensions.is_due(None)
+            && let Err(error) = self.open_hidden_page(None)
+        {
+            return self.extensions_applied(None, Err(error.to_string()));
+        }
+        let open = self.tabs.iter().filter_map(|tab| Some((tab.logins, tab.page.as_ref()?)));
+        let hidden = self.clearing.iter().filter(|(_, space, _)| space.is_none()).map(|(.., page)| (None, page));
+        for (profile, page) in open.chain(hidden) {
+            if !self.extensions.is_due(profile) {
+                continue;
             }
             let wanted = |saved: &Saved| platform::Wanted {
                 id: saved.id.clone(),
@@ -740,14 +767,15 @@ impl App {
                 running: saved.running.clone(),
                 enabled: saved.enabled,
                 is_new: self.extensions.changed.contains(&saved.id)
-                    && !self.extensions.renewed.contains(&(tab.logins, saved.id.clone())),
+                    && !self.extensions.renewed.contains(&(profile, saved.id.clone())),
             };
             let kept = &self.extensions.kept;
             let wanted: Vec<_> = kept.extensions.iter().filter(|saved| saved.accepted).map(wanted).collect();
-            let (events, changes, profile) = (self.factory.proxy.clone(), self.factory.proxy.clone(), tab.logins);
+            let (events, changes) = (self.factory.proxy.clone(), self.factory.proxy.clone());
             let gone = kept.gone.iter().cloned().collect();
             // If it fails, the answer sets when to try again.
             self.extensions.applied.insert(profile, None);
+            self.extensions.shared_is_old &= profile.is_some();
             let loaded = move |id, result| {
                 let _ = events.send_event(UserEvent::ExtensionLoaded(profile, id, result));
             };

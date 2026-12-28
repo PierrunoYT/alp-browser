@@ -31,6 +31,8 @@ mod windows;
 
 pub use capture::capture;
 pub use update::{can_update, finish_update, prepare_update, sha256_of_file};
+#[cfg(target_os = "macos")]
+pub use update::delete_left_update;
 #[cfg(windows)]
 pub use extensions::{Wanted, apply_extensions, sha256};
 #[cfg(target_os = "linux")]

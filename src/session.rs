@@ -14,7 +14,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::{read_json, replace_file, replace_file_often, with_suffix};
+use crate::{
+    profile::{read_json, replace_file, replace_file_often, with_suffix},
+    unix_time,
+};
 
 /// How old the copy of the file can get. Writing it holds the window up until it is on the disk.
 const COPY_AGE: Duration = Duration::from_secs(5 * 60);
@@ -266,13 +269,15 @@ impl SessionFile {
     /// be overwritten.
     pub fn open(folder: &Path) -> io::Result<Option<Self>> {
         fs::create_dir_all(folder)?;
-        let lock = File::create(folder.join("session.lock"))?;
+        let (path, lock_file) = (folder.join("session.json"), folder.join("session.lock"));
+        // Alp never deletes the second one, so it tells whether there have been spaces before.
+        let is_new = !path.exists() && !lock_file.exists();
+        let lock = File::create(lock_file)?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(fs::TryLockError::WouldBlock) => return Ok(None),
             Err(fs::TryLockError::Error(error)) => return Err(error),
         }
-        let path = folder.join("session.json");
         let copy = with_suffix(&path, ".copy");
         // Without knowing the tabs of the last time, do not replace them.
         let mut saved: Option<Session> = read_json(&path)?;
@@ -281,7 +286,11 @@ impl SessionFile {
         if lost && path.exists() {
             saved = read_json(&copy)?;
         }
-        let mut saved = saved.unwrap_or_default();
+        let mut saved = saved.unwrap_or_else(|| {
+            // The logins of the lost spaces may still be there, so their numbers must not come back.
+            let id = if is_new { 0 } else { unix_time() as SpaceId };
+            Session { spaces: vec![Space::new(id, "Main".into())], space: id, ..Session::default() }
+        });
         saved.repair();
         Ok(Some(Self { path, copy, copied: None, saved, lost, _lock: lock }))
     }
@@ -490,8 +499,10 @@ mod tests {
 
         fs::write(folder.join("session.json"), "{").unwrap();
         let file = SessionFile::open(&folder).unwrap().unwrap();
-        assert!(file.is_lost());
-        assert_eq!(*file.saved(), empty());
+        assert!(file.is_lost() && file.saved().tabs.is_empty());
+        // The first space may have been deleted, with its logins still there.
+        let [space] = &*file.saved().spaces else { panic!("there is not one space") };
+        assert!(space.id > 0 && file.saved().space == space.id && file.saved().next_space > space.id);
         drop(file);
         assert_eq!(fs::read_to_string(folder.join("session.json.damaged")).unwrap(), "{");
 

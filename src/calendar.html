@@ -76,7 +76,7 @@
     event.preventDefault();
     send("setCalendar", $("calendar").value);
   };
-  $("remove-calendar").onclick = () => send("setCalendar", "");
+  $("remove-calendar").onclick = () => send("setCalendar", null);
   // Its address is as good as a password, so the settings only tell that there is one.
   window.calendarChanged = ({ has_calendar, problem }) => {
     $("calendar").value = "";

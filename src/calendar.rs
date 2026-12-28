@@ -101,7 +101,8 @@ pub fn is_calendar(url: &str) -> bool {
 fn download(address: &str) -> io::Result<String> {
     // The settings of the user for `curl` could add something to the request.
     let mut curl = platform::curl()
-        .args(["--disable", "--silent", "--show-error", "--fail", "--location", "--max-time", "60"])
+        // Without `--globoff`, brackets in the address would stand for several addresses.
+        .args(["--disable", "--silent", "--show-error", "--fail", "--location", "--globoff", "--max-time", "60"])
         .args(["--proto", "=https,http", "--proto-redir", "=https", "--max-filesize", &MAX_SIZE.to_string()])
         // Other programs can see the arguments, but not this.
         .args(["--config", "-"])
@@ -120,10 +121,10 @@ fn download(address: &str) -> io::Result<String> {
 }
 
 impl App {
-    /// Shows another calendar in the sidebar, or none for an empty address.
-    pub fn set_calendar(&mut self, text: &str) -> wry::Result<()> {
-        let address = read_address(text);
-        if address.is_none() && !text.trim().is_empty() {
+    /// Shows another calendar in the sidebar, or none anymore.
+    pub fn set_calendar(&mut self, text: Option<&str>) -> wry::Result<()> {
+        let address = text.and_then(read_address);
+        if address.is_none() && text.is_some() {
             return self.notify("This is not the address of a calendar");
         }
         let calendar = &mut self.calendar;

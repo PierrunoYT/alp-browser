@@ -54,7 +54,7 @@ fn id_of(extension: &ICoreWebView2BrowserExtension) -> Result<String> {
 
 /// Collects how the changes to a profile go, and reports that when WebView2 has answered all of them or has let go
 /// of the handlers.
-struct Changes<F: Fn(std::result::Result<(), String>) + 'static> {
+pub(super) struct Changes<F: Fn(std::result::Result<(), String>) + 'static> {
     applied: F,
     /// How many answers are missing.
     waiting: Cell<usize>,
@@ -62,8 +62,12 @@ struct Changes<F: Fn(std::result::Result<(), String>) + 'static> {
 }
 
 impl<F: Fn(std::result::Result<(), String>)> Changes<F> {
+    pub(super) fn new(applied: F) -> Rc<Self> {
+        Rc::new(Self { applied, waiting: Cell::default(), error: RefCell::default() })
+    }
+
     /// Makes a change, which gets a function that must hear how it went.
-    fn make(self: &Rc<Self>, change: impl FnOnce(Box<dyn FnOnce(Result<()>)>) -> Result<()>) {
+    pub(super) fn make(self: &Rc<Self>, change: impl FnOnce(Box<dyn FnOnce(Result<()>)>) -> Result<()>) {
         self.waiting.update(|waiting| waiting + 1);
         let changes = self.clone();
         let done = Box::new(move |result: Result<()>| {
@@ -145,7 +149,7 @@ pub fn apply_extensions(
     applied: impl Fn(std::result::Result<(), String>) + 'static,
 ) {
     let loaded: Loaded = Rc::new(loaded);
-    let changes = Rc::new(Changes { applied, waiting: Cell::default(), error: RefCell::default() });
+    let changes = Changes::new(applied);
     let next = changes.clone();
     changes.make(|done| {
         let profile = unsafe { page.webview().cast::<ICoreWebView2_13>()?.Profile() }?;
@@ -201,7 +205,7 @@ mod tests {
         let start = || {
             let told = told.clone();
             let applied = move |result: std::result::Result<(), String>| told.borrow_mut().push(result.is_ok());
-            Rc::new(Changes { applied, waiting: Cell::default(), error: RefCell::default() })
+            Changes::new(applied)
         };
         // The answers come later, and one of them starts another change.
         for (last, is_ok) in [(Ok(()), true), (Err(Error::from(E_FAIL)), false)] {

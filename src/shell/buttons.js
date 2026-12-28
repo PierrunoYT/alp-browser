@@ -46,7 +46,7 @@
   $("openPrivate").onclick = () => send("newPrivateWindow");
   $("update").onclick = $("install").onclick = () => send("installNewVersion");
   $("checkNow").onclick = () => send("checkNow");
-  $("watch-video").onclick = () => send("openInNewTab", "https://alpbrowser.com/video/");
+  $("watch-video").onclick = () => send("openInNewTab", "https://alpbrowser.com/#video");
   $("from-arc").onclick = () => send("openInNewTab", "https://alpbrowser.com/arc/");
   $("checkVersion").onchange = event => send("checkVersion", event.target.checked);
   $("restoreTabs").onchange = event => send("restoreTabs", event.target.checked);
@@ -137,7 +137,7 @@
   $("save").onclick = () => {
     // The answer may have more rules, from another window. Without an answer, they are not saved.
     sentRules = $("rules").value;
-    send("setRules", sentRules);
+    send("setRules", { known: savedRules, rules: sentRules });
   };
   $("add").onsubmit = event => {
     event.preventDefault();
@@ -155,13 +155,16 @@
     event.preventDefault();
     send("undo");
   });
-  $("panel").onkeydown = event => {
+  // Not only in the panel, as the keyboard is nowhere after a click on its text, or when its button is gone.
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || $("panel").hidden || drag?.moving || endsSelection(event)) return;
     const unsaved = event.target === $("rules") && $("rules").value !== savedRules;
-    if (event.key !== "Escape" || unsaved) return;
+    // The others have their own use for this key.
+    if (unsaved || event.target.closest("#field, #find, #space, #tab-form")) return;
     if ($("periods").hidden) return send("hidePanel");
     askToClear(false);
     $("clear").focus();
-  };
+  });
   $("field").onsubmit = event => {
     event.preventDefault();
     const chosen = chosenSuggestion();

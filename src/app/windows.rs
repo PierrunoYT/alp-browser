@@ -13,10 +13,10 @@ use std::{
 #[cfg(not(target_os = "linux"))]
 use crate::platform;
 use crate::{
-    App, UserEvent,
+    App, UserEvent, address,
     launch::{self, Kind},
     placement::Place,
-    tab::TabId,
+    tab::{TabId, is_lasting},
 };
 
 /// How often to look whether the other window has opened a page.
@@ -30,7 +30,8 @@ const FIRST_LINK: Duration = Duration::from_secs(2);
 pub struct Moving {
     pub tab: TabId,
     url: String,
-    worker: JoinHandle<io::Result<()>>,
+    /// Opens the page there. Missing once that is done.
+    worker: Option<JoinHandle<io::Result<()>>>,
 }
 
 impl App {
@@ -68,8 +69,16 @@ impl App {
 
     /// Whether a tab can go to another window. It moves by its address, so a pinned one would lose its pin.
     pub fn can_move(&self, index: usize) -> bool {
+        self.address_to_move(index).is_some()
+    }
+
+    /// The address that a tab moves with. If the user has asked for another page that is still loading, it is that one.
+    fn address_to_move(&self, index: usize) -> Option<String> {
         let tab = &self.tabs[index];
-        !tab.pinned && tab.save().is_some_and(|tab| !tab.url.is_empty())
+        let saved = tab.save().filter(|saved| !saved.pinned)?;
+        let next = tab.pending.as_deref().filter(|url| tab.loading && is_lasting(url));
+        let url = next.map_or(saved.url, |url| address::without_password(url).into());
+        Some(url).filter(|url| !url.is_empty())
     }
 
     /// Whether a tab can go to a new window. The only one would just leave an empty window behind.
@@ -102,30 +111,59 @@ impl App {
 
     fn start_moving(&mut self, index: usize, open: impl FnOnce(&str) -> io::Result<()> + Send + 'static) {
         let id = self.tabs[index].id;
-        let Some(url) = self.tabs[index].save().map(|tab| tab.url) else { return };
+        let Some(url) = self.address_to_move(index) else { return };
         if self.moving.iter().any(|moving| moving.tab == id) {
             return;
         }
         #[cfg(windows)]
         platform::allow_others_to_focus();
         let address = url.clone();
-        self.moving.push(Moving { tab: id, url, worker: thread::spawn(move || open(&address)) });
+        self.moving.push(Moving { tab: id, url, worker: Some(thread::spawn(move || open(&address))) });
     }
 
-    /// Closes the tabs that other windows have opened by now. Returns when to call this again.
+    /// Keeps a tab here that starts to load another page than the one that it moves with.
+    pub fn stop_moving_from(&mut self, id: TabId, url: &str) {
+        let url = address::without_password(url);
+        self.moving.retain(|moving| moving.tab != id || moving.url == url);
+    }
+
+    /// Looks which tabs other windows have opened by now. Returns when to call this again.
     pub fn update_moving(&mut self) -> wry::Result<Option<Instant>> {
-        let (done, moving) = std::mem::take(&mut self.moving).into_iter().partition(|one| one.worker.is_finished());
-        self.moving = moving;
-        for Moving { tab, url, worker } in done {
-            if let Err(error) = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed"))) {
-                eprintln!("alp: cannot move a tab: {error}");
-                self.notify("Could not open the page in another window, so the tab stays here")?;
-                continue;
+        let (proxy, mut has_failed) = (&self.factory.proxy, false);
+        self.moving.retain_mut(|moving| {
+            let Some(worker) = moving.worker.take_if(|worker| worker.is_finished()) else { return true };
+            match worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed"))) {
+                Ok(()) => {
+                    // The last tab closes the window, which only an event can do.
+                    let _ = proxy.send_event(UserEvent::Moved);
+                    true
+                }
+                Err(error) => {
+                    eprintln!("alp: cannot move a tab: {error}");
+                    has_failed = true;
+                    false
+                }
             }
-            // The last one closes the window, which only an event can do.
-            let _ = self.factory.proxy.send_event(UserEvent::Moved(tab, url));
+        });
+        if has_failed {
+            self.notify("Could not open the page in another window, so the tab stays here")?;
         }
-        Ok((!self.moving.is_empty()).then(|| Instant::now() + WORKER_CHECK))
+        Ok(self.moving.iter().any(|moving| moving.worker.is_some()).then(|| Instant::now() + WORKER_CHECK))
+    }
+
+    /// Closes a tab that another window has opened. Returns `false` once none are left.
+    pub fn close_moved(&mut self) -> wry::Result<bool> {
+        let Some(place) = self.moving.iter().position(|moving| moving.worker.is_none()) else { return Ok(true) };
+        let Moving { tab, url, .. } = self.moving.swap_remove(place);
+        // The user may have gone on to another page meanwhile, or have pinned the tab.
+        let is_same = |index: &usize| {
+            let next = self.tabs[*index].pending.as_deref().map(address::without_password);
+            next.is_none_or(|next| next == url) && self.address_to_move(*index).as_ref() == Some(&url)
+        };
+        match self.position(tab).filter(is_same) {
+            Some(index) => self.close(index),
+            None => Ok(true),
+        }
     }
 
     /// Opens links of other programs. macOS gives them to any window of Alp.

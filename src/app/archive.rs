@@ -4,15 +4,21 @@
 
 //! Putting tabs into the archive, and taking them out again.
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
+use super::sleep::ask_what_it_needs;
 use crate::{
     App, UserEvent,
     archive::{ArchivedTab, OpenTabs},
+    downloads,
     launch::Kind,
     platform,
     session::SavedTab,
-    tab::{Tab, TabId},
+    tab::{Page, Tab, TabId},
     unix_time,
 };
 
@@ -83,27 +89,46 @@ impl App {
         }
     }
 
-    /// Archives the tabs that the user has not looked at for long, if the settings say so.
+    /// Whether the user has not looked at a tab for as long as the settings say, and Alp knows nothing that needs it.
+    fn is_old(&self, index: usize, on_screen: &[usize]) -> bool {
+        let Some(hours) = self.settings.get().archive_after else { return false };
+        let tab = &self.tabs[index];
+        let is_busy = tab.playing || tab.loading || tab.is_recording();
+        let is_needed = tab.pinned || is_busy || on_screen.contains(&index) || tab.save().is_none();
+        !is_needed && unix_time().saturating_sub(tab.used) >= u64::from(hours) * 60 * 60
+    }
+
+    /// Archives the tabs that the user has not looked at for long, if the settings say so. Pages first have to tell that
+    /// nothing gets lost with them, such as what the user has typed.
     pub fn archive_old_tabs(&mut self) -> wry::Result<()> {
         self.next_archive_check = Instant::now() + ARCHIVE_CHECK;
         if self.private {
             // Nothing may remember these tabs, so they stay.
             return Ok(());
         }
-        let now = unix_time();
         let on_screen = self.on_screen();
         for index in &on_screen {
-            self.tabs[*index].used = now;
+            self.tabs[*index].used = unix_time();
         }
-        let Some(hours) = self.settings.get().archive_after else { return Ok(()) };
-        let is_old = |(index, tab): &(usize, &Tab)| {
-            let rest = now.saturating_sub(tab.used);
-            let is_busy = tab.playing || tab.loading || tab.is_recording();
-            let is_needed = tab.pinned || is_busy || on_screen.contains(index) || tab.save().is_none();
-            !is_needed && rest >= u64::from(hours) * 60 * 60
-        };
-        let old: Vec<TabId> =
-            self.tabs.iter().enumerate().filter(is_old).map(|(_, tab)| tab.id).collect();
+        let mut old = Vec::new();
+        for index in (0..self.tabs.len()).filter(|index| self.is_old(*index, &on_screen)) {
+            let tab = &self.tabs[index];
+            let id = tab.id;
+            // One that sleeps has told already.
+            let Some(page) = tab.page.as_ref().filter(|_| !tab.sleeping) else {
+                old.push(id);
+                continue;
+            };
+            let events = self.factory.proxy.clone();
+            let asked = ask_what_it_needs(page, move |answer| {
+                if !answer.busy && !answer.opener {
+                    let _ = events.send_event(UserEvent::Unneeded(id));
+                }
+            });
+            if let Err(error) = asked {
+                eprintln!("alp: cannot ask a page whether it can go: {error}");
+            }
+        }
         if !old.is_empty() && self.archive(&old) {
             for id in old {
                 if let Some(index) = self.position(id) {
@@ -115,25 +140,68 @@ impl App {
         Ok(())
     }
 
-    /// Closes a small window that nobody has used for long, with its pages in the archive. Returns when to look
-    /// again.
-    pub fn close_unused_window(&mut self) -> Option<Instant> {
+    /// Archives a tab whose page does not need it, unless the user has come back since the question.
+    pub fn archive_old_tab(&mut self, id: TabId) -> wry::Result<()> {
+        if let Some(index) = self.position(id).filter(|index| self.is_old(*index, &self.on_screen()))
+            && self.archive(&[id])
+        {
+            self.close(index)?;
+        }
+        Ok(())
+    }
+
+    /// When a small window counts as unused, if the settings say so.
+    fn expiry(&self) -> Option<Instant> {
         let hours = self.settings.get().small_windows_after.filter(|_| self.small)?;
-        let due = self.used_at + Duration::from_secs(u64::from(hours) * 60 * 60);
+        Some(self.used_at + Duration::from_secs(u64::from(hours) * 60 * 60))
+    }
+
+    /// Whether Alp knows of something that would get lost with this window.
+    fn is_window_needed(&self) -> bool {
+        let is_busy = |tab: &Tab| tab.playing || tab.loading || tab.is_recording();
+        self.factory.window.is_focused()
+            || self.tabs.iter().any(is_busy)
+            || self.notes.has_unsaved()
+            // This includes those that wait for the user to decide about them.
+            || self.downloads.list().any(|download| download.state == downloads::State::Running)
+    }
+
+    /// Asks the pages of a small window that nobody has used for long whether it can close. Returns when to look again.
+    pub fn close_unused_window(&mut self) -> Option<Instant> {
+        let due = self.expiry()?.max(self.next_expiry_check);
         if Instant::now() < due {
             return Some(due);
         }
-        let is_busy = |tab: &Tab| tab.playing || tab.loading || tab.is_recording();
-        let is_needed =
-            self.factory.window.is_focused() || self.tabs.iter().any(is_busy) || self.notes.has_unsaved();
-        let tabs: Vec<TabId> = self.tabs.iter().map(|tab| tab.id).collect();
-        if !is_needed && self.archive(&tabs) {
-            // The main window takes the archive from the file.
-            let _ = self.factory.proxy.send_event(UserEvent::Expired);
-            self.small = false;
-            return None;
+        self.next_expiry_check = Instant::now() + ARCHIVE_CHECK;
+        if !self.is_window_needed() {
+            let awake = self.tabs.iter().filter(|tab| !tab.sleeping).filter_map(|tab| tab.page.as_ref());
+            let pages: Vec<&Page> = awake.collect();
+            // How many have not agreed yet.
+            let left = Rc::new(Cell::new(pages.len()));
+            for page in pages {
+                let (left, events) = (left.clone(), self.factory.proxy.clone());
+                let asked = ask_what_it_needs(page, move |answer| {
+                    if !answer.busy {
+                        left.set(left.get() - 1);
+                        if left.get() == 0 {
+                            let _ = events.send_event(UserEvent::Expired);
+                        }
+                    }
+                });
+                if let Err(error) = asked {
+                    eprintln!("alp: cannot ask a page whether it can go: {error}");
+                }
+            }
         }
-        Some(Instant::now() + ARCHIVE_CHECK)
+        Some(self.next_expiry_check)
+    }
+
+    /// Whether this small window closes now that its pages agree. They are in the archive then, which the main window
+    /// takes from the file.
+    pub fn expires(&self) -> bool {
+        let tabs: Vec<TabId> = self.tabs.iter().map(|tab| tab.id).collect();
+        // The user may have come back since the question.
+        self.expiry().is_some_and(|due| due <= Instant::now()) && !self.is_window_needed() && self.archive(&tabs)
     }
 
     pub fn open_archived(&mut self, url: &str) -> wry::Result<()> {

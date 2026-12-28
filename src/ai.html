@@ -80,7 +80,7 @@
     $("ask-state").textContent = waiting ? "Waiting for the answer…" : problem ?? "";
     allowAsking(!waiting);
     // Alp may have refused the question, such as while the model still has another one.
-    if (talk.at(-1)?.content === $("question").value) $("question").value = "";
+    if (talk.at(-1)?.content === $("question").value.trim()) $("question").value = "";
     $("ask-state").scrollIntoView({ block: "nearest" });
     if (host) $("question").focus();
   };

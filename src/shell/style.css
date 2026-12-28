@@ -133,7 +133,7 @@
 
   #favorites { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px 4px; overflow-x: auto; scrollbar-width: none; }
   #favorites button {
-    display: block; width: auto; max-width: 180px; height: 28px; padding: 0 10px; overflow: hidden;
+    display: block; width: auto; max-width: min(180px, 100%); height: 28px; padding: 0 10px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap;
   }
   #favorites span { padding: 0 10px; color: var(--muted); }
@@ -146,12 +146,27 @@
   :root.sidebar #edge:hover, :root.sidebar #edge.dragged { background: var(--accent); }
   :root.sidebar #bar { flex: none; flex-wrap: wrap; height: auto; padding: 8px; }
   :root.sidebar #lists { order: 1; margin-left: auto; }
-  :root.sidebar #peek { order: 6; flex: 1 0 100%; }
-  :root.sidebar #peek button { flex: 1; padding: 0 6px; background: var(--bar); }
+  :root.sidebar #peek { order: 6; flex: 1 0 100%; flex-wrap: wrap; }
+  :root.sidebar #peek button { flex: 1 0 70px; padding: 0 6px; background: var(--bar); }
   :root.sidebar #update { order: 2; }
   :root.sidebar #add-shared { order: 6; flex: 1 0 100%; background: var(--bar); }
   :root.sidebar #field { order: 3; flex: 1 0 100%; margin: 0; border-radius: 10px; background: var(--bar); }
   :root.sidebar #address { padding: 0 10px; }
+  /* The address needs room next to the buttons, which stay in one line with it. Shortcuts do the same as those that go. */
+  :root.sidebar #field { container: field / inline-size; }
+  @container field (max-width: 360px) {
+    #zoom:not([hidden]) ~ #developer, #insecure:not([hidden]) ~ #shield span { display: none; }
+    #field:has(:is(#zoom, #developer):not([hidden])) #insecure { display: flex; padding-left: 10px; font-size: 0; }
+    #field:has(:is(#zoom, #developer):not([hidden])) #insecure::before { content: "!"; }
+  }
+  @container field (max-width: 220px) {
+    #zoom, #developer, #shield span, #insecure:not([hidden]) ~ #star { display: none; }
+    #insecure { display: flex; padding-left: 8px; font-size: 0; }
+    #insecure::before { content: "!"; }
+    #site { width: 28px; height: 28px; border-radius: 14px; }
+    :root.sidebar #address { padding: 0 6px 0 8px; }
+  }
+  #insecure::before { flex: none; box-sizing: border-box; width: 16px; border: 1.5px solid; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 13px; text-align: center; }
   :root.sidebar #find { order: 4; width: 100%; max-width: none; background: var(--bar); }
   :root.sidebar #notice { order: 5; flex: 1 0 100%; max-width: 100%; padding: 4px 6px; white-space: normal; }
   :root.sidebar #suggestions { order: 1; flex: none; max-height: 60vh; padding: 0 8px 8px; box-shadow: none; }
@@ -198,6 +213,7 @@
   :root.sidebar #players:not(:empty) ~ #spaces { margin-top: 0; }
   .player { padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--bar); }
   .player div { display: flex; align-items: center; }
+  .player div + div button { flex: 0 1 32px; min-width: 0; }
   .player .name { display: block; place-items: normal; flex: 1; width: auto; min-width: 0; padding: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   #spaces button[aria-pressed=true] { opacity: 1; background: var(--hover); }
   #spaces .records { position: relative; opacity: 1; }
@@ -208,13 +224,14 @@
   :is(#space, #tab-form) input[type=text] { flex: 1; min-width: 0; outline: 0; }
   :is(#space, #tab-form) input[type=text]:focus { outline: 2px solid var(--accent); }
   :is(#space, #tab-form) :is(#icon, #tab-icon) { flex: none; width: 40px; padding: 0; text-align: center; font-size: 15px; }
-  .colors { display: flex; flex: 1 0 100%; justify-content: space-between; }
+  .colors { display: grid; flex: 1 0 100%; grid-template-columns: repeat(auto-fit, 20px); gap: 6px 4px; justify-content: space-between; }
   .colors input { appearance: none; width: 20px; height: 20px; margin: 0; border-radius: 50%; background: var(--strip); box-shadow: inset 0 0 0 1px var(--muted); }
   .colors input:checked { box-shadow: 0 0 0 2px var(--bar), 0 0 0 4px var(--accent); }
   :is(#space, #tab-form) button { flex: 1; width: auto; background: var(--field); }
   #tab-form button { flex: none; height: 28px; padding: 0 10px; }
+  #space button { height: auto; min-height: 32px; line-height: 16px; }
   #space #space-to-folder { flex: 1 0 100%; }
-  #space label { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; height: 26px; }
+  #space label { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; }
   #space label input { margin: 0; accent-color: var(--accent); }
   #space label input[type=range] { flex: 1; min-width: 0; }
   #space label select { flex: 1; min-width: 0; }
@@ -262,6 +279,8 @@
   #suggestions li:hover, #suggestions li[aria-selected=true] { background: var(--hover); }
   #suggestions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #suggestions span + span { flex: 1; color: var(--muted); font-size: 12px; }
+  /* A long title leaves room for the address. */
+  :root:not(.sidebar) #suggestions span:first-of-type { max-width: 60%; }
   #suggestions strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
   #suggestions .hint { padding-left: 130px; color: var(--muted); font-size: 12px; }
 

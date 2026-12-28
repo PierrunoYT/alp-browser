@@ -15,7 +15,7 @@ use crate::{
     tab::{Tab, TabId},
 };
 #[cfg(windows)]
-use crate::reopen;
+use crate::{address, archive::ArchivedTab, reopen, unix_time};
 
 impl App {
     /// Opens what other running copies of Alp hand over from now on.
@@ -77,7 +77,55 @@ impl App {
         // Saving may have failed, so only what the file really has comes back from there.
         let saved = self.session.iter().flat_map(|file| &file.saved().tabs);
         let restored = saved.filter(|tab| restores_all || tab.pinned);
-        reopen::missing(restored, self.tabs.iter().filter_map(Tab::save))
+        reopen::missing(restored, self.tabs.iter().filter_map(Tab::save), self.session.is_some())
+    }
+
+    /// The pages that crashed windows have left behind, with their spaces. Those of a space that is gone only get into
+    /// the archive, as they would have the logins of another one here.
+    #[cfg(windows)]
+    pub fn pages_left(&self, left: &[reopen::Left]) -> std::io::Result<Vec<(Option<SpaceId>, String)>> {
+        let engine = self.settings.get().search;
+        let (mut pages, mut homeless) = (Vec::new(), Vec::new());
+        for (space, url) in left.iter().flat_map(reopen::Left::tabs) {
+            let Some(url) = address::resolve(url, engine) else { continue };
+            match space {
+                Some(space) if !self.spaces.iter().any(|other| other.id == space) => {
+                    homeless.push(ArchivedTab { title: url.clone(), url, space, time: unix_time() });
+                }
+                _ => pages.push((space, url)),
+            }
+        }
+        if !homeless.is_empty() {
+            self.archive.add(homeless)?;
+        }
+        Ok(pages)
+    }
+
+    /// Opens what a window has left behind that crashed before this one took over its session.
+    #[cfg(windows)]
+    pub fn open_left(&mut self) -> wry::Result<()> {
+        let Some(folder) = platform::profile_dir() else { return Ok(()) };
+        let left = reopen::abandoned(&folder, self.session.is_some());
+        if left.is_empty() {
+            return Ok(());
+        }
+        self.factory.window.set_minimized(false);
+        self.factory.window.set_focus();
+        self.open_pages(&self.pages_left(&left)?)?;
+        left.into_iter().for_each(reopen::Left::delete);
+        Ok(())
+    }
+
+    /// Opens pages in their spaces, or in those that the rules of the user name.
+    pub fn open_pages(&mut self, pages: &[(Option<SpaceId>, String)]) -> wry::Result<()> {
+        for (space, url) in pages {
+            match space {
+                Some(space) => self.enter_space(*space),
+                None => self.enter_space_for(url),
+            }
+            self.open_tab(Some(url))?;
+        }
+        Ok(())
     }
 
     /// Whether the window is minimized or in fullscreen, and will go back to what it was before.

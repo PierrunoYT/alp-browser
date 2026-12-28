@@ -460,6 +460,8 @@ impl App {
                 return Ok(false);
             }
         };
+        // The bookmarks came first, and the visits tell which of them are the most used.
+        self.fill_start_pages()?;
         self.call_shell("refreshPanel", &())?;
         self.notify(&match (added, pages) {
             (0, 0) => "You already have everything of it".to_owned(),

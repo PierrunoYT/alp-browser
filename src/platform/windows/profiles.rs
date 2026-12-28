@@ -8,16 +8,18 @@ use std::{
     fs::{self, File, TryLockError},
     io::{self, Write},
     path::Path,
+    rc::Rc,
     time::{Duration, SystemTime},
 };
 
 use webview2_com::{
-    ClearBrowsingDataCompletedHandler, Microsoft::Web::WebView2::Win32::*, SetPermissionStateCompletedHandler,
+    ClearBrowsingDataCompletedHandler, GetNonDefaultPermissionSettingsCompletedHandler,
+    Microsoft::Web::WebView2::Win32::*, SetPermissionStateCompletedHandler, take_pwstr,
 };
-use windows::core::{HSTRING, Interface, w};
+use windows::core::{HSTRING, Interface, PWSTR, w};
 use wry::{WebView, WebViewExtWindows};
 
-use super::super::requests::ask;
+use super::super::{extensions::Changes, requests::ask};
 
 /// Deletes the cookies, other data and cache of all websites. Unlike what wry does, this keeps the list of
 /// downloads and the permissions of websites.
@@ -46,33 +48,58 @@ pub fn clear_data_of_site(
     Ok(())
 }
 
-/// Makes the site of this page ask again for what the user has allowed or blocked.
-pub fn forget_permissions(tab: &WebView, url: &url::Url) -> wry::Result<()> {
-    const KINDS: [COREWEBVIEW2_PERMISSION_KIND; 11] = [
-        COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY,
-        COREWEBVIEW2_PERMISSION_KIND_CAMERA,
-        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
-        COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE,
-        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
-        COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS,
-        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-        COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES,
-        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS,
-        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
-        COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS,
-    ];
-    let origin = HSTRING::from(url.origin().ascii_serialization());
-    let profile = unsafe { tab.webview().cast::<ICoreWebView2_13>()?.Profile() }?.cast::<ICoreWebView2Profile4>()?;
-    for kind in KINDS {
-        let done = SetPermissionStateCompletedHandler::create(Box::new(|_| Ok(())));
-        unsafe { profile.SetPermissionState(kind, &origin, COREWEBVIEW2_PERMISSION_STATE_DEFAULT, &done) }?;
+/// Makes the site of this page ask again for all that the user has allowed or blocked. `done` gets to know whether
+/// that has worked.
+pub fn forget_permissions(tab: &WebView, url: &url::Url, done: impl Fn(Result<(), String>) + 'static) {
+    let changes = Changes::new(done);
+    let (next, origin) = (changes.clone(), url.origin());
+    changes.make(|found| {
+        let profile = unsafe { tab.webview().cast::<ICoreWebView2_13>()?.Profile() }?;
+        let profile = profile.cast::<ICoreWebView2Profile4>()?;
+        let target = profile.clone();
+        let handler = GetNonDefaultPermissionSettingsCompletedHandler::create(Box::new(move |result, settings| {
+            found(result.and_then(|()| settings.map_or(Ok(()), |settings| reset(&target, &settings, &origin, &next))));
+            Ok(())
+        }));
+        unsafe { profile.GetNonDefaultPermissionSettings(&handler) }
+    });
+}
+
+/// Resets those of these permissions that belong to this site.
+fn reset(
+    profile: &ICoreWebView2Profile4,
+    settings: &ICoreWebView2PermissionSettingCollectionView,
+    origin: &url::Origin,
+    changes: &Rc<Changes<impl Fn(Result<(), String>)>>,
+) -> windows::core::Result<()> {
+    let mut count = 0;
+    unsafe { settings.Count(&mut count) }?;
+    for index in 0..count {
+        let (mut site, mut kind) = (PWSTR::null(), COREWEBVIEW2_PERMISSION_KIND::default());
+        unsafe {
+            let setting = settings.GetValueAtIndex(index)?;
+            setting.PermissionKind(&mut kind)?;
+            setting.PermissionOrigin(&mut site)?;
+        }
+        let site = take_pwstr(site);
+        if !url::Url::parse(&site).is_ok_and(|url| url.origin() == *origin) {
+            continue;
+        }
+        changes.make(|done| {
+            let done = SetPermissionStateCompletedHandler::create(Box::new(move |result| {
+                done(result);
+                Ok(())
+            }));
+            let site = HSTRING::from(site);
+            unsafe { profile.SetPermissionState(kind, &site, COREWEBVIEW2_PERMISSION_STATE_DEFAULT, &done) }
+        });
     }
     Ok(())
 }
 
-/// Whether spaces can have their own logins. In older versions of WebView2, all pages would silently share theirs.
-pub fn has_own_logins(shell: &WebView) -> bool {
-    shell.environment().cast::<ICoreWebView2Environment10>().is_ok()
+/// Whether spaces can have their own logins. `build_shell` refuses versions of WebView2 that are too old for that.
+pub fn has_own_logins(_shell: &WebView) -> bool {
+    true
 }
 
 /// Deletes the data of the websites in a space with its own logins. `page` is the last one with them.
@@ -103,8 +130,8 @@ impl PrivateProfile {
             number += 1;
             let name = format!("private-{number}");
             let path = folder.join(format!("{name}.lock"));
-            let used = fs::metadata(&path).and_then(|file| file.modified());
-            if used.is_ok_and(|used| used.elapsed().is_ok_and(|time| time < PROFILE_REST)) {
+            let used = fs::metadata(&path).and_then(|file| file.modified()).ok();
+            if used.is_some_and(|used| used.elapsed().is_ok_and(|time| time < PROFILE_REST)) {
                 continue;
             }
             let mut lock = File::options().write(true).create(true).truncate(false).open(path)?;
@@ -113,9 +140,14 @@ impl PrivateProfile {
                 Err(TryLockError::WouldBlock) => continue,
                 Err(TryLockError::Error(error)) => return Err(error),
             }
-            if lock.metadata()?.len() > 0 {
+            let file = lock.metadata()?;
+            if file.len() > 0 {
                 // The window crashed, maybe just now.
                 Self::release(&lock)?;
+                continue;
+            }
+            if used.is_some() && used != file.modified().ok() {
+                // Its window has closed since the first look.
                 continue;
             }
             lock.write_all(b"open")?;

@@ -3,8 +3,11 @@
 // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
 //! The addresses to open again after WebView2 crashed, as far as they are not in the session file. Each window
-//! has its own file, with one space and address per line. They can be too long for a command line, and in a file
+//! has its own file, with one address per line. They can be too long for a command line, and in a file
 //! they are not lost if Alp fails to start again: the next one that the user starts opens them.
+//!
+//! The window that keeps its tabs also writes the space of each. Only an Alp that has the session file may open these,
+//! as a page would get the logins of another space elsewhere.
 //!
 //! Next to each file is another one, which is locked as long as somebody takes care of the addresses.
 
@@ -25,15 +28,11 @@ pub const REOPEN: &str = "ALP_REOPEN";
 /// How long the window that crashed waits for the one that replaces it.
 const PATIENCE: Duration = Duration::from_secs(60);
 
-/// A tab as a line of the file.
-fn line(space: SpaceId, address: &str) -> String {
-    format!("{space} {address}")
-}
-
 /// The open tabs as lines, without empty ones and those that the next start restores anyway.
 pub fn missing<'a>(
     restored: impl Iterator<Item = &'a SavedTab>,
     open: impl Iterator<Item = SavedTab>,
+    knows_spaces: bool,
 ) -> Vec<String> {
     let mut restored: Vec<&SavedTab> = restored.collect();
     let is_missing = |tab: &SavedTab| {
@@ -42,7 +41,7 @@ pub fn missing<'a>(
         restored.iter().position(is_same).map(|index| restored.swap_remove(index)).is_none()
     };
     let open = open.filter(|tab| !tab.url.is_empty()).filter(is_missing);
-    open.map(|tab| line(tab.space, &tab.url)).collect()
+    open.map(|tab| if knows_spaces { format!("{} {}", tab.space, tab.url) } else { tab.url }).collect()
 }
 
 /// Addresses that a window has left behind.
@@ -58,12 +57,17 @@ impl Left {
         Some(Self { addresses: fs::read_to_string(&file).ok()?, file, lock })
     }
 
-    /// The addresses with their spaces, which earlier versions did not write.
+    /// The addresses with their spaces, if the window knew them.
     pub fn tabs(&self) -> impl Iterator<Item = (Option<SpaceId>, &str)> {
         self.addresses.lines().map(|line| {
             let parts = line.split_once(' ').and_then(|(space, address)| Some((space.parse().ok()?, address)));
             parts.map_or((None, line), |(space, address)| (Some(space), address))
         })
+    }
+
+    /// Whether an Alp may open these addresses.
+    fn is_for(&self, knows_spaces: bool) -> bool {
+        knows_spaces || self.tabs().all(|(space, _)| space.is_none())
     }
 
     /// Forgets the addresses, once they are open.
@@ -80,17 +84,14 @@ pub fn is_replacement() -> bool {
     env::var_os(REOPEN).is_some()
 }
 
-/// What this Alp should open again.
-pub fn left(folder: Option<&Path>) -> Vec<Left> {
-    match (env::var_os(REOPEN), folder) {
-        (Some(own), _) => Left::read(own.into(), None).into_iter().collect(),
-        (None, Some(folder)) => abandoned(folder),
-        (None, None) => Vec::new(),
-    }
+/// What this Alp should open again. It knows the spaces if it has the session file.
+pub fn left(folder: &Path, knows_spaces: bool) -> Vec<Left> {
+    let Some(own) = env::var_os(REOPEN) else { return abandoned(folder, knows_spaces) };
+    Left::read(own.into(), None).filter(|left| left.is_for(knows_spaces)).into_iter().collect()
 }
 
-/// The addresses that nobody else is about to open.
-fn abandoned(folder: &Path) -> Vec<Left> {
+/// The addresses that this Alp may open, and that nobody else is about to.
+pub fn abandoned(folder: &Path, knows_spaces: bool) -> Vec<Left> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
     let is_one = |file: &PathBuf| {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
@@ -100,7 +101,7 @@ fn abandoned(folder: &Path) -> Vec<Left> {
         let lock = File::create(lock_file(&file)).ok()?;
         lock.try_lock().ok()?;
         // Another one may have opened and deleted them just now.
-        Left::read(file, Some(lock))
+        Left::read(file, Some(lock)).filter(|left| left.is_for(knows_spaces))
     };
     files.filter(is_one).filter_map(take).collect()
 }
@@ -166,32 +167,34 @@ mod tests {
         };
         let restored = [tab("a", 0, false), tab("b", 0, true), tab("gone", 0, false)];
         let open = [tab("b", 0, false), tab("a", 0, false), tab("", 0, false), tab("a", 0, false), tab("a", 1, false), tab("b", 0, true)];
-        assert_eq!(missing(restored.iter(), open.into_iter()), ["0 b", "0 a", "1 a"]);
+        assert_eq!(missing(restored.iter(), open.into_iter(), true), ["0 b", "0 a", "1 a"]);
+        assert_eq!(missing([].iter(), [tab("b", 0, false)].into_iter(), false), ["b"]);
     }
 
     #[test]
     fn only_one_opens_the_addresses_of_a_crashed_window() {
         let folder = env::temp_dir().join(format!("alp-reopen-{}", process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let addresses = [line(0, "https://a.test/"), line(7, "https://b.test/")];
+        let addresses = ["0 https://a.test/".to_owned(), "7 https://b.test/".to_owned()];
         let pending = Pending::save(&folder, &addresses).unwrap();
-        assert!(abandoned(&folder).is_empty(), "the window still asks the user");
+        assert!(abandoned(&folder, true).is_empty(), "the window still asks the user");
         let own = Left::read(pending.file().to_owned(), None).unwrap();
         assert!(own.tabs().eq([(Some(0), "https://a.test/"), (Some(7), "https://b.test/")]));
 
         // The new Alp did not start.
         drop(pending);
-        let mut first = abandoned(&folder);
+        assert!(abandoned(&folder, false).is_empty(), "the pages would get the logins of another space");
+        let mut first = abandoned(&folder, true);
         assert_eq!(first.len(), 1);
-        assert!(abandoned(&folder).is_empty(), "another one is opening them");
+        assert!(abandoned(&folder, true).is_empty(), "another one is opening them");
         first.remove(0).delete();
-        assert!(abandoned(&folder).is_empty());
+        assert!(abandoned(&folder, true).is_empty());
 
-        // Files of earlier versions have no lock.
-        fs::write(folder.join("reopen.txt"), "https://old.test/").unwrap();
-        let old = abandoned(&folder).remove(0);
-        assert!(old.tabs().eq([(None, "https://old.test/")]));
-        old.delete();
+        // A window without spaces has left these, so any other can open them.
+        fs::write(folder.join("reopen-1.txt"), "https://c.test/").unwrap();
+        let other = abandoned(&folder, false).remove(0);
+        assert!(other.tabs().eq([(None, "https://c.test/")]));
+        other.delete();
         drop(Pending::save(&folder, &[]).unwrap());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         fs::remove_dir_all(folder).unwrap();

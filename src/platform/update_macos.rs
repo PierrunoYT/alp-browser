@@ -6,11 +6,27 @@
 
 use std::{
     env,
+    ffi::{CString, c_char, c_int, c_uint},
     fs::{self, File},
     io,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
+
+use crate::profile::random_name;
+
+/// How the name of the new app starts until it takes the place of this one.
+const NEW: &str = ".Alp-update-";
+/// How the name of the folder starts where the disk image is open.
+const MOUNTED: &str = "alp-update-";
+
+/// Lets two files or folders swap their places.
+const RENAME_SWAP: c_uint = 2;
+
+unsafe extern "C" {
+    fn renamex_np(from: *const c_char, to: *const c_char, flags: c_uint) -> c_int;
+}
 
 /// Runs a program to its end. It is an error if it fails.
 fn run(command: &mut Command) -> io::Result<Output> {
@@ -55,46 +71,90 @@ pub fn can_update() -> bool {
 pub fn prepare_update(image: &Path) -> io::Result<()> {
     let app = installed_app().ok_or_else(|| io::Error::other("this is no installed app"))?;
     let team = team_of(&app).ok_or_else(|| io::Error::other("this app is not signed"))?;
-    let mounted = image.with_extension("mounted");
-    fs::create_dir_all(&mounted)?;
-    run(Command::new("/usr/bin/hdiutil")
+    // Programs of an update that was interrupted may still use the last names.
+    let name = random_name()?;
+    // Not next to the image, whose folder nobody could delete as long as this is open.
+    let mounted = env::temp_dir().join(format!("{MOUNTED}{name}"));
+    fs::create_dir(&mounted)?;
+    let opened = run(Command::new("/usr/bin/hdiutil")
         .args(["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint"])
         .arg(&mounted)
-        .arg(image))?;
-    let replaced = replace(&app, &mounted.join("Alp.app"), &team);
-    if let Err(error) = run(Command::new("/usr/bin/hdiutil").args(["detach", "-quiet", "-force"]).arg(&mounted)) {
-        eprintln!("alp: cannot close the disk image: {error}");
-    }
+        .arg(image));
+    let new = app.with_file_name(format!("{NEW}{name}.app"));
+    let replaced = opened.and_then(|_| replace(&app, &mounted.join("Alp.app"), &new, &team));
+    close_image(&mounted);
     replaced
 }
 
-fn replace(app: &Path, source: &Path, team: &str) -> io::Result<()> {
-    let (new, old) = (app.with_file_name(".Alp-new.app"), app.with_file_name(".Alp-old.app"));
-    remove(&new)?;
-    remove(&old)?;
+/// Puts a copy of the app in the source in the place of this one. The copy is `new` until then.
+fn replace(app: &Path, source: &Path, new: &Path, team: &str) -> io::Result<()> {
     let replaced = (|| {
-        run(Command::new("/usr/bin/ditto").arg(source).arg(&new))?;
+        run(Command::new("/usr/bin/ditto").arg(source).arg(new))?;
         // Checks the copy, as nobody can change that by changing the image.
         let signed = format!("-R=anchor apple generic and certificate leaf[subject.OU] = \"{team}\"");
-        run(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", &signed]).arg(&new))?;
-        fs::rename(app, &old)?;
-        fs::rename(&new, app).inspect_err(|_| {
-            if let Err(error) = fs::rename(&old, app) {
-                eprintln!("alp: cannot put the app back: {error}");
-            }
-        })
+        run(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", &signed]).arg(new))?;
+        // The computer may lose its power right after the swap.
+        wait_for_disk(new)?;
+        // In one step, so that there is a whole app whenever something interrupts this.
+        swap(new, app)
     })();
-    let left = if replaced.is_ok() { &old } else { &new };
-    if let Err(error) = remove(left) {
-        eprintln!("alp: cannot delete {}: {error}", left.display());
-    }
+    // By now, this is the old app if everything went well.
+    delete_app(new);
     replaced
 }
 
-fn remove(app: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(app) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+fn swap(one: &Path, other: &Path) -> io::Result<()> {
+    let (one, other) = (CString::new(one.as_os_str().as_bytes())?, CString::new(other.as_os_str().as_bytes())?);
+    match unsafe { renamex_np(one.as_ptr(), other.as_ptr(), RENAME_SWAP) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Waits until all files in a folder are on the disk.
+fn wait_for_disk(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            wait_for_disk(&entry.path())?;
+        } else if kind.is_file() {
+            File::open(entry.path())?.sync_all()?;
+        }
+    }
+    Ok(())
+}
+
+fn delete_app(app: &Path) {
+    if let Err(error) = fs::remove_dir_all(app)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!("alp: cannot delete {}: {error}", app.display());
+    }
+}
+
+/// Closes the disk image in this folder, if there is one, and deletes the folder.
+fn close_image(mounted: &Path) {
+    // This fails as long as the image is open.
+    if fs::remove_dir(mounted).is_ok() {
+        return;
+    }
+    if let Err(error) = run(Command::new("/usr/bin/hdiutil").args(["detach", "-quiet", "-force"]).arg(mounted)) {
+        eprintln!("alp: cannot close the disk image: {error}");
+    }
+    let _ = fs::remove_dir(mounted);
+}
+
+/// Deletes what an update has left that was interrupted.
+pub fn delete_left_update() {
+    let Some(app) = installed_app() else { return };
+    let left = |folder: &Path, start: &str| -> Vec<PathBuf> {
+        let files = fs::read_dir(folder).into_iter().flatten().flatten();
+        files.filter(|file| file.file_name().to_string_lossy().starts_with(start)).map(|file| file.path()).collect()
+    };
+    left(&env::temp_dir(), MOUNTED).iter().for_each(|mounted| close_image(mounted));
+    if let Some(folder) = app.parent() {
+        left(folder, NEW).iter().for_each(|app| delete_app(app));
     }
 }
 

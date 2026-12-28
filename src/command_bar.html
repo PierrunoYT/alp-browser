@@ -35,6 +35,8 @@
   ul:not(:has(img[src])) img { display: none; }
   li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li span + span { flex: 1; color: var(--muted); font-size: 12px; }
+  /* A long title leaves room for the address. */
+  li span:has(+ span:not(:empty)) { max-width: 60%; }
   li strong { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
   /* In place of the bar while the user drags a tab over the page. */
   #landing { position: fixed; inset: 0; display: grid; place-items: center; border: 3px dashed var(--accent); background: var(--bar); font-weight: 600; text-align: center; }
@@ -102,9 +104,14 @@
       }
     }
   }
+  // How far the user has gone with the arrow keys before the offers were there, and whether Enter came after that
+  let steps = 0, isWaiting = false;
+  function forgetSteps() { steps = 0; isWaiting = false; }
   // Alp knows the offers by their place. A quick user gets the first one for the new text.
   function take(index) {
     if (!outdated && !list.children[index]) return;
+    // The user has chosen an offer that is not there yet.
+    if (outdated && steps) { isWaiting = true; return; }
     open = false;
     send("takeOffer", outdated ? 0 : index);
   }
@@ -127,6 +134,7 @@
     focused = document.hasFocus();
     // The last offers are gone, also for Alp.
     outdated = true;
+    forgetSteps();
     chosen = 0;
     list.replaceChildren();
     field.value = "";
@@ -172,15 +180,25 @@
       return item;
     }));
     list.scrollTop = 0;
-    choose(0);
+    const [count, isTaken] = [offers.length, isWaiting];
+    choose(count ? (steps % count + count) % count : 0);
+    forgetSteps();
+    if (isTaken && count) { take(chosen); return; }
     send("resizeCommandBar", field.offsetHeight + (offers.length ? list.scrollHeight : 0) + 4);
   };
 
-  field.oninput = () => { outdated = true; hintAt(null); choose(0); send("askCommandBar", field.value); };
+  field.oninput = () => {
+    outdated = true;
+    forgetSteps();
+    hintAt(null);
+    choose(0);
+    send("askCommandBar", field.value);
+  };
   field.onkeydown = event => {
     const count = list.children.length;
-    const next = { ArrowDown: chosen + 1, ArrowUp: chosen + count - 1 }[event.key];
-    if (next !== undefined && count) choose(next % count);
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step && outdated) steps += step;
+    else if (step && count) choose((chosen + step + count) % count);
     else if (event.key === "Tab" && !event.shiftKey && search) {
       field.value = `@${search} `;
       field.oninput();

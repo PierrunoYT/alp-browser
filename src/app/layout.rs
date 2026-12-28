@@ -169,7 +169,7 @@ impl App {
         }
         self.fullscreen = false;
         self.page_fullscreen = false;
-        self.show_beside_fullscreen()?;
+        self.show_beside()?;
         self.note_fullscreen(None)?;
         self.apply_fullscreen()
     }

@@ -71,9 +71,8 @@ impl App {
         if self.tabs[index].save().is_none() {
             return Ok(());
         }
-        let Tab { id, pinned, .. } = self.tabs[index];
-        if !pinned && !favorite {
-            self.name_when_pinned(id);
+        if !self.tabs[index].pinned && !favorite {
+            self.name_when_pinned(index);
         }
         self.reorder(index, self.tabs.len() - 1, |tab| {
             // The page may not have loaded since the start.

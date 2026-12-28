@@ -124,7 +124,9 @@
     fillShortcuts(shortcuts);
     showAnywhere(anywhere);
     if (searches.some(([name]) => name === $("search-name").value.trim().replace(/^@+/, ""))) $("search-name").value = $("search-address").value = "";
+    const removingSearch = $("searches").contains(document.activeElement);
     $("searches").replaceChildren(...searches.map(([name, address]) => removableItem(`@${name}: ${address}`, () => send("removeSearch", name))));
+    if (removingSearch) $("search-name").focus();
     $("recentTabs").checked = recent_tabs;
     $("recent-tabs").hidden = !sidebar;
     $("smallWindowsAfter").value = small_windows_after ?? "";
@@ -133,7 +135,9 @@
     $("peekFromPinned").checked = peek_from_pinned;
     $("copyWithoutTrackers").checked = copy_without_trackers;
     if (routes.some(([site]) => $("route").value.includes(site))) $("route").value = "";
+    const removingRoute = $("routes").contains(document.activeElement);
     $("routes").replaceChildren(...routes.map(([site, space]) => removableItem(`${site} opens in ${space}`, () => send("removeRoute", site))));
+    if (removingRoute) $("route").focus();
     const chosen = $("route-space").value;
     $("route-space").replaceChildren(...state.spaces.map(({ id, name }) => new Option(name, id, false, String(id) === chosen)));
     $("sidebar").checked = sidebar;

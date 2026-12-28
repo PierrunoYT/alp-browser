@@ -13,6 +13,10 @@
     address.value = `@${offeredSearch} `;
     address.oninput();
   }
+  // Lets screen readers tell a suggestion while the keyboard stays in the field.
+  function tellSuggestion(item) {
+    if (item) address.setAttribute("aria-activedescendant", item.id); else address.removeAttribute("aria-activedescendant");
+  }
   // What the user typed, which choosing a suggestion with the arrow keys replaces for the time being.
   let typed = "";
   function showSuggestions(pages, search = null, result = null) {
@@ -64,6 +68,7 @@
       };
       // Enter copies this, too, as long as the user has chosen nothing else.
       const copy = line([`= ${number}`, "Enter copies the result"], () => openAddress(typed));
+      copy.id = "suggestion-result";
       copy.title = "Copy the result";
       // The user may have meant something else.
       const searchItem = line([typed.trim(), "Search the web"], () => openAddress(searchUrl));
@@ -73,7 +78,7 @@
     }
     suggestions.hidden = !pages.length && !search && result === null;
     address.ariaExpanded = String(!suggestions.hidden);
-    address.removeAttribute("aria-activedescendant");
+    tellSuggestion($("suggestion-result"));
     // The list itself only gets as high as the window allows.
     send("resizeSuggestions", suggestions.scrollHeight);
   }
@@ -86,11 +91,8 @@
     const next = (current + 1 + step + items.length + 1) % (items.length + 1) - 1;
     items.forEach((item, index) => { item.ariaSelected = String(index === next); });
     address.value = items[next]?.dataset.url ?? typed;
-    if (next < 0) address.removeAttribute("aria-activedescendant");
-    else {
-      address.setAttribute("aria-activedescendant", items[next].id);
-      items[next].scrollIntoView({ block: "nearest" });
-    }
+    tellSuggestion(items[next] ?? $("suggestion-result"));
+    items[next]?.scrollIntoView({ block: "nearest" });
   }
 
   window.suggest = ({ input, pages, search, result }) => {

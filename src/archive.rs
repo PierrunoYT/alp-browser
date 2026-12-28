@@ -62,14 +62,17 @@ impl Archive {
         self.change(|tabs| tabs.retain(|tab| tab.url != url))
     }
 
-    /// Forgets the tabs that were on screen since this time.
+    /// Forgets the tabs that were on screen since this time, also those that the next start would add.
     pub fn clear_since(&self, time: u64) -> io::Result<()> {
-        self.change(|tabs| tabs.retain(|tab| tab.time < time))
+        let added = self.add_left();
+        self.change(|tabs| tabs.retain(|tab| tab.time < time))?;
+        added
     }
 
     /// Adds the tabs of windows that could not close properly.
-    pub fn add_left(&self, profile: &Path) -> io::Result<()> {
-        let files = fs::read_dir(profile.join(OPEN_TABS)).into_iter().flatten().flatten().map(|file| file.path());
+    pub fn add_left(&self) -> io::Result<()> {
+        let folder = self.0.with_file_name(OPEN_TABS);
+        let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
         for file in files.filter(|file| file.extension().is_some_and(|extension| extension == "json")) {
             let lock_file = with_suffix(&file, ".lock");
             let lock = File::create(&lock_file)?;
@@ -80,8 +83,13 @@ impl Archive {
             if let Some(tabs) = read_json(&file)? {
                 self.add(tabs)?;
             }
-            fs::remove_file(file)?;
-            fs::remove_file(lock_file)?;
+            for file in [file, lock_file] {
+                // Another window may have done all this just now.
+                fs::remove_file(file).or_else(|error| match error.kind() {
+                    io::ErrorKind::NotFound => Ok(()),
+                    _ => Err(error),
+                })?;
+            }
         }
         Ok(())
     }
@@ -150,18 +158,25 @@ mod tests {
     fn finds_the_tabs_of_windows_that_did_not_close() {
         let folder = std::env::temp_dir().join(format!("alp-archive-left-{}", std::process::id()));
         let archive = Archive::new(&folder);
-        archive.add_left(&folder).unwrap();
+        archive.add_left().unwrap();
         let tab = |url: &str| ArchivedTab { url: url.into(), title: String::new(), space: 0, time: 10 };
         let (mut crashed, mut closed) = (OpenTabs::new(&folder).unwrap(), OpenTabs::new(&folder).unwrap());
         crashed.save(vec![tab("a")]).unwrap();
         crashed.save(vec![tab("a"), tab("b")]).unwrap();
         closed.save(vec![tab("c")]).unwrap();
-        archive.add_left(&folder).unwrap();
+        archive.add_left().unwrap();
         assert!(archive.tabs().unwrap().is_empty(), "the windows are still open");
         drop(crashed);
         closed.delete();
-        archive.add_left(&folder).unwrap();
+        archive.add_left().unwrap();
         assert_eq!(archive.tabs().unwrap(), [tab("a"), tab("b")]);
+
+        let mut crashed = OpenTabs::new(&folder).unwrap();
+        crashed.save(vec![tab("c"), ArchivedTab { time: 5, ..tab("old") }]).unwrap();
+        drop(crashed);
+        archive.clear_since(10).unwrap();
+        archive.add_left().unwrap();
+        assert_eq!(archive.tabs().unwrap(), [ArchivedTab { time: 5, ..tab("old") }], "a cleared tab came back");
         assert_eq!(fs::read_dir(folder.join(OPEN_TABS)).unwrap().count(), 0);
         fs::remove_dir_all(folder).unwrap();
     }

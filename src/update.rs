@@ -44,12 +44,15 @@ impl Updater {
         Self { folder: profile.join("update"), state: State::Idle }
     }
 
+    /// Whether the user has to wait. Once the update is ready, they can try again to close Alp for it.
     pub fn is_working(&self) -> bool {
-        !matches!(self.state, State::Idle)
+        matches!(self.state, State::Working(_))
     }
 
-    /// Deletes the package of the last update.
+    /// Deletes the package of the last update, and what one has left that was interrupted.
     pub fn delete_left(&self) {
+        #[cfg(target_os = "macos")]
+        platform::delete_left_update();
         if let Err(error) = fs::remove_dir_all(&self.folder)
             && error.kind() != io::ErrorKind::NotFound
         {
@@ -133,8 +136,8 @@ impl App {
     pub fn install_new_version(&mut self) -> wry::Result<bool> {
         match self.updater.state {
             State::Working(_) => {}
-            // The last try has stopped at a note that could not be saved.
-            State::Ready(_) => return Ok(self.waits_for_note()),
+            // The last try has stopped at something that could not be saved.
+            State::Ready(_) => return self.close_for_update(),
             State::Idle if !platform::can_update() => self.open_tab(Some(version::DOWNLOAD_PAGE))?,
             State::Idle => {
                 let folder = self.updater.folder.clone();
@@ -146,6 +149,16 @@ impl App {
                 self.render()?;
             }
         }
+        Ok(true)
+    }
+
+    /// Closes Alp for the new version, which opens the saved tabs. Returns `false` to close it right away.
+    pub fn close_for_update(&mut self) -> wry::Result<bool> {
+        if self.save_session(false) {
+            return Ok(self.waits_for_note());
+        }
+        self.render()?;
+        self.notify("Alp stays open, as it could not save your tabs. Try the update again.")?;
         Ok(true)
     }
 

@@ -24,6 +24,7 @@ use crate::{
     App, Panel, TabId, UserEvent, address, platform,
     profile::{lock, read_json, replace_file},
     session::Folder,
+    tab::Tab,
 };
 
 /// How often to look whether the answer is there.
@@ -78,8 +79,8 @@ pub struct Ai {
     /// The questions and answers.
     talk: Vec<Message>,
     worker: Option<(Job, JoinHandle<io::Result<String>>)>,
-    /// The pinned tabs that wait for a short name, and the one that the model has, with its title.
-    unnamed: Vec<TabId>,
+    /// The pinned tabs that wait for a short name, and the one that the model has, with the titles they were pinned with.
+    unnamed: Vec<(TabId, String)>,
     naming: Option<(TabId, String, JoinHandle<io::Result<String>>)>,
     problem: Option<String>,
 }
@@ -258,19 +259,16 @@ impl Ai {
         }
     }
 
-    /// Asks for something that the user does not wait for, and that keeps no question of theirs waiting. The question can
-    /// take a while to prepare.
+    /// Asks for something that the user does not wait for, and that keeps no question of theirs waiting.
     pub fn ask_aside(
         &self,
         instructions: &'static str,
-        question: impl FnOnce() -> io::Result<String> + Send + 'static,
+        question: String,
         patience: Duration,
     ) -> Option<JoinHandle<io::Result<String>>> {
         let model = self.model.clone()?;
-        Some(thread::spawn(move || {
-            let messages = [message("system", instructions), message("user", question()?)];
-            ask(&model, &messages, patience)
-        }))
+        let messages = [message("system", instructions), message("user", question)];
+        Some(thread::spawn(move || ask(&model, &messages, patience)))
     }
 }
 
@@ -396,7 +394,9 @@ impl App {
             // The user has yet to see who would get the page.
             return self.notify("Another window has changed the language model");
         }
-        if question.trim().is_empty() || !self.ai.is_ready() {
+        // The toolbar empties its field when it finds the question in the talk, where the others have no spaces around them.
+        let question = question.trim().to_owned();
+        if question.is_empty() || !self.ai.is_ready() {
             return Ok(());
         }
         if self.ai.worker.is_some() {
@@ -504,10 +504,22 @@ impl App {
     }
 
     /// Asks for a short name of a tab that was just pinned, if the user wants that.
-    pub fn name_when_pinned(&mut self, id: TabId) {
-        if self.names_pinned() && !self.ai.unnamed.contains(&id) {
-            self.ai.unnamed.push(id);
+    pub fn name_when_pinned(&mut self, index: usize) {
+        if self.names_pinned() {
+            let Tab { id, title, .. } = &self.tabs[index];
+            self.ai.unnamed.retain(|(unnamed, _)| unnamed != id);
+            self.ai.unnamed.push((*id, title.clone()));
         }
+    }
+
+    /// The place of a tab that was pinned with this title, if it still needs a name for that page. Meanwhile, the user may
+    /// have named or unpinned it, gone to another page, or turned this off.
+    fn to_name(&self, id: TabId, title: &str) -> Option<usize> {
+        self.position(id).filter(|index| {
+            let tab = &self.tabs[*index];
+            let is_same = tab.pinned && !tab.is_away() && tab.title == title;
+            self.names_pinned() && is_same && !tab.favorite && tab.name.is_empty()
+        })
     }
 
     /// Asks about one pinned tab after the other. Returns when to call this again, unless there is nothing to wait for.
@@ -516,11 +528,8 @@ impl App {
             let answer = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")));
             match answer {
                 Ok(answer) => {
-                    let tab = self.position(id).map(|index| &mut self.tabs[index]);
-                    // Meanwhile, the user may have named or unpinned it, or have gone to another page.
-                    let tab = tab.filter(|tab| tab.pinned && tab.name.is_empty() && tab.title == title);
-                    if let (Some(tab), Some(name)) = (tab, short_name(&answer)) {
-                        tab.name = name;
+                    if let (Some(index), Some(name)) = (self.to_name(id, &title), short_name(&answer)) {
+                        self.tabs[index].name = name;
                         self.render()?;
                         // No event follows that would do this.
                         self.save_session(false);
@@ -530,14 +539,11 @@ impl App {
             }
         }
         while self.ai.naming.is_none() && !self.ai.unnamed.is_empty() {
-            let id = self.ai.unnamed.remove(0);
-            let Some(index) = self.position(id).filter(|_| self.names_pinned()) else { continue };
-            let tab = &self.tabs[index];
-            let title = own_title(&tab.title, tab.address());
-            let is_wanted = tab.pinned && !tab.favorite && tab.name.is_empty() && title.chars().count() > SHORT_TITLE;
-            if is_wanted {
-                let (title, question) = (tab.title.clone(), self.describe(index));
-                let worker = self.ai.ask_aside(NAME_TAB, move || Ok(question), NAME_PATIENCE);
+            let (id, title) = self.ai.unnamed.remove(0);
+            let Some(index) = self.to_name(id, &title) else { continue };
+            if own_title(&title, self.tabs[index].address()).chars().count() > SHORT_TITLE {
+                let question = self.describe(index);
+                let worker = self.ai.ask_aside(NAME_TAB, question, NAME_PATIENCE);
                 self.ai.naming = worker.map(|worker| (id, title, worker));
             }
         }

@@ -56,7 +56,6 @@
     const close = document.createElement("button");
     close.className = "close";
     close.title = hint("Close tab", "Ctrl+W", "⌘W");
-    close.ariaLabel = "Close tab";
     close.innerHTML = '<svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg>';
     close.onclick = () => send("closeTab", id);
     const sound = document.createElement("button");
@@ -93,6 +92,18 @@
     tabs.set(id, tab);
     return tab;
   }
+
+  // The Tab key stops at one item and its buttons, as the arrow keys go to the others.
+  const itemAt = element => element.closest(".tab, .folder, .pull");
+  function stopTabKeyAt(item) {
+    for (const element of $("tabs").querySelectorAll(".tab, .folder, .pull, .tab button")) {
+      element.tabIndex = itemAt(element) === item ? 0 : -1;
+    }
+  }
+  $("tabs").addEventListener("focusin", event => {
+    const item = itemAt(event.target);
+    if (item) stopTabKeyAt(item);
+  });
 
   // Those in closed folders count, too, as Alp knows them by their place.
   const shownTabs = () => [...$("tabs").querySelectorAll(".tab")];
@@ -153,10 +164,13 @@
   }
   addEventListener("pointerup", () => endDrag());
   addEventListener("pointercancel", () => endDrag(true));
+  // Whether Escape is for the selected tabs. Lists and settings come first, unless the keyboard is at the tabs.
+  const endsSelection = ({ target }) => state?.tabs.some(tab => tab.selected)
+    && ($("panel").hidden || target.closest("#strip")) && !target.closest("input, select, textarea");
   addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     if (drag?.moving) endDrag(true);
-    else if (state?.tabs.some(tab => tab.selected) && !event.target.closest("input, select, textarea, #panel")) send("endSelection");
+    else if (endsSelection(event)) send("endSelection");
   });
 
   const folders = new Map();

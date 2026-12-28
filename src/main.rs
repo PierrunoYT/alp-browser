@@ -179,6 +179,8 @@ enum UserEvent {
         id: TabId,
         answer: String,
     },
+    /// Nothing gets lost with the page of this old tab, so it can go to the archive.
+    Unneeded(TabId),
     /// WebView2 has stopped the page of an unused tab.
     #[cfg(windows)]
     Suspended(TabId),
@@ -217,8 +219,8 @@ enum UserEvent {
     #[cfg(not(target_os = "macos"))]
     Fullscreen(TabId, bool),
     Closed(TabId),
-    /// Another window has opened this address of a tab that moves there.
-    Moved(TabId, String),
+    /// Another window has opened the page of a tab that moves there.
+    Moved,
     /// The user went to a page, which may be one of several on screen.
     #[cfg(not(target_os = "macos"))]
     PageFocused(TabId),
@@ -268,7 +270,7 @@ enum UserEvent {
     /// The user wants a new tab for a link in this one. WebView2 opens it like a popup.
     #[cfg(not(windows))]
     OpenFrom(TabId, String),
-    /// Nobody has used this small window for long, and its pages are in the archive.
+    /// Nobody has used this small window for long, and nothing gets lost with its pages.
     Expired,
     /// The new version is there, and Alp has to close for it.
     UpdateReady,
@@ -313,8 +315,8 @@ struct App {
     /// How often to try again until the next start.
     #[cfg(not(windows))]
     deletion_tries: u32,
-    /// Pages that are only there until the web engine has deleted the data of their websites, and the space whose own
-    /// logins these are, if they are.
+    /// Hidden pages that are only there until the web engine has deleted the data of their websites or changed the
+    /// extensions, and the space whose own logins these are, if they are.
     clearing: Vec<(Instant, Option<SpaceId>, Page)>,
     /// The tab that was active last in each space.
     last_tabs: HashMap<SpaceId, TabId>,
@@ -364,6 +366,8 @@ struct App {
     moving: Vec<Moving>,
     archive: Archive,
     next_archive_check: Instant,
+    /// When to ask next whether this small window can close.
+    next_expiry_check: Instant,
     next_sleep_check: Instant,
     /// Only the window that keeps its tabs saves this.
     placement_file: PlacementFile,
@@ -592,6 +596,7 @@ impl App {
             moving: Vec::new(),
             archive: Archive::new(&folder),
             next_archive_check: Instant::now(),
+            next_expiry_check: Instant::now(),
             next_sleep_check: Instant::now(),
             placement_file,
             placement,
@@ -611,7 +616,7 @@ impl App {
             closing: None,
             zoom_levels: ZoomLevels::open(&folder, private),
             next_settings_check: Instant::now() + SETTINGS_CHECK,
-            latest: LatestVersion::open(&folder),
+            latest: LatestVersion::open(&folder, private),
             updater: Updater::new(&folder),
             summaries: Default::default(),
             downloads: Default::default(),
@@ -659,14 +664,21 @@ impl App {
             shell_crashes: (0, Instant::now()),
         };
         #[cfg(windows)]
-        let left = if private { Vec::new() } else { reopen::left(platform::data_dir().as_deref()) };
+        let mut left = if private { Vec::new() } else { reopen::left(&folder, app.session.is_some()) };
+        if let Some(session) = &app.session {
+            app.spaces = session.saved().spaces.clone();
+        }
         let engine = app.settings.get().search;
         // The addresses to open, and their spaces if these are known already.
-        let urls = start.addresses.iter().map(|address| (None, address.clone()));
+        let urls = start.addresses.iter().filter_map(|address| Some((None, address::resolve(address, engine)?)));
         #[cfg(windows)]
-        let urls = urls.chain(left.iter().flat_map(|left| left.tabs().map(|(space, url)| (space, url.to_owned()))));
-        let urls: Vec<(Option<SpaceId>, String)> =
-            urls.filter_map(|(space, url)| Some((space, address::resolve(&url, engine)?))).collect();
+        let urls = urls.chain(app.pages_left(&left).unwrap_or_else(|error| {
+            eprintln!("alp: cannot open the tabs of a window that has crashed: {error}");
+            // They stay for the next start.
+            left.clear();
+            Vec::new()
+        }));
+        let urls: Vec<(Option<SpaceId>, String)> = urls.collect();
         let mut active = 0;
         let restore_all = app.settings.get().restore_tabs;
         // Undoing something cannot bring back a space of the last time anymore.
@@ -676,10 +688,9 @@ impl App {
             eprintln!("alp: cannot change the rules for links: {error}");
         }
         if let Some(session) = &app.session {
-            let Session { tabs, active: last, spaces, space, folders, last: last_tabs, splits, .. } = session.saved();
+            let Session { tabs, active: last, space, folders, last: last_tabs, splits, .. } = session.saved();
             app.next_space = session.saved().next_space;
             app.deleted_spaces = session.saved().deleted_spaces.clone();
-            app.spaces = spaces.clone();
             app.space = *space;
             app.folders = folders.clone();
             app.next_folder = folders.iter().map(|folder| folder.id + 1).max().unwrap_or_default();
@@ -699,13 +710,7 @@ impl App {
                 active = *last;
             }
         }
-        for (space, url) in &urls {
-            match space {
-                Some(space) => app.enter_space(*space),
-                None => app.enter_space_for(url),
-            }
-            app.open_tab(Some(url))?;
-        }
+        app.open_pages(&urls)?;
         #[cfg(windows)]
         left.into_iter().for_each(reopen::Left::delete);
         if urls.is_empty() {
@@ -733,7 +738,7 @@ impl App {
             if let Err(error) = app.take_from_others(&folder) {
                 eprintln!("alp: cannot take links from others: {error}");
             }
-            if let Err(error) = app.archive.add_left(&folder) {
+            if let Err(error) = app.archive.add_left() {
                 eprintln!("alp: cannot archive the tabs of a window that did not close: {error}");
             }
         }

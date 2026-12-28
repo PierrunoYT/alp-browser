@@ -486,6 +486,10 @@ impl App {
                 self.devices.due_names = behind.keys().cloned().collect();
             }
         }
+        if !self.devices.due_names.is_empty() {
+            // What another window has changed is newer than what this device still has to take over.
+            self.reload_settings()?;
+        }
         self.note_changes();
         self.catch_up()?;
         let devices = &mut self.devices;
@@ -510,6 +514,10 @@ impl App {
                 } else {
                     unreadable.then_some("Alp cannot read the file of another device. It tries again.")
                 };
+                if !others.is_empty() {
+                    // Another window may have changed a bookmark, which the others must not replace with an older one.
+                    self.reload_settings()?;
+                }
                 // The user may have changed something since the worker started.
                 self.note_changes();
                 let devices = &mut self.devices;

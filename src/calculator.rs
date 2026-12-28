@@ -209,7 +209,7 @@ impl Parser<'_> {
             let Value { number, percent } = self.product()?;
             // `50 + 10%` is 55, as on a calculator.
             let right = if percent && !left.percent { left.number * number } else { number };
-            left = add(left.number, sign * right).into();
+            left = Value { number: add(left.number, sign * right), percent: left.percent && percent };
         }
     }
 
@@ -250,21 +250,22 @@ impl Parser<'_> {
     }
 
     fn value(&mut self) -> Option<Value> {
-        let number = if self.take(Token::Open) {
-            let inside = self.deeper(Self::sum)?.number;
+        let value = if self.take(Token::Open) {
+            let inside = self.deeper(Self::sum)?;
             self.take(Token::Close).then_some(inside)?
         } else {
             let [Token::Number(number), rest @ ..] = self.tokens else { return None };
             self.tokens = rest;
-            *number
+            (*number).into()
         };
         // Before another number, this sign asks for the rest of a division.
         let is_percent = self.tokens.first() == Some(&Token::Percent)
             && !matches!(self.tokens.get(1), Some(Token::Number(_) | Token::Open));
-        if is_percent {
-            self.tokens = &self.tokens[1..];
+        if !is_percent {
+            return Some(value);
         }
-        Some(Value { number: if is_percent { number / 100.0 } else { number }, percent: is_percent })
+        self.tokens = &self.tokens[1..];
+        Some(Value { number: value.number / 100.0, percent: true })
     }
 
     fn deeper(&mut self, read: fn(&mut Self) -> Option<Value>) -> Option<Value> {
@@ -354,6 +355,10 @@ mod tests {
         check("50 + 10%", "55");
         check("50 - 10%", "45");
         check("10% + 5%", "0.15");
+        check("10% + 5% + 5%", "0.2");
+        check("(10% + 5%) - 5%", "0.1");
+        check("50 + (10% + 10%)", "60");
+        check("10% + 50 + 10%", "55.11");
         check("80 / 50%", "160");
         check("(50+10%)*2", "110");
         for sum in ["20%", "20 of 50", "of 50", "%5"] {

@@ -7,6 +7,7 @@
 use std::{env, fs, io, path::Path, process::Command};
 
 use super::sha256;
+use crate::reopen;
 
 /// The SHA-256 of a file in lowercase.
 pub fn sha256_of_file(file: &Path) -> io::Result<String> {
@@ -25,5 +26,8 @@ pub fn prepare_update(_installer: &Path) -> io::Result<()> {
 
 /// Goes on after Alp has closed. The installer shows its progress and errors, but asks nothing.
 pub fn finish_update(installer: &Path) -> io::Result<()> {
-    Command::new(installer).args(["/SILENT", "/NORESTART", "/RELAUNCH"]).spawn().map(drop)
+    let mut installer = Command::new(installer);
+    // The Alp that it starts replaces no window that has crashed.
+    installer.env_remove(reopen::REOPEN);
+    installer.args(["/SILENT", "/NORESTART", "/RELAUNCH"]).spawn().map(drop)
 }

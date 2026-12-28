@@ -209,8 +209,8 @@ pub enum Command {
     /// Adds a folder with the open pull requests of somebody on GitHub.
     AddLiveFolder(String),
     OpenLive(String),
-    /// Shows the calendar at this address in the sidebar, or none for an empty one.
-    SetCalendar(String),
+    /// Shows the calendar at this address in the sidebar, or none anymore.
+    SetCalendar(Option<String>),
     /// Shows the page in the language of the user.
     Translate,
     /// Chooses the language model, or none with an empty address.
@@ -386,7 +386,11 @@ pub enum Command {
     /// Blocks ads, except on the allowed sites, or nowhere.
     EnableBlocking(bool),
     /// Replaces the user's own rules for the ad blocker.
-    SetRules(String),
+    SetRules {
+        /// Those that the user has started from.
+        known: String,
+        rules: String,
+    },
     AddList(String),
     RemoveList(String),
     /// Shows what the user can do about the site of the active page.

@@ -86,7 +86,7 @@
       if (shownPanel === "notes" && !remove.classList.contains("text")) {
         // There is no way back.
         remove.className = "text";
-        remove.textContent = "Delete note?";
+        remove.title = remove.ariaLabel = remove.textContent = "Delete note?";
         remove.onblur = () => window.refreshPanel();
         return;
       }
@@ -195,17 +195,20 @@
     showEmpty();
   };
 
+  // The rules from which the text in the field started.
   let savedRules = "";
   let sentRules = "";
   window.rulesSaved = () => { savedRules = sentRules; };
   window.showBlockerSettings = ({ rules, lists }) => {
     const field = $("rules");
-    if (field.value === savedRules) field.value = rules;
-    else if (field.value !== rules && rules.startsWith(savedRules)) {
+    const isUnchanged = field.value === savedRules || field.value === rules;
+    // Otherwise, another window has changed them. Alp adds what is new there when the user saves.
+    if (isUnchanged || rules.startsWith(savedRules)) {
       // Keeps what the user has typed but not saved yet, next to what the element picker has added.
-      field.value += (field.value && !field.value.endsWith("\n") ? "\n" : "") + rules.slice(savedRules.length);
+      field.value = isUnchanged ? rules
+        : field.value + (field.value && !field.value.endsWith("\n") ? "\n" : "") + rules.slice(savedRules.length);
+      savedRules = rules;
     }
-    savedRules = rules;
     const added = URL.parse?.($("list").value.trim())?.href;
     if (lists.some(([url]) => url === added)) $("list").value = "";
     const removing = $("lists-added").contains(document.activeElement);

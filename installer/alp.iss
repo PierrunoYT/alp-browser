@@ -89,7 +89,8 @@ const
   WebView2Url = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
   WebView2Setup = 'MicrosoftEdgeWebview2Setup.exe';
 
-// Version 92 is the first with everything Alp cannot start without (ICoreWebView2Settings4).
+// This version is the first with everything that Alp needs (ICoreWebView2Profile8). Alp does not start with an older
+// one, see OLDEST_WEBVIEW2 in src/platform/windows.rs.
 function HasWebView2(const RootKey: Integer): Boolean;
 var
   Text: String;
@@ -97,7 +98,7 @@ var
 begin
   Result := RegQueryStringValue(RootKey, WebView2Key, 'pv', Text)
     and StrToVersion(Text, Version)
-    and (ComparePackedVersion(Version, PackVersionComponents(92, 0, 902, 49)) >= 0);
+    and (ComparePackedVersion(Version, PackVersionComponents(120, 0, 2210, 55)) >= 0);
 end;
 
 function WebView2Installed: Boolean;

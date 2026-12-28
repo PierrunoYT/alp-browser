@@ -154,8 +154,8 @@ impl App {
         if is_behind {
             self.tabs[self.active].peek_of = None;
         }
-        let was_beside = index != self.active && self.on_screen().contains(&index);
-        self.leave_split(self.tabs[index].id);
+        let was_in_split = self.split_of(id).is_some();
+        self.leave_split(id);
         let page = self.tabs.remove(index).page;
         self.forget_media(id);
         self.recent.retain(|other| *other != id);
@@ -174,7 +174,9 @@ impl App {
             self.select(self.active)?;
             return Ok(true);
         }
-        if was_beside {
+        if was_in_split {
+            // If only favorites are left there, every space shows them next to each other.
+            self.show_beside()?;
             self.layout()?;
         }
         self.render()?;

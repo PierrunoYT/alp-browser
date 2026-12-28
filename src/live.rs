@@ -23,8 +23,7 @@ use crate::{
 
 /// GitHub answers few searches of those who are not logged in.
 const LIFETIME: Duration = Duration::from_secs(10 * 60);
-/// How long to leave GitHub alone after it did not answer. It allows 60 questions an hour, and most cards need two or
-/// three.
+/// How long to leave GitHub alone after it did not answer. It allows 60 questions an hour, and most cards need three.
 const REST: Duration = Duration::from_secs(10 * 60);
 /// How many people a card names.
 const MAX_NAMES: usize = 3;
@@ -169,16 +168,19 @@ fn ask_for_details(url: &str) -> io::Result<Vec<String>> {
     let commit = format!("repos/{repository}/commits/refs/pull/{number}/head");
     let get_pages = |place, list: String| read_pages(place, |page| get(&format!("{list}?per_page={PAGE}&page={page}")));
     let (runs, is_all) = get_pages("/check_runs", format!("{commit}/check-runs"))?;
-    let mut checks = read_checks(&runs, is_all);
-    if checks.is_none() {
-        // Older services only set a status.
-        checks = read_status(&get(&format!("{commit}/status?per_page=1"))?);
-    }
+    let checks = read_checks(&runs, is_all);
+    // Some services only set a status, which is not among the others.
+    let status = read_status(&get(&format!("{commit}/status?per_page=1"))?, checks.is_some());
     let (reviews, is_all) = get_pages("", format!("repos/{repository}/pulls/{number}/reviews"))?;
     // The last ones count, and those are missing.
     let reviews =
         if is_all { read_reviews(&reviews) } else { vec![format!("At least {} reviews", reviews.len())] };
-    Ok([vec![checks.unwrap_or_else(|| "No checks".into())], reviews].concat())
+    let mut lines: Vec<String> = checks.into_iter().chain(status).collect();
+    if lines.is_empty() {
+        lines.push("No checks".into());
+    }
+    lines.extend(reviews);
+    Ok(lines)
 }
 
 fn count(number: usize, end: &str) -> String {
@@ -204,14 +206,16 @@ fn read_checks(runs: &[Value], is_all: bool) -> Option<String> {
     Some(if is_all { text } else { format!("At least {text}") })
 }
 
-fn read_status(answer: &Value) -> Option<String> {
+/// What the services say that only set a status, if there are any. `has_others` tells whether the card also names other
+/// checks.
+fn read_status(answer: &Value, has_others: bool) -> Option<String> {
     answer["total_count"].as_u64().filter(|count| *count > 0)?;
-    let text = match answer["state"].as_str()? {
-        "success" => "Checks passed",
-        "pending" => "Checks running",
-        _ => "Checks failed",
+    let end = match answer["state"].as_str()? {
+        "success" => "passed",
+        "pending" => "running",
+        _ => "failed",
     };
-    Some(text.to_owned())
+    Some(format!("{} {end}", if has_others { "Other checks" } else { "Checks" }))
 }
 
 /// Who has approved the pull request or wants changes. Only the last word of each counts.
@@ -402,9 +406,12 @@ mod tests {
         assert_eq!(checks(&[passed, ("completed", Some("skipped"))]).as_deref(), Some("2 checks passed"));
         assert_eq!(checks(&[passed, running]).as_deref(), Some("1 check running"));
         assert_eq!(checks(&[passed, running, failed]).as_deref(), Some("1 check failed"));
-        let status = |count: u32, state: &str| read_status(&serde_json::json!({ "state": state, "total_count": count }));
-        assert_eq!(status(0, "pending"), None);
-        assert_eq!(status(2, "error").as_deref(), Some("Checks failed"));
+        let status = |count: u32, state: &str, has_others| {
+            read_status(&serde_json::json!({ "state": state, "total_count": count }), has_others)
+        };
+        assert_eq!(status(0, "pending", true), None);
+        assert_eq!(status(2, "error", false).as_deref(), Some("Checks failed"));
+        assert_eq!(status(1, "failure", true).as_deref(), Some("Other checks failed"));
 
         let reviews = |reviews: &[(&str, &str)]| {
             let review = |(name, state): &(&str, &str)| serde_json::json!({ "user": { "login": name }, "state": state });

@@ -18,8 +18,10 @@
   const stopped = found.filter(media => media.paused && media.currentTime > 0 && !media.ended);
   // What the user has controlled last, wherever they have left it.
   const last = found.filter(media => media === window.alpMedia);
-  const [main] = [...(loud.length ? loud : playing.length ? playing : last.length ? last : stopped)]
-    .sort((a, b) => size(b) - size(a));
+  // Decoration may still play while that is paused.
+  const isPaused = last.length > 0 && !last[0].ended;
+  const quiet = isPaused ? last : playing.length ? playing : last.length ? last : stopped;
+  const [main] = [...(loud.length ? loud : quiet)].sort((a, b) => size(b) - size(a));
   if (action === "land") {
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     for (const media of found) {

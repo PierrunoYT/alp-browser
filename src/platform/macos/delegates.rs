@@ -6,7 +6,9 @@
 
 use std::{
     cell::{Cell, RefCell},
+    ffi::c_void,
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     ptr,
     rc::Rc,
@@ -20,7 +22,8 @@ use objc2::{
 };
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSEventModifierFlags, NSTextField};
 use objc2_foundation::{
-    NSData, NSError, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
+    NSData, NSDictionary, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSPoint,
+    NSProgress, NSProgressReporting, NSRect, NSSize, NSString, NSURL, NSURLErrorCancelled, NSURLErrorDomain,
     NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLResponse, ns_string,
 };
 use objc2_web_kit::{
@@ -43,9 +46,23 @@ use crate::{TabId, UserEvent, blocker::Blocker, engine};
 /// What WebKit calls the middle button.
 const MIDDLE_BUTTON: isize = 4;
 
+/// A download that has not ended.
+struct Running {
+    path: PathBuf,
+    download: Retained<WKDownload>,
+    /// The file that WebKit writes, once there is something in it. The user can put another one in its place.
+    file: Option<FileId>,
+}
+
+/// The disk and the number of a file there, which it keeps when it moves.
+type FileId = (u64, u64);
+
+fn file_id(path: &Path) -> Option<FileId> {
+    fs::symlink_metadata(path).ok().map(|file| (file.dev(), file.ino()))
+}
+
 thread_local! {
-    /// The files of the downloads that have not ended.
-    static DOWNLOADS: RefCell<Vec<(PathBuf, Retained<WKDownload>)>> = const { RefCell::new(Vec::new()) };
+    static DOWNLOADS: RefCell<Vec<Running>> = const { RefCell::new(Vec::new()) };
 }
 
 pub struct NavigationDelegateIvars {
@@ -325,15 +342,18 @@ impl NavigationDelegate {
 /// there already.
 pub fn cancel_download(file: &Path, proxy: &EventLoopProxy<UserEvent>) {
     let found = DOWNLOADS.with_borrow_mut(|downloads| {
-        let place = downloads.iter().position(|(path, _)| path == file)?;
+        let place = downloads.iter().position(|running| running.path == file)?;
         Some(downloads.swap_remove(place))
     });
-    let Some((path, download)) = found else { return };
+    let Some(Running { path, download, file }) = found else { return };
     let url = unsafe { download.originalRequest() }.and_then(|request| request.URL()?.absoluteString());
     let url = url.map(|url| url.to_string()).unwrap_or_default();
     let proxy = proxy.clone();
     let done = RcBlock::new(move |_: *mut NSData| {
-        if let Err(error) = fs::remove_file(&path) {
+        if file.is_some()
+            && file_id(&path) == file
+            && let Err(error) = fs::remove_file(&path)
+        {
             eprintln!("alp: cannot delete an unfinished download: {error}");
         }
         let (url, path) = (url.clone(), Some(path.clone()));
@@ -343,15 +363,17 @@ pub fn cancel_download(file: &Path, proxy: &EventLoopProxy<UserEvent>) {
 }
 
 fn forget_download(ended: &WKDownload) {
-    DOWNLOADS.with_borrow_mut(|downloads| downloads.retain(|(_, download)| !ptr::eq(&**download, ended)));
+    DOWNLOADS.with_borrow_mut(|downloads| downloads.retain(|running| !ptr::eq(&*running.download, ended)));
 }
 
 pub struct DownloadDelegateIvars {
     inner: Retained<ProtocolObject<dyn WKDownloadDelegate>>,
+    progress: Retained<NSProgress>,
 }
 
 define_class!(
-    /// Tells wry's delegate about failed downloads in the way that it needs. The rest goes there as it is.
+    /// Tells wry's delegate about failed downloads in the way that it needs, and notes which file each one writes. The
+    /// rest goes there as it is.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = DownloadDelegateIvars]
@@ -372,6 +394,26 @@ define_class!(
         }
     }
 
+    impl DownloadDelegate {
+        /// Called when more of the download has arrived. The file is not there before.
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe(
+            &self,
+            _key: Option<&NSString>,
+            _object: Option<&AnyObject>,
+            _change: Option<&NSDictionary<NSString, AnyObject>>,
+            _context: *mut c_void,
+        ) {
+            let progress = &self.ivars().progress;
+            DOWNLOADS.with_borrow_mut(|downloads| {
+                let own = downloads.iter_mut().find(|running| running.download.progress() == *progress);
+                if let Some(running) = own.filter(|running| running.file.is_none()) {
+                    running.file = file_id(&running.path);
+                }
+            });
+        }
+    }
+
     unsafe impl WKDownloadDelegate for DownloadDelegate {
         #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
         fn decide_destination(
@@ -384,8 +426,8 @@ define_class!(
             let (known, decide) = (download.retain(), decide.copy());
             let decide = RcBlock::new(move |file: *mut NSURL| {
                 if let Some(path) = unsafe { file.as_ref() }.and_then(|file| file.path()) {
-                    let download = (PathBuf::from(path.to_string()), known.clone());
-                    DOWNLOADS.with_borrow_mut(|downloads| downloads.push(download));
+                    let running = Running { path: path.to_string().into(), download: known.clone(), file: None };
+                    DOWNLOADS.with_borrow_mut(|downloads| downloads.push(running));
                 }
                 decide.call((file,));
             });
@@ -419,9 +461,15 @@ impl DownloadDelegate {
     fn attach(mtm: MainThreadMarker, download: &WKDownload) {
         static KEY: u8 = 0;
         let Some(inner) = (unsafe { download.delegate() }) else { return };
-        let delegate = Self::alloc(mtm).set_ivars(DownloadDelegateIvars { inner });
+        let delegate = Self::alloc(mtm).set_ivars(DownloadDelegateIvars { inner, progress: download.progress() });
         let delegate: Retained<Self> = unsafe { msg_send![super(delegate), init] };
         unsafe {
+            delegate.ivars().progress.addObserver_forKeyPath_options_context(
+                &delegate,
+                ns_string!("completedUnitCount"),
+                NSKeyValueObservingOptions::New,
+                ptr::null_mut(),
+            );
             download.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             ffi::objc_setAssociatedObject(
                 ptr::from_ref(download).cast_mut().cast(),
@@ -429,6 +477,14 @@ impl DownloadDelegate {
                 Retained::as_ptr(&delegate).cast_mut().cast(),
                 ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
             );
+        }
+    }
+}
+
+impl Drop for DownloadDelegate {
+    fn drop(&mut self) {
+        unsafe {
+            self.ivars().progress.removeObserver_forKeyPath(self, ns_string!("completedUnitCount"));
         }
     }
 }

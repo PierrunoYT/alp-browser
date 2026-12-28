@@ -36,7 +36,7 @@ use webview2_com::{
     ZoomFactorChangedEventHandler, take_pwstr,
 };
 use windows::{
-    Win32::Foundation::{GlobalFree, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM},
+    Win32::Foundation::{E_NOINTERFACE, GlobalFree, HANDLE, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM},
     Win32::Storage::FileSystem::{
         FILE_NOTIFY_CHANGE_FILE_NAME, FindFirstChangeNotificationW, FindNextChangeNotification,
     },
@@ -68,7 +68,7 @@ use super::{
     Sender,
     bounds::{page_bounds, shell_bounds},
     requests,
-    shortcuts::{Key, Modifiers, shortcut},
+    shortcuts::{Key, Modifiers, is_removed, shortcut},
 };
 pub use super::shortcuts::usual_keys;
 pub use downloads::{
@@ -85,6 +85,8 @@ pub const START_HINT: &str =
     "It needs the Microsoft Edge WebView2 Runtime, which is included in Windows 11.";
 /// Replaces wry's defaults, which turn off SmartScreen and let every page autoplay sound.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
+/// The first version of WebView2 with everything that Alp needs. `installer/alp.iss` has the same one.
+const OLDEST_WEBVIEW2: &str = "120.0.2210.55";
 /// Resource number that `winresource` gives the icon embedded by `build.rs`.
 const ICON_RESOURCE: u16 = 1;
 
@@ -267,6 +269,7 @@ impl Host {
             .with_browser_accelerator_keys(false)
             .with_bounds(shell_bounds(window))
             .build_as_child(window)?;
+        refuse_old_version(&shell)?;
         self.attach_input(&shell.controller(), true)?;
         let proxy = self.proxy.clone();
         on_process_failed(&shell.webview(), move |kind| {
@@ -292,7 +295,8 @@ impl Host {
             .with_profile_name(OWN_PROFILE)
             .with_browser_accelerator_keys(false)
             .with_visible(false)
-            .build_as_child(window)?;
+            .build_as_child(window)
+            .inspect_err(|_| remove_empty_container(window))?;
         self.attach_input(&front.controller(), true)?;
         let proxy = self.proxy.clone();
         on_process_failed(&front.webview(), move |kind| {
@@ -383,11 +387,14 @@ impl Host {
                         alt: held(VK_MENU),
                         cmd: false,
                     };
-                    if let Some(command) =
-                        key(VIRTUAL_KEY(code as u16)).and_then(|key| shortcut(key, modifiers))
-                    {
+                    let Some(key) = key(VIRTUAL_KEY(code as u16)) else { return Ok(()) };
+                    if let Some(command) = shortcut(key, modifiers) {
                         args.SetHandled(true)?;
                         let _ = proxy.send_event(UserEvent::Command(command));
+                    } else if is_removed(key, modifiers) {
+                        // WebView2 would do the same by itself. The page still gets the key.
+                        args.cast::<ICoreWebView2AcceleratorKeyPressedEventArgs2>()?
+                            .SetIsBrowserAcceleratorKeyEnabled(false)?;
                     }
                     Ok(())
                 })),
@@ -447,6 +454,23 @@ unsafe fn choose(window: HWND, entries: &[Option<MenuEntry>]) -> windows::core::
         DestroyMenu(menu)?;
         chosen
     }
+}
+
+/// Fails if WebView2 is too old. Some of it would only fail later, and profiles not at all: wry leaves them out, so
+/// that spaces would share their logins, and extensions could reach the toolbar.
+fn refuse_old_version(shell: &WebView) -> wry::Result<()> {
+    let profile = shell.webview().cast::<ICoreWebView2_13>().and_then(|webview| unsafe { webview.Profile() });
+    // The newest part that Alp cannot do without.
+    let newest = profile.and_then(|profile| profile.cast::<ICoreWebView2Profile8>());
+    if newest.is_err_and(|error| error.code() == E_NOINTERFACE) {
+        let version = wry::webview_version().unwrap_or_else(|_| "unknown".into());
+        let message = format!(
+            "The WebView2 Runtime on this PC is too old. Its version is {version}, and Alp needs {OLDEST_WEBVIEW2} or \
+             newer. Install Alp again to get the latest one."
+        );
+        return Err(std::io::Error::other(message).into());
+    }
+    Ok(())
 }
 
 /// Whether WebView2 forgets what this tab does.

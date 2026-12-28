@@ -5,11 +5,14 @@
 
   // Tells what speaks against letting the page sleep. `used.js` knows what the user has used. Frames of other sites
   // are out of reach, so one that the user has been in could hold input.
-  const used = window.alpUsed ?? new WeakSet();
-  const fields = [], media = [];
+  const used = window.alpUsed ?? new WeakMap();
+  const fields = [], media = [], framed = new Set();
   let hidesInput = false;
   const search = (root, isUsed) => {
-    fields.push(...root.querySelectorAll("input, textarea, select, [contenteditable]"));
+    const found = root.querySelectorAll("input, textarea, select, [contenteditable]");
+    fields.push(...found);
+    // `used.js` does not see what the user does there.
+    if (isUsed) found.forEach(field => framed.add(field));
     media.push(...root.querySelectorAll("video, audio"));
     for (const element of root.querySelectorAll("*")) {
       if (element.shadowRoot) search(element.shadowRoot, isUsed);
@@ -38,16 +41,20 @@
     }
     if (field.localName !== "input" && field.localName !== "textarea") {
       // For WebKit, nobody can edit what is hidden, so only the attribute tells.
-      return ["", "true", "plaintext-only"].includes(field.getAttribute("contenteditable").toLowerCase()) && field.textContent.trim() !== "";
+      if (!["", "true", "plaintext-only"].includes(field.getAttribute("contenteditable").toLowerCase())) return false;
+      // An empty one had something before if the user has emptied it. Chats do that after sending, but begin empty.
+      return field.textContent.trim() !== "" || !!field.querySelector("img, video, audio, canvas, iframe")
+        || used.get(field) || framed.has(field);
     }
     if (field.disabled || field.readOnly) return false;
-    if (["checkbox", "radio"].includes(field.type)) return field.checked !== field.defaultChecked;
+    if (["checkbox", "radio"].includes(field.type)) return used.has(field) || field.checked !== field.defaultChecked;
     if (field.type === "file") return field.files.length > 0;
     if (["text", "textarea", "search", "email", "tel", "url", "password"].includes(field.type)) {
       // Chats empty their field after sending, but one that had a text from the start was emptied by the user.
-      return field.value.trim() !== "" ? isEdited(field) : field.defaultValue.trim() !== "" && (used.has(field) || !isSearch(field));
+      if (field.value.trim() !== "") return isEdited(field);
+      return !!used.get(field) || field.defaultValue.trim() !== "" && (used.has(field) || !isSearch(field));
     }
-    return !["button", "submit", "reset", "image", "hidden"].includes(field.type) && field.value !== field.defaultValue;
+    return !["button", "submit", "reset", "image", "hidden"].includes(field.type) && (used.has(field) || field.value !== field.defaultValue);
   };
   // A call, or what the user has not heard to its end.
   const isNeeded = element => element.srcObject?.getTracks?.().some(track => track.readyState === "live")

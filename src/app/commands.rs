@@ -21,7 +21,7 @@ use crate::{
     session::{self, SavedTab},
     share,
     shell::{EditedTab, Offer, SuggestedPage, Suggestions},
-    shortcuts,
+    shortcuts::{self, Choice},
     split::{self, Side},
     start::START,
     tab::{Page, Tab, TabId},
@@ -282,6 +282,10 @@ impl App {
             Command::CloseSmallWindowsAfter(hours) => {
                 self.change_settings(|settings| settings.small_windows_after = hours)?;
             }
+            Command::OpenSmallAnywhere(true) if let Some(action) = self.shortcuts.collision() => {
+                self.refresh_settings()?;
+                self.notify(&format!("Alp uses these keys for \"{action}\". Press others first."))?;
+            }
             Command::OpenSmallAnywhere(open) => {
                 self.change_settings(|settings| settings.small_window_anywhere = open)?;
                 self.change_anywhere();
@@ -328,36 +332,18 @@ impl App {
                 self.show_settings()?;
             }
             Command::RecordShortcut(records) => self.record_shortcut(records && self.panel == Some(Panel::Settings)),
-            // The system would take these keys away from what they do in Alp.
-            Command::SetShortcut { id, keys } if id == shortcuts::ANYWHERE && self.action_with(&keys).is_some() => {
-                let action = self.action_with(&keys).unwrap_or_default();
-                self.show_settings()?;
-                self.notify(&format!("Alp uses these keys for \"{action}\""))?;
-            }
             Command::SetShortcut { id, keys } => {
-                let result = self.shortcuts.set(&id, &keys);
+                let result = self.shortcuts.set(&id, &keys, self.settings.get().small_window_anywhere);
                 self.record_shortcut(false);
                 self.update_menu_bar();
                 self.change_anywhere();
-                match result {
-                    Ok(true) => {}
-                    Ok(false) if id == shortcuts::ANYWHERE => {
-                        self.notify("This needs a letter, a digit or F1 to F12, and two others such as Ctrl and Alt")?;
-                    }
-                    Ok(false) => self.notify("These keys are needed for something else. Add Ctrl, Shift or others.")?,
-                    Err(error) => {
-                        eprintln!("alp: cannot save the shortcut: {error}");
-                        self.notify("Could not save the shortcut")?;
-                    }
-                }
+                self.tell_shortcut(&id, result)?;
                 self.show_settings()?;
             }
             Command::ResetShortcut(id) => {
-                if let Err(error) = self.shortcuts.reset(&id) {
-                    eprintln!("alp: cannot save the shortcut: {error}");
-                    self.notify("Could not save the shortcut")?;
-                }
+                let result = self.shortcuts.reset(&id, self.settings.get().small_window_anywhere);
                 self.update_menu_bar();
+                self.tell_shortcut(&id, result)?;
                 self.show_settings()?;
             }
             Command::PeekFromPinned(peek) => {
@@ -607,7 +593,7 @@ impl App {
             Command::AddFolderInside(id) => self.add_folder_inside(id)?,
             Command::AddLiveFolder(name) => self.add_live_folder(&name)?,
             Command::OpenLive(url) => self.open_live(&url)?,
-            Command::SetCalendar(address) => self.set_calendar(&address)?,
+            Command::SetCalendar(address) => self.set_calendar(address.as_deref())?,
             #[cfg(windows)]
             Command::AddExtension(address) => self.add_extension(&address)?,
             #[cfg(windows)]
@@ -659,6 +645,10 @@ impl App {
                     // The copy of a pinned tab comes before all others that are not.
                     let copy = if tab.pinned { 0 } else { index + 1 };
                     let mut tab = self.factory.restore(&tab);
+                    if tab.favorite && self.has_spaces() {
+                        // It was in all spaces, and the copy is in the one where the user sees it.
+                        tab.space = self.space;
+                    }
                     tab.unpin();
                     self.tabs.insert(copy, tab);
                     if copy <= self.active {
@@ -749,7 +739,7 @@ impl App {
             Command::ToggleFullscreen => {
                 self.fullscreen = !self.is_fullscreen();
                 self.page_fullscreen = false;
-                self.show_beside_fullscreen()?;
+                self.show_beside()?;
                 self.note_fullscreen(None)?;
                 self.apply_fullscreen()?;
             }
@@ -874,8 +864,8 @@ impl App {
             Command::EnableBlocking(enabled) => {
                 self.change_blocking(self.factory.blocker.enable(enabled))?;
             }
-            Command::SetRules(rules) => {
-                let saved = self.factory.blocker.set_rules(rules);
+            Command::SetRules { known, rules } => {
+                let saved = self.factory.blocker.set_rules(&known, rules);
                 let done = saved.is_ok();
                 self.change_blocking(saved)?;
                 if done {
@@ -900,10 +890,17 @@ impl App {
             #[cfg(windows)]
             Command::ForgetPermissions => {
                 if let Some((url, page)) = self.active_site() {
-                    let is_done = platform::forget_permissions(page, &url)
-                        .inspect_err(|error| eprintln!("alp: cannot reset permissions: {error}"))
-                        .is_ok();
-                    self.notify(if is_done { "This site asks again now" } else { "Could not do this" })?;
+                    let (id, proxy) = (self.tabs[self.active].id, self.factory.proxy.clone());
+                    platform::forget_permissions(page, &url, move |result| {
+                        let message = match result {
+                            Ok(()) => "This site asks again now",
+                            Err(error) => {
+                                eprintln!("alp: cannot reset permissions: {error}");
+                                "Could not do this"
+                            }
+                        };
+                        let _ = proxy.send_event(crate::UserEvent::Notice(id, message));
+                    });
                 }
             }
             Command::PickElement => self.toggle_picker()?,
@@ -1054,6 +1051,29 @@ impl App {
             }
         }
         Ok(true)
+    }
+
+    /// Tells the user why an action does not get a shortcut.
+    fn tell_shortcut(&self, id: &str, result: std::io::Result<Choice>) -> wry::Result<()> {
+        match result {
+            Ok(Choice::Saved) => Ok(()),
+            Ok(Choice::Impossible) if id == shortcuts::ANYWHERE => {
+                self.notify("This needs a letter, a digit or F1 to F12, and two others such as Ctrl and Alt")
+            }
+            Ok(Choice::Impossible) => {
+                self.notify("These keys are needed for something else. Add Ctrl, Shift or others.")
+            }
+            Ok(Choice::Taken(action)) if id == shortcuts::ANYWHERE => {
+                self.notify(&format!("Alp uses these keys for \"{action}\""))
+            }
+            Ok(Choice::Taken(action)) => self.notify(&format!(
+                "The keys of \"{action}\" would be those that open a small window from any program. Change these first."
+            )),
+            Err(error) => {
+                eprintln!("alp: cannot save the shortcut: {error}");
+                self.notify("Could not save the shortcut")
+            }
+        }
     }
 
     /// Forgets the archived tabs that were on screen since this time, as they are a part of the history, too.

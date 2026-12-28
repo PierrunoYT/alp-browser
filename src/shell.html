@@ -51,7 +51,7 @@
   <button id="forward" aria-label="Forward"><svg viewBox="0 0 16 16"><path d="M3 8h10M8.500 3.500 13 8l-4.500 4.500"/></svg></button>
   <button id="reload"><svg viewBox="0 0 16 16"><path/></svg></button>
   <form id="field">
-    <span id="insecure" hidden>Not secure</span>
+    <span id="insecure" title="Not secure" hidden>Not secure</span>
     <input id="address" role="combobox" aria-label="Address" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
     <button id="zoom" type="button" hidden></button>
     <button id="developer" type="button" aria-label="Developer tools" hidden><svg viewBox="0 0 16 16"><path d="M5.500 4.500 2 8l3.500 3.500M10.500 4.500 14 8l-3.500 3.500"/></svg></button>
@@ -186,8 +186,14 @@
       // The card has more.
       tab.title = next.previews ? "" : sleeping ? `${text}\nSleeps to save memory, and wakes up when you select it` : text;
       // `aria-selected` is for the active tab.
-      const states = [pinned && "pinned", sleeping && "sleeping", selected && "in the selection"].filter(Boolean);
-      tab.ariaLabel = states.length ? [text, ...states].join(", ") : null;
+      const states = [
+        unread && `${unread} unread`, pinned && "pinned", sleeping && "sleeping", selected && "in the selection",
+        recording && (recording.paused ? "camera or microphone paused" : "uses your camera or microphone"),
+        muted ? "muted" : playing && "playing",
+      ].filter(Boolean);
+      // Without this, the names of its buttons would be a part of its own.
+      tab.ariaLabel = [text, ...states].join(", ");
+      tab.querySelector(".close").ariaLabel = `Close ${text}`;
       tab.classList.toggle("sleeping", sleeping);
       tab.hidden = false;
       tab.classList.toggle("pinned", pinned);
@@ -199,13 +205,12 @@
       tab.classList.toggle("beside", beside);
       tab.classList.toggle("selected", selected);
       tab.ariaSelected = String(id === next.active);
-      tab.tabIndex = id === next.active ? 0 : -1;
       tab.classList.toggle("loading", loading);
       showRecording(tab.querySelector(".recording"), recording);
       const sound = tab.querySelector(".sound");
       sound.hidden = !playing && !muted;
-      sound.ariaLabel = muted ? "Unmute tab" : "Mute tab";
-      sound.title = hint(sound.ariaLabel, "Ctrl+M", "⌃M");
+      sound.ariaLabel = `${muted ? "Unmute" : "Mute"} ${text}`;
+      sound.title = hint(muted ? "Unmute tab" : "Mute tab", "Ctrl+M", "⌃M");
       sound.querySelector("path + path").setAttribute("d",
         muted ? "m11 6.500 3 3m0-3-3 3" : "M11 6a3 3 0 0 1 0 4M12.500 4a5.500 5.500 0 0 1 0 8");
     }
@@ -213,6 +218,7 @@
     const told = selected ? `${selected} ${selected === 1 ? "tab" : "tabs"} selected` : "";
     if ($("selected").textContent !== told) $("selected").textContent = told;
     arrangeTabs(next);
+    stopTabKeyAt($("tabs").contains(document.activeElement) && itemAt(document.activeElement) || tabs.get(next.active));
     showSpaces(next);
     const place = next.tabs.findIndex(tab => tab.id === next.active);
     if (switched || place !== shownPlace) tabs.get(next.active)?.scrollIntoView({ block: "nearest", inline: "nearest" });

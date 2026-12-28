@@ -40,12 +40,13 @@ impl App {
         }
     }
 
+    /// Also brings the start pages up to date, which show the most used bookmarks.
     pub fn change_history(
         &mut self,
         change: impl FnOnce(&mut History) -> std::io::Result<()>,
     ) -> wry::Result<()> {
         match change(&mut self.history) {
-            Ok(()) => Ok(()),
+            Ok(()) => self.fill_start_pages(),
             Err(error) => {
                 eprintln!("alp: cannot change the history: {error}");
                 self.call_shell("refreshPanel", &())?;

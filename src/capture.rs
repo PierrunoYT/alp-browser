@@ -19,6 +19,8 @@ const CHOOSE_AREA: &str = include_str!("capture.js");
 /// In the downloads of the user.
 const FOLDER: &str = "Alp captures";
 const MAX_NAME: usize = 60;
+/// Linux allows 255 bytes for a whole name, which may also get a number.
+const MAX_BYTES: usize = 180;
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,7 +107,10 @@ fn file(folder: &Path, title: &str, extension: &str) -> PathBuf {
     // Not all systems allow these in names.
     let is_allowed = |char: char| !char.is_control() && !r#"\/:*?"<>|"#.contains(char);
     let name: String = title.chars().map(|char| if is_allowed(char) { char } else { ' ' }).take(MAX_NAME).collect();
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    while name.len() > MAX_BYTES {
+        name.pop();
+    }
     // Windows ignores dots at the end, and a name that starts with one is hidden elsewhere.
     let name = name.trim_matches(['.', ' ']);
     let name = if name.is_empty() { "Page" } else { name };
@@ -118,11 +123,12 @@ mod tests {
 
     #[test]
     fn names_files_after_the_page() {
-        let name = |title| file(Path::new(""), title, "png").to_string_lossy().into_owned();
+        let name = |title: &str| file(Path::new(""), title, "png").to_string_lossy().into_owned();
         assert_eq!(name("Ferrets: a guide"), "Capture of Ferrets a guide.png");
         assert_eq!(name("..\\..\\CON"), "Capture of CON.png");
         assert_eq!(name("a/b\n<c>?"), "Capture of a b c.png");
         assert_eq!(name(" ... "), "Capture of Page.png");
         assert_eq!(name(&"ä".repeat(200)), format!("Capture of {}.png", "ä".repeat(MAX_NAME)));
+        assert_eq!(name(&"🦦".repeat(200)), format!("Capture of {}.png", "🦦".repeat(MAX_BYTES / 4)));
     }
 }

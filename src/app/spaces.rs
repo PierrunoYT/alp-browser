@@ -237,7 +237,8 @@ impl App {
         for index in 0..self.tabs.len() {
             self.use_logins_of_space(index)?;
         }
-        self.show_pages()?;
+        // A favorite may be in a split view of that space.
+        self.show_beside()?;
         self.layout()?;
         self.render()?;
         self.refresh_settings()
@@ -251,13 +252,19 @@ impl App {
 
     /// Deletes the data of the websites in a space that has no page now, or in all those without their own logins.
     fn clear_unused_logins(&mut self, space: Option<SpaceId>) -> wry::Result<()> {
+        self.open_hidden_page(space)?;
+        let (.., page) = self.clearing.last().expect("the page is there now");
+        platform::clear_site_data(&page.webview)
+    }
+
+    /// Adds an empty page with these logins to `clearing`, for what the web engine only does through a page.
+    pub fn open_hidden_page(&mut self, space: Option<SpaceId>) -> wry::Result<()> {
         let page = self.factory.build_page(self.factory.new_id(), None, None, space)?;
         // Nobody should see it or type there.
         page.webview.set_visible(false)?;
         let focused =
             if self.shell_focused.get() { &self.factory.shell } else { self.tabs[self.active].webview() };
         self.focus_webview(focused)?;
-        platform::clear_site_data(&page.webview)?;
         self.clearing.push((Instant::now(), space, page));
         Ok(())
     }
@@ -286,7 +293,8 @@ impl App {
         #[cfg(windows)]
         {
             // WebView2 only deletes a profile through one of its pages.
-            let page = self.factory.build_page(self.factory.new_id(), None, None, Some(space))?;
+            self.open_hidden_page(Some(space))?;
+            let (.., page) = self.clearing.pop().expect("the page is there now");
             platform::delete_logins(&page.webview)?;
             self.deleted_spaces.retain(|deleted| *deleted != space);
         }

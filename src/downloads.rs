@@ -104,6 +104,8 @@ impl Downloads {
 
     /// Notes that a file has another name. With `stamp`, Alp has chosen it, rather than going back.
     pub fn rename(&mut self, path: &Path, new: PathBuf, stamp: Option<Stamp>) {
+        // Another download may have had this name until somebody deleted its file.
+        self.remove(&new);
         if let Some(download) = self.list.iter_mut().find(|download| download.path == path && !download.removed) {
             let old = std::mem::replace(&mut download.path, new);
             download.first = stamp.map(|stamp| (old, stamp));
@@ -269,6 +271,22 @@ mod tests {
         downloads.rename(new, other.into(), None);
         assert!(downloads.last_renamed().is_none());
         assert_eq!(downloads.current(new), new);
+    }
+
+    #[test]
+    fn a_name_that_is_used_again_belongs_to_the_last_file() {
+        let [a, b, report] = ["/d/a.txt", "/d/b.txt", "/d/Report.txt"].map(Path::new);
+        let mut downloads = Downloads::default();
+        for (url, path) in [("a", a), ("b", b)] {
+            start(&mut downloads, url, path.to_str().unwrap());
+            downloads.finish(url, None, true);
+            let stamp = Stamp::of(&std::env::current_exe().unwrap()).unwrap();
+            downloads.rename(path, report.into(), Some(stamp));
+        }
+        let first_names: Vec<_> = downloads.list().map(Download::first_name).collect();
+        assert_eq!(first_names, [Some("b.txt".to_owned())]);
+        downloads.rename(report, b.into(), None);
+        assert_eq!(downloads.list().map(|download| &*download.path).collect::<Vec<_>>(), [b]);
     }
 
     fn start(downloads: &mut Downloads, url: &str, path: &str) {

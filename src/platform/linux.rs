@@ -67,6 +67,7 @@ use crate::{
     profile::free_name,
     recording::{Recording, Use},
     session::SpaceId,
+    shortcuts::{Combination, resolve},
     tint::Color,
 };
 
@@ -297,13 +298,22 @@ impl Host {
                 let _ = proxy.send_event(UserEvent::Command(crate::Command::HideCard));
             }
             let state = event.state();
+            // The desktop and other programs have shortcuts with this key, but Alp has none.
+            if state.intersects(gdk::ModifierType::SUPER_MASK | gdk::ModifierType::MOD4_MASK) {
+                return Propagation::Proceed;
+            }
             let modifiers = Modifiers {
                 ctrl: state.contains(gdk::ModifierType::CONTROL_MASK),
                 shift: state.contains(gdk::ModifierType::SHIFT_MASK),
                 alt: state.contains(gdk::ModifierType::MOD1_MASK),
                 cmd: false,
             };
-            match key(event.keyval()).and_then(|key| shortcut(key, modifiers)) {
+            let typed = key(event.keyval());
+            let placed = placed_key(event, typed);
+            // What the user has chosen by the place of a key goes before the usual shortcut for its sign.
+            let own = placed.and_then(|key| resolve(Combination { modifiers, key }, None));
+            let usual = || [typed, placed].into_iter().flatten().find_map(|key| shortcut(key, modifiers));
+            match own.or_else(usual) {
                 Some(command) => {
                     let _ = proxy.send_event(UserEvent::Command(command));
                     Propagation::Stop
@@ -580,6 +590,8 @@ pub fn layout(
     let place = |webview: &WebView, area: Area| {
         let Some(container) = webview.webview().parent() else { return };
         let margin = |free: f64| free.max(0.0).round() as i32;
+        // Otherwise, the start is on the right for languages that are written from there.
+        container.set_direction(gtk::TextDirection::Ltr);
         container.set_margin_start(margin(area.x));
         container.set_margin_top(margin(area.y));
         container.set_margin_end(margin(window.width - area.x - area.width));
@@ -619,6 +631,34 @@ fn key(key: gdk::keys::Key) -> Option<Key> {
         keys::F12 => Key::Function(12),
         key => Key::Char(key.to_unicode()?.to_ascii_lowercase()),
     })
+}
+
+/// The key by its place, if the keyboard types something there that is in no shortcut, such as a sign in place of a
+/// digit, or a letter that is not Latin. The settings name these keys in the same way.
+fn placed_key(event: &gdk::EventKey, typed: Option<Key>) -> Option<Key> {
+    // AltGr types characters.
+    if event.state().intersects(gdk::ModifierType::MOD3_MASK | gdk::ModifierType::MOD5_MASK) {
+        return None;
+    }
+    key_at(typed, event.hardware_keycode(), |letter| {
+        let keymap = gdk::Display::default().and_then(|display| gdk::Keymap::for_display(&display));
+        // The user may have several keyboard layouts, each of which is a group.
+        let is_active = |key: &gdk::KeymapKey| key.group() == i32::from(event.group());
+        keymap.is_some_and(|keymap| keymap.entries_for_keyval(letter.into()).iter().any(is_active))
+    })
+}
+
+/// `has_letter` tells whether the keyboard has this letter anywhere. Its own key is then the one for the shortcut.
+fn key_at(typed: Option<Key>, code: u16, has_letter: impl Fn(char) -> bool) -> Option<Key> {
+    /// The code of the first key in each row, and what a US keyboard types there.
+    const ROWS: [(u16, &str); 4] = [(10, "1234567890"), (24, "qwertyuiop"), (38, "asdfghjkl"), (52, "zxcvbnm")];
+    match typed {
+        Some(Key::Char('a'..='z' | '0'..='9' | ',')) => return None,
+        Some(Key::Char(_)) | None => {}
+        Some(_) => return None,
+    }
+    let char = ROWS.into_iter().find_map(|(first, keys)| keys.chars().nth(code.checked_sub(first)?.into()))?;
+    (char.is_ascii_digit() || !has_letter(char)).then_some(Key::Char(char))
 }
 
 pub fn attach_tab(
@@ -861,10 +901,6 @@ pub fn attach_tab(
         // WebKitGTK ignores files it cannot show unless told to download them.
         let download = !response.is_mime_type_supported()
             || response.response().is_some_and(|response| is_attachment(&response));
-        if download {
-            decision.download();
-            return true;
-        }
         // Only now is it certain which page follows a link.
         if response.is_main_frame_main_resource()
             && let Some(request) = response.request()
@@ -872,16 +908,21 @@ pub fn attach_tab(
         {
             let method = request.http_method();
             let method = method.as_deref().unwrap_or("GET");
-            sent_form.set(method != "GET");
+            if !download {
+                sent_form.set(method != "GET");
+            }
             let is_notice = notice.borrow().as_deref() == Some(&*url);
             if !is_notice && judge_page(&frame_blocker, &url, method) == Verdict::Block {
                 return block(&url);
             }
-            if !frame_content.scripts.borrow().is_for(id, &url) {
+            if !download && !frame_content.scripts.borrow().is_for(id, &url) {
                 set_filter(id, &frame_content, &frame_blocker, &url);
             }
         }
-        false
+        if download {
+            decision.download();
+        }
+        download
     });
     // WebKitGTK denies every request unless told otherwise.
     webview.connect_permission_request(move |webview, request| {
@@ -1143,4 +1184,36 @@ pub fn pause_recording(tab: &WebView, used: Recording, pause: bool) {
 pub fn stop(tab: &WebView) -> wry::Result<()> {
     tab.webview().stop_loading();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_shortcuts_on_other_keyboards() {
+        let char = |char| Some(Key::Char(char));
+        let (latin, other) = (|_| true, |_| false);
+        // French: a digit needs Shift.
+        assert_eq!(key_at(char('&'), 10, latin), char('1'));
+        assert_eq!(key_at(char('à'), 19, latin), char('0'));
+        // Russian, Greek and Hebrew.
+        assert_eq!(key_at(char('е'), 28, other), char('t'));
+        assert_eq!(key_at(char(';'), 24, other), char('q'));
+        assert_eq!(key_at(char('\''), 25, other), char('w'));
+        // Bépo has its W somewhere else.
+        assert_eq!(key_at(char('é'), 25, latin), None);
+    }
+
+    #[test]
+    fn letters_and_digits_count_as_what_they_type() {
+        let none = |_| false;
+        // German: Z is where a US keyboard has Y.
+        assert_eq!(key_at(Some(Key::Char('z')), 29, none), None);
+        assert_eq!(key_at(Some(Key::Char('1')), 10, none), None);
+        assert_eq!(key_at(Some(Key::Char('ü')), 34, none), None);
+        // French: a comma where a US keyboard has M.
+        assert_eq!(key_at(Some(Key::Char(',')), 58, none), None);
+        assert_eq!(key_at(Some(Key::Left), 43, none), None);
+    }
 }

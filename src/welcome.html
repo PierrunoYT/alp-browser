@@ -177,7 +177,7 @@
   inSidebar.onclick = () => send("showSidebar", true);
   $("make-default").onclick = () => send("becomeDefaultBrowser");
   // This ends the welcome, and is therefore only at its end.
-  $("welcome-video").onclick = () => { send("endWelcome"); send("openInNewTab", "https://alpbrowser.com/video/"); };
+  $("welcome-video").onclick = () => { send("endWelcome"); send("openInNewTab", "https://alpbrowser.com/#video"); };
 
   // The toolbar is behind this, so messages go here.
   const { notify } = window;

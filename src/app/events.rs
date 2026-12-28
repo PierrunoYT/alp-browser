@@ -144,6 +144,10 @@ impl App {
                     let tab = &mut self.tabs[index];
                     tab.update_url();
                     let reported = tab.webview().url().ok();
+                    if let Some(url) = &reported {
+                        self.stop_moving_from(id, url);
+                    }
+                    let tab = &mut self.tabs[index];
                     // A new tab has no page yet that could pose as the next one.
                     if !tab.url.is_empty() {
                         tab.pending.take_if(|pending| Some(&*pending) != reported.as_ref());
@@ -201,6 +205,7 @@ impl App {
             UserEvent::QuoteRead { id, url, answer } => self.quote_read(id, &url, &answer)?,
             UserEvent::LinkRested { id, answer } => self.link_rested(id, &answer)?,
             UserEvent::Rested { id, answer } => self.rested(id, &answer)?,
+            UserEvent::Unneeded(id) => self.archive_old_tab(id)?,
             #[cfg(windows)]
             UserEvent::Suspended(id) => self.suspended(id)?,
             #[cfg(windows)]
@@ -213,6 +218,7 @@ impl App {
                     // What it played goes with the page.
                     self.close_player(id);
                     self.forget_mail(Some(id))?;
+                    self.stop_moving_from(id, &url);
                     let tab = &mut self.tabs[index];
                     tab.loading = true;
                     tab.failed = None;
@@ -226,7 +232,7 @@ impl App {
                 self.settle_focus()?;
                 if self.tabs[self.active].id == id {
                     self.page_fullscreen = fullscreen;
-                    self.show_beside_fullscreen()?;
+                    self.show_beside()?;
                     self.note_fullscreen(fullscreen.then_some(id))?;
                     self.apply_fullscreen()?;
                 }
@@ -235,7 +241,10 @@ impl App {
             UserEvent::PageFocused(id) => self.page_focused(id)?,
             #[cfg(target_os = "macos")]
             UserEvent::FocusMoved => {
-                let has_focus = |index: &usize| platform::has_focus(self.tabs[*index].webview());
+                // One next to the active tab may have failed to load.
+                let has_focus = |index: &usize| {
+                    self.tabs[*index].page.as_ref().is_some_and(|page| platform::has_focus(&page.webview))
+                };
                 if let Some(index) = self.on_screen().into_iter().find(has_focus) {
                     self.page_focused(self.tabs[index].id)?;
                 }
@@ -245,13 +254,7 @@ impl App {
                     return self.close(index);
                 }
             }
-            UserEvent::Moved(id, url) => {
-                // The user may have gone on to another page meanwhile, or have pinned the tab.
-                let is_same = |index: &usize| self.can_move(*index) && self.tabs[*index].save().is_some_and(|tab| tab.url == url);
-                if let Some(index) = self.position(id).filter(is_same) {
-                    return self.close(index);
-                }
-            }
+            UserEvent::Moved => return self.close_moved(),
             UserEvent::ShellCrashed => {
                 let (count, last) = self.shell_crashes;
                 let count = if last.elapsed() < SHELL_CRASH_REST { count + 1 } else { 1 };
@@ -344,6 +347,8 @@ impl App {
                         }
                     }
                 }
+                #[cfg(windows)]
+                self.open_left()?;
             }
             UserEvent::AnywherePressed => return self.run(Command::NewSmallWindow),
             UserEvent::AnywhereFree => self.take_anywhere()?,
@@ -383,8 +388,8 @@ impl App {
                     self.add(tab)?;
                 }
             }
-            UserEvent::Expired => return Ok(false),
-            UserEvent::UpdateReady => return Ok(self.waits_for_note()),
+            UserEvent::Expired => return Ok(!self.expires()),
+            UserEvent::UpdateReady => return self.close_for_update(),
             UserEvent::PeekAt(id, url) => {
                 let Some(index) = self.position(id).filter(|index| self.on_screen().contains(index)) else {
                     return Ok(true);

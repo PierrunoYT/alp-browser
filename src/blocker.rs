@@ -292,11 +292,10 @@ impl Blocker {
         self.settings.borrow().rules.clone()
     }
 
-    /// Replaces the rules that `rules` has returned.
-    pub fn set_rules(&self, mut rules: String) -> io::Result<()> {
-        let known = self.rules();
+    /// Replaces the `known` rules, which `rules` has returned at some time.
+    pub fn set_rules(&self, known: &str, mut rules: String) -> io::Result<()> {
         self.change(|settings| {
-            // Keeps those that another running Alp has added since.
+            // Keeps those that were added since, also by another running Alp.
             for rule in settings.rules.lines().filter(|rule| !known.lines().any(|known| known == *rule)) {
                 if !rules.lines().any(|line| line == rule) {
                     add_line(&mut rules, rule);
@@ -653,7 +652,7 @@ mod tests {
         // The settings of an earlier version.
         fs::write(folder.join("adblock.json"), r#"{"enabled":true,"allowed_sites":["a.test"]}"#).unwrap();
         let blocker = Blocker::open(&folder);
-        blocker.set_rules("||ads.test^".into()).unwrap();
+        blocker.set_rules("", "||ads.test^".into()).unwrap();
         assert!(blocker.hide_on("https://www.news.test/x", "#ad").unwrap());
         assert!(!blocker.hide_on("https://www.news.test/x", "+js(set, a, 1)").unwrap());
         assert!(!blocker.add_list("http://lists.test/a.txt").unwrap());
@@ -662,9 +661,12 @@ mod tests {
         // Another running Alp, which has not seen the last rule.
         let other = Blocker::open(&folder);
         assert!(blocker.hide_on("https://news.test/", ".late").unwrap());
-        other.set_rules("||ads.test^\nnews.test###ad".into()).unwrap();
+        let known = other.rules();
+        // It may hear of that rule while the user is still typing.
+        assert!(other.reload());
+        other.set_rules(&known, "||ads.test^\nnews.test###ad".into()).unwrap();
         assert_eq!(other.rules(), "||ads.test^\nnews.test###ad\nnews.test##.late\n");
-        other.set_rules("||ads.test^\nnews.test###ad\n".into()).unwrap();
+        other.set_rules(&other.rules(), "||ads.test^\nnews.test###ad\n".into()).unwrap();
 
         let blocker = Blocker::open(&folder);
         assert_eq!(blocker.rules(), "||ads.test^\nnews.test###ad\n");
@@ -689,9 +691,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("alp-offline-{}", std::process::id()));
         let blocker = Blocker::open(&folder);
         assert!(blocker.worker.borrow().is_none(), "there is nothing to read yet");
-        blocker.set_rules("||ads.test^".into()).unwrap();
+        blocker.set_rules("", "||ads.test^".into()).unwrap();
         blocker.update();
-        blocker.set_rules("||other.test^".into()).unwrap();
+        blocker.set_rules("||ads.test^", "||other.test^".into()).unwrap();
         let first = blocker.worker.borrow_mut().take().unwrap().recv().unwrap();
         assert!(first.list.is_some() && blocker.finish(first).is_none());
         blocker.update();
@@ -702,7 +704,7 @@ mod tests {
         {
             // Without any lists, the last rules must still go away.
             *blocker.filter.borrow_mut() = Some(platform::prepare_list(Vec::new(), Vec::new()));
-            blocker.set_rules(String::new()).unwrap();
+            blocker.set_rules(&blocker.rules(), String::new()).unwrap();
             blocker.update();
             let third = blocker.worker.borrow_mut().take().unwrap().recv().unwrap();
             assert!(third.list.is_some() && third.error.is_none());
@@ -773,7 +775,7 @@ mod tests {
         assert!(update.error.is_none() && blocker.finish(update).is_some());
 
         // Its new rules also count if this one changes something before it hears of them.
-        other.set_rules("||ads.test^".into()).unwrap();
+        other.set_rules("", "||ads.test^".into()).unwrap();
         blocker.allow("https://other.test/").unwrap();
         assert!(!blocker.reload() && blocker.outdated.get());
         fs::remove_dir_all(folder).unwrap();

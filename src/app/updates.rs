@@ -116,7 +116,7 @@ impl App {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
         }
-        if self.checks_version() || self.latest.was_asked() {
+        if self.checks_version() || self.latest.is_checking() {
             let (next_check, checked) = self.latest.update();
             next = next.min(next_check);
             if let Err(error) = self.tell_checked(checked) {
@@ -258,7 +258,11 @@ impl App {
             eprintln!("alp: cannot read the bookmarks: {error}");
             false
         });
-        if bookmarks_changed || settings.search != before.search {
+        let history_changed = self.history.reload().unwrap_or_else(|error| {
+            eprintln!("alp: cannot read the history: {error}");
+            false
+        });
+        if bookmarks_changed || history_changed || settings.search != before.search {
             self.fill_start_pages()?;
         }
         if bookmarks_changed || settings.bookmarks_bar != before.bookmarks_bar {
@@ -275,10 +279,6 @@ impl App {
         if bookmarks_changed && self.panel == Some(Panel::Bookmarks) {
             self.call_shell("refreshPanel", &())?;
         }
-        let history_changed = self.history.reload().unwrap_or_else(|error| {
-            eprintln!("alp: cannot read the history: {error}");
-            false
-        });
         if history_changed && self.panel == Some(Panel::History) {
             self.call_shell("refreshPanel", &())?;
         }

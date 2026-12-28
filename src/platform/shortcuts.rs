@@ -15,6 +15,12 @@ pub fn shortcut(key: Key, modifiers: Modifiers) -> Option<Command> {
     resolve(Combination { modifiers, key }, usual(key, modifiers))
 }
 
+/// Whether the user has taken a usual shortcut away. WebView2 has some of them, too.
+#[cfg(windows)]
+pub fn is_removed(key: Key, modifiers: Modifiers) -> bool {
+    !crate::shortcuts::is_paused() && usual(key, modifiers).is_some() && shortcut(key, modifiers).is_none()
+}
+
 /// The combination for a command, unless the user has changed that.
 pub fn usual_keys(command: &Command) -> Option<Combination> {
     use Key::*;
@@ -111,6 +117,26 @@ mod tests {
         assert_eq!(keys(Command::AddToSplit(Side::Right)).as_deref(), Some("Ctrl+Shift+D"));
         assert_eq!(keys(Command::SelectNextSpace { backwards: true }).as_deref(), Some("Ctrl+Alt+Left"));
         assert_eq!(keys(Command::Undo), None);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn knows_which_shortcuts_the_user_has_removed() {
+        let folder = std::env::temp_dir().join(format!("alp-shortcuts-removed-{}", std::process::id()));
+        let mut shortcuts = crate::shortcuts::Shortcuts::open(&folder);
+        let reload = [(Key::Char('r'), CTRL), (Key::Function(5), Modifiers::default())];
+        let removed = || reload.map(|(key, modifiers)| is_removed(key, modifiers));
+        assert_eq!(removed(), [false, false]);
+        shortcuts.set("reload", "", false).unwrap();
+        assert_eq!(removed(), [true, true]);
+        // One of them does something else now.
+        shortcuts.set("history", "F5", false).unwrap();
+        assert_eq!(removed(), [true, false]);
+        // WebView2 finds and prints by itself.
+        assert!(!is_removed(Key::Char('f'), CTRL) && !is_removed(Key::Char('p'), CTRL));
+        shortcuts.reset("reload", false).unwrap();
+        shortcuts.reset("history", false).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

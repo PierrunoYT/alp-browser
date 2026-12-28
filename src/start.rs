@@ -50,7 +50,10 @@ pub fn script(bookmarks: &[Bookmark], history: &History, engine: SearchEngine, p
     let (action, parameter) = (json(action), json(parameter));
     format!(
         "if (location.href === {address}) {{
-          document.getElementById('bookmarks').innerHTML = {items};
+          const list = document.getElementById('bookmarks');
+          const items = {items};
+          // The same ones stay, as the user may be about to click one.
+          if (list.shown !== items) list.innerHTML = list.shown = items;
           document.getElementById('query').name = {parameter};
           document.getElementById('private').hidden = {};
           const search = document.getElementById('search');

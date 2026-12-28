@@ -9,9 +9,14 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::{App, UserEvent, downloads, platform, shell::unread, tab::TabId, unix_time};
+use crate::{
+    App, UserEvent, downloads, platform,
+    shell::unread,
+    tab::{Page, TabId},
+    unix_time,
+};
 
-/// A function that tells what speaks against letting a page sleep.
+/// A function that tells what speaks against letting a page sleep, or closing it.
 const SCRIPT: &str = include_str!("../sleep.js");
 /// Remembers what the user has used in a page, for `SCRIPT`.
 const WATCHER: &str = include_str!("../used.js");
@@ -20,11 +25,25 @@ const SLEEP_CHECK: Duration = Duration::from_secs(60);
 
 /// What a page says about itself. Without an answer that makes sense, it stays awake.
 #[derive(Deserialize)]
-struct Answer {
+pub struct Answer {
     /// Whether it could still use the page that has opened it, as sign-in popups do.
-    opener: bool,
+    pub opener: bool,
     /// Whether it has input of the user, or a call.
-    busy: bool,
+    pub busy: bool,
+}
+
+/// The question for a page. A strict one also counts what the user has not heard to its end.
+fn question(strict: bool) -> String {
+    format!("({})({strict})", SCRIPT.trim_end())
+}
+
+/// Asks a page what speaks against closing it. Without an answer that makes sense, nothing happens, so it stays.
+pub fn ask_what_it_needs(page: &Page, done: impl Fn(Answer) + 'static) -> wry::Result<()> {
+    platform::run_script(&page.webview, &question(false), false, move |answer| {
+        if let Ok(answer) = serde_json::from_str(&answer) {
+            done(answer);
+        }
+    })
 }
 
 /// What Alp itself knows about a tab.
@@ -118,8 +137,7 @@ impl App {
             let tab = &self.tabs[index];
             let Some(page) = &tab.page else { continue };
             let (id, events) = (tab.id, self.factory.proxy.clone());
-            let script = format!("({})({})", SCRIPT.trim_end(), cfg!(not(windows)));
-            platform::run_script(&page.webview, &script, false, move |answer| {
+            platform::run_script(&page.webview, &question(cfg!(not(windows))), false, move |answer| {
                 let _ = events.send_event(UserEvent::Rested { id, answer });
             })?;
         }

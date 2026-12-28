@@ -277,12 +277,6 @@ impl App {
         shortcuts::actions().into_iter().map(shortcut).collect()
     }
 
-    /// What these keys do in Alp.
-    pub fn action_with(&self, keys: &str) -> Option<&'static str> {
-        let shortcuts = self.list_shortcuts().into_iter();
-        shortcuts.filter(|_| !keys.is_empty()).find(|shortcut| shortcut.keys == keys).map(|shortcut| shortcut.title)
-    }
-
     /// Lets the keys for a new shortcut through, or stops that.
     pub fn record_shortcut(&mut self, records: bool) {
         if shortcuts::pause(records) {

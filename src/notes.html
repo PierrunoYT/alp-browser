@@ -28,8 +28,8 @@
   #ink path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
   #surface.drawing { cursor: crosshair; touch-action: none; }
   #surface.drawing .noted { pointer-events: none; }
-  /* Leaves room to put something below the last item. */
-  #surface::after { content: ""; position: absolute; top: calc(var(--end, 0px) + 200px); width: 1px; height: 1px; }
+  /* Leaves room to put something below the last item, and makes all lines reachable, as the picture has no size. */
+  #surface::after { content: ""; position: absolute; left: var(--right, 0px); top: calc(var(--end, 0px) + 200px); width: 1px; height: 1px; }
   .noted { position: absolute; display: flex; flex-direction: column; min-width: 60px; min-height: 48px; overflow: hidden; border-radius: 8px; background: var(--bar); box-shadow: 0 1px 4px #0003; }
   .noted:focus-within { outline: 2px solid var(--accent); }
   .noted .grip { flex: none; display: flex; justify-content: end; align-items: center; height: 20px; cursor: grab; touch-action: none; }
@@ -88,12 +88,22 @@
     send("discardNote", note.id);
     $("note-back").click();
   });
-  const bottomOf = ({ points }) => points.reduce((end, place, index) => index % 2 ? Math.max(end, place) : end, 0);
-  const endOf = ({ items, lines }) => Math.max(0, ...items.map(({ y, height }) => y + height), ...lines.map(bottomOf));
-  const changed = () => {
-    surface.style.setProperty("--end", `${endOf(note)}px`);
+  // How far a line goes to the right with 0, and down with 1.
+  const endOfLine = ({ points, size }, side) => points.reduce((end, place, index) => index % 2 === side ? Math.max(end, place) : end, 0) + size / 2;
+  const measure = () => {
+    const { items, lines } = note;
+    const right = Math.max(0, ...lines.map(line => endOfLine(line, 0)));
+    const end = Math.max(0, ...items.map(({ y, height }) => y + height), ...lines.map(line => endOfLine(line, 1)));
+    surface.style.setProperty("--right", `${right}px`);
+    surface.style.setProperty("--end", `${end}px`);
+  };
+  const saveSoon = () => {
     clearTimeout(saving);
     saving = setTimeout(save, 400);
+  };
+  const changed = () => {
+    measure();
+    saveSoon();
   };
   const place = (element, { x, y, width, height }) => {
     Object.assign(element.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
@@ -109,6 +119,8 @@
       handle.onpointermove = event => {
         move(start, event.clientX - start.mouseX + surface.scrollLeft - start.left, event.clientY - start.mouseY + surface.scrollTop - start.top);
         place(element, item);
+        // The note may close before the user lets go.
+        saveSoon();
       };
       handle.onpointerup = handle.onpointercancel = () => {
         handle.onpointermove = handle.onpointerup = handle.onpointercancel = null;
@@ -249,6 +261,8 @@
     if (line) {
       note.lines.push(line);
       showLine(line);
+      // The note may close before the user lets go.
+      saveSoon();
     } else {
       erase(event);
     }
@@ -263,6 +277,7 @@
         if (Math.hypot(x - line.points.at(-2), y - line.points.at(-1)) >= 2) line.points.push(x, y);
       }
       showLine(line);
+      saveSoon();
     };
     surface.onpointerup = surface.onpointercancel = () => {
       surface.onpointermove = surface.onpointerup = surface.onpointercancel = null;
@@ -328,7 +343,7 @@
     surface.scrollTo(0, 0);
     $("note").hidden = false;
     $("items").hidden = $("search").hidden = $("empty").hidden = $("add-note").hidden = true;
-    surface.style.setProperty("--end", `${endOf(note)}px`);
+    measure();
     if (!note.title) $("note-title").focus();
   };
   // Also called when another list or the page takes the place of the note.

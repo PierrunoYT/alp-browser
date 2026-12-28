@@ -7,8 +7,9 @@
 use std::{
     env,
     io::{self, BufRead, BufReader, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::LazyLock,
     thread,
 };
 
@@ -122,8 +123,18 @@ pub fn opens_small(profile: &Path, links: &[String]) -> bool {
     settings.small_windows && !links.iter().any(has_space)
 }
 
+/// Where the program of this Alp is. Linux names another path once an update has replaced it, so `start` asks for it.
+static PROGRAM: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+    env::current_exe().inspect_err(|error| eprintln!("alp: cannot find its own program: {error}")).ok()
+});
+
+pub fn program() -> io::Result<&'static Path> {
+    PROGRAM.as_deref().ok_or_else(|| io::Error::other("the path of Alp is unknown"))
+}
+
 /// What Alp is started with. An Alp that runs already may take the addresses, and then there is nothing left to do.
 pub fn start() -> Option<Start> {
+    LazyLock::force(&PROGRAM);
     // Unlike `args`, this accepts file names that are not valid Unicode.
     let mut start = Start::read(env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()));
     if start.takes {
@@ -155,7 +166,10 @@ pub fn start() -> Option<Start> {
 
 /// Alp itself, as all tabs of a process share their data.
 fn another_alp(kind: Kind) -> io::Result<Command> {
-    let mut alp = Command::new(env::current_exe()?);
+    let mut alp = Command::new(program()?);
+    // Only `restart` sets this, for the one that replaces a window.
+    #[cfg(windows)]
+    alp.env_remove(reopen::REOPEN);
     alp.args(kind.argument());
     Ok(alp)
 }
@@ -203,12 +217,20 @@ pub fn move_to_main(address: &str) -> io::Result<()> {
 /// Asks before it starts Alp again, so that repeated crashes cannot go on forever.
 #[cfg(windows)]
 pub fn restart(kind: Kind, addresses: &[String]) {
-    let saved = reopen::Pending::save(&platform::data_dir().unwrap_or_default(), addresses);
+    let folder = platform::profile_dir().unwrap_or_default();
+    let saved = reopen::Pending::save(&folder, addresses);
     platform::show_error(
         "Microsoft Edge WebView2, which displays the pages, stopped working.\n\n\
          Alp will start again and reopen your tabs.",
     );
     let started = saved.and_then(|pending| {
+        // The user has started Alp meanwhile. That one keeps the tabs now, and only it knows the spaces.
+        if kind == Kind::Main && SessionFile::is_in_use(&folder) {
+            drop(pending);
+            platform::allow_others_to_focus();
+            // It then looks for what is left. If it is too busy, the next start does.
+            return handover::send(&folder, &[]).map(drop);
+        }
         let mut new = another_alp(kind)?.env(reopen::REOPEN, pending.file()).spawn()?;
         pending.wait_for(&mut new);
         Ok(())

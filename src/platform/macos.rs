@@ -628,8 +628,8 @@ pub fn find(tab: &WebView, id: TabId, proxy: &EventLoopProxy<UserEvent>, query: 
     unsafe {
         if !query.again {
             // WebKit searches after the selection, which would skip the match while the user types on.
-            let script = ns_string!("getSelection().rangeCount && getSelection().collapseToStart()");
-            webview.evaluateJavaScript_completionHandler(script, None);
+            let script = "getSelection().rangeCount && getSelection().collapseToStart()";
+            let _ = run_script(tab, script, false, |_| {});
         }
         let configuration = WKFindConfiguration::new(mtm);
         configuration.setBackwards(query.backwards);

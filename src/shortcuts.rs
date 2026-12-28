@@ -14,6 +14,7 @@ use std::{
 use crate::{
     Command, Panel, Side,
     capture::Kind,
+    platform,
     profile::{lock, read_json, replace_file},
 };
 
@@ -240,10 +241,45 @@ pub fn is_paused() -> bool {
     CURRENT.with_borrow(|current| current.paused)
 }
 
+/// By the ID of the action. An empty text stands for no shortcut.
+type Own = BTreeMap<String, String>;
+
+/// What the user has chosen for an action, or `None` for the usual shortcut. A damaged one leaves that, too.
+fn chosen(own: &Own, id: &str) -> Option<Option<Combination>> {
+    let keys = own.get(id)?;
+    let combination = Combination::parse(keys).filter(|keys| keys.is_possible());
+    (combination.is_some() || keys.is_empty()).then_some(combination)
+}
+
+fn anywhere(own: &Own) -> Combination {
+    let keys = own.get(ANYWHERE).and_then(|keys| Combination::parse(keys)).filter(|keys| keys.is_possible_anywhere());
+    keys.or_else(|| Combination::parse(USUAL_ANYWHERE)).expect("the usual one is a combination")
+}
+
+/// The keys that work in all programs and the title of the action that has them, too. The system would take them away
+/// from it.
+fn collision(own: &Own) -> Option<(Combination, &'static str)> {
+    let (keys, actions) = (anywhere(own), actions());
+    let has_chosen = |action: &&Action| chosen(own, action.id) == Some(Some(keys));
+    let is_usual =
+        |action: &&Action| chosen(own, action.id).is_none() && platform::usual_keys(&action.command) == Some(keys);
+    let action = actions.iter().find(has_chosen).or_else(|| actions.iter().find(is_usual))?;
+    Some((keys, action.title))
+}
+
+/// What has come of choosing a shortcut.
+#[derive(Debug, PartialEq)]
+pub enum Choice {
+    Saved,
+    /// The combination cannot be one.
+    Impossible,
+    /// This action would have the same keys as the shortcut that works in all programs.
+    Taken(&'static str),
+}
+
 pub struct Shortcuts {
     path: PathBuf,
-    /// By the ID of the action. An empty text stands for no shortcut.
-    own: BTreeMap<String, String>,
+    own: Own,
 }
 
 impl Shortcuts {
@@ -276,56 +312,61 @@ impl Shortcuts {
 
     /// The one that opens a small window from any program.
     pub fn anywhere(&self) -> Combination {
-        let own = self.of(ANYWHERE).and_then(Combination::parse).filter(|keys| keys.is_possible_anywhere());
-        own.or_else(|| Combination::parse(USUAL_ANYWHERE)).expect("the usual one is a combination")
+        anywhere(&self.own)
     }
 
-    /// Gives an action another shortcut, or none for an empty text. Another action loses it. Returns `false` if the
-    /// combination cannot be one.
-    pub fn set(&mut self, id: &str, keys: &str) -> io::Result<bool> {
+    /// The action in Alp that has the same keys as that one.
+    pub fn collision(&self) -> Option<&'static str> {
+        collision(&self.own).map(|(_, title)| title)
+    }
+
+    /// Gives an action another shortcut, or none for an empty text. Another action loses it. `is_anywhere_on` tells
+    /// whether the user has turned on the one that works in all programs.
+    pub fn set(&mut self, id: &str, keys: &str, is_anywhere_on: bool) -> io::Result<Choice> {
         if id == ANYWHERE && keys.is_empty() {
             // A checkbox turns this one off.
-            return self.reset(id).map(|()| true);
+            return self.reset(id, is_anywhere_on);
         }
         let is_possible = keys.is_empty()
             || Combination::parse(keys).is_some_and(|keys| {
                 if id == ANYWHERE { keys.is_possible_anywhere() } else { keys.is_possible() }
             });
         if !is_possible || id != ANYWHERE && !actions().iter().any(|action| action.id == id) {
-            return Ok(false);
+            return Ok(Choice::Impossible);
         }
-        self.change(|own| {
-            own.retain(|_, other| other != keys || keys.is_empty());
+        self.change(is_anywhere_on || id == ANYWHERE, |own| {
+            // The one for all programs takes no keys away from Alp, as `collision` tells.
+            own.retain(|_, other| other != keys || keys.is_empty() || id == ANYWHERE);
             own.insert(id.to_owned(), keys.to_owned());
-        })?;
-        Ok(true)
+        })
     }
 
     /// Goes back to the usual shortcut.
-    pub fn reset(&mut self, id: &str) -> io::Result<()> {
-        self.change(|own| {
+    pub fn reset(&mut self, id: &str, is_anywhere_on: bool) -> io::Result<Choice> {
+        self.change(is_anywhere_on || id == ANYWHERE, |own| {
             own.remove(id);
         })
     }
 
-    fn change(&mut self, change: impl FnOnce(&mut BTreeMap<String, String>)) -> io::Result<()> {
+    /// Saves a change, unless it leads to a new collision and `checks` is set. An action that loses its own shortcut goes
+    /// back to the usual one, so that may be another action than the one that changes.
+    fn change(&mut self, checks: bool, change: impl FnOnce(&mut Own)) -> io::Result<Choice> {
         let _lock = lock(&self.path)?;
         // Another running Alp may have changed them.
-        let mut own = read_json(&self.path)?.unwrap_or_default();
+        let mut own: Own = read_json(&self.path)?.unwrap_or_default();
+        let before = collision(&own);
         change(&mut own);
+        if let Some(new) = collision(&own).filter(|new| checks && before != Some(*new)) {
+            return Ok(Choice::Taken(new.1));
+        }
         replace_file(&self.path, &serde_json::to_vec_pretty(&own)?)?;
         self.own = own;
         self.apply();
-        Ok(())
+        Ok(Choice::Saved)
     }
 
     fn apply(&self) {
-        let own = actions().into_iter().filter_map(|action| {
-            let keys = self.own.get(action.id)?;
-            let combination = Combination::parse(keys).filter(|keys| keys.is_possible());
-            // One that is damaged leaves the usual shortcut.
-            (combination.is_some() || keys.is_empty()).then_some((combination, action.command))
-        });
+        let own = actions().into_iter().filter_map(|action| Some((chosen(&self.own, action.id)?, action.command)));
         let own = own.collect();
         CURRENT.with_borrow_mut(|current| current.own = own);
     }
@@ -369,17 +410,17 @@ mod tests {
         let usual = Some(Command::NewTab);
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), usual);
 
-        assert!(shortcuts.set("newTab", "Ctrl+E").unwrap());
-        assert!(shortcuts.set("history", "Ctrl+T").unwrap());
-        assert!(!shortcuts.set("downloads", "Ctrl+C").unwrap());
-        assert!(!shortcuts.set("unknown", "Ctrl+U").unwrap());
+        assert_eq!(shortcuts.set("newTab", "Ctrl+E", false).unwrap(), Choice::Saved);
+        assert_eq!(shortcuts.set("history", "Ctrl+T", false).unwrap(), Choice::Saved);
+        assert_eq!(shortcuts.set("downloads", "Ctrl+C", false).unwrap(), Choice::Impossible);
+        assert_eq!(shortcuts.set("unknown", "Ctrl+U", false).unwrap(), Choice::Impossible);
         assert_eq!(resolve(keys("Ctrl+E"), None), usual);
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), Some(Command::TogglePanel(Panel::History)));
         // The usual one of the history is free now.
         assert_eq!(resolve(keys("Ctrl+H"), Some(Command::TogglePanel(Panel::History))), None);
 
         // Only one action can have it.
-        assert!(shortcuts.set("downloads", "Ctrl+T").unwrap());
+        assert_eq!(shortcuts.set("downloads", "Ctrl+T", false).unwrap(), Choice::Saved);
         let mut shortcuts = Shortcuts::open(&folder);
         assert_eq!((shortcuts.of("history"), shortcuts.of("downloads")), (None, Some("Ctrl+T")));
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), Some(Command::TogglePanel(Panel::Downloads)));
@@ -390,10 +431,10 @@ mod tests {
         assert_eq!((resolve(keys("Ctrl+G"), None), resolve(keys("Ctrl+E"), None)), (usual.clone(), None));
 
         // None at all, and the usual one again.
-        assert!(shortcuts.set("newTab", "").unwrap());
+        assert_eq!(shortcuts.set("newTab", "", false).unwrap(), Choice::Saved);
         assert_eq!((resolve(keys("Ctrl+E"), None), resolve(keys("Ctrl+N"), usual.clone())), (None, None));
-        shortcuts.reset("newTab").unwrap();
-        shortcuts.reset("downloads").unwrap();
+        shortcuts.reset("newTab", false).unwrap();
+        shortcuts.reset("downloads", false).unwrap();
         assert_eq!(resolve(keys("Ctrl+T"), usual.clone()), usual);
 
         pause(true);
@@ -409,16 +450,38 @@ mod tests {
         let mut shortcuts = Shortcuts::open(&folder);
         assert_eq!(shortcuts.anywhere().to_string(), USUAL_ANYWHERE);
         for text in ["E", "Ctrl+E", "Alt+Shift+E", "F8", "Ctrl+F8", "Ctrl+Alt+Left", "Ctrl+Shift+Tab", "Ctrl+Alt+,"] {
-            assert!(!shortcuts.set(ANYWHERE, text).unwrap(), "{text}");
+            assert_eq!(shortcuts.set(ANYWHERE, text, true).unwrap(), Choice::Impossible, "{text}");
         }
         for text in ["Ctrl+Alt+E", "Ctrl+Shift+1", "Ctrl+Shift+F8"] {
-            assert!(shortcuts.set(ANYWHERE, text).unwrap(), "{text}");
+            assert_eq!(shortcuts.set(ANYWHERE, text, true).unwrap(), Choice::Saved, "{text}");
             assert_eq!(Shortcuts::open(&folder).anywhere().to_string(), text);
         }
         // Alp itself does not wait for these keys.
         assert_eq!(resolve(keys("Ctrl+Shift+F8"), None), None);
-        assert!(shortcuts.set(ANYWHERE, "").unwrap());
+        assert_eq!(shortcuts.set(ANYWHERE, "", true).unwrap(), Choice::Saved);
         assert_eq!(shortcuts.anywhere().to_string(), USUAL_ANYWHERE);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn gives_no_keys_to_alp_and_to_all_programs() {
+        let folder = std::env::temp_dir().join(format!("alp-shortcut-collision-{}", std::process::id()));
+        let mut shortcuts = Shortcuts::open(&folder);
+        let taken = || Choice::Taken("New private window");
+        assert_eq!(shortcuts.set(ANYWHERE, "Ctrl+Shift+N", false).unwrap(), taken());
+        assert_eq!(shortcuts.set("privateWindow", "Ctrl+Shift+E", true).unwrap(), Choice::Saved);
+        assert_eq!(shortcuts.set(ANYWHERE, "Ctrl+Shift+E", true).unwrap(), taken());
+        assert_eq!(shortcuts.set(ANYWHERE, "Ctrl+Shift+N", true).unwrap(), Choice::Saved);
+        assert_eq!(shortcuts.reset("privateWindow", true).unwrap(), taken());
+        // Another action would take its keys, which brings the usual ones back.
+        assert_eq!(shortcuts.set("history", "Ctrl+Shift+E", true).unwrap(), taken());
+        assert_eq!((shortcuts.of("privateWindow"), shortcuts.collision()), (Some("Ctrl+Shift+E"), None));
+        // While the system does not have the keys, Alp can. Turning that on then has to wait.
+        assert_eq!(shortcuts.reset("privateWindow", false).unwrap(), Choice::Saved);
+        assert_eq!(shortcuts.collision(), Some("New private window"));
+        // This has nothing to do with it.
+        assert_eq!(shortcuts.set("history", "Ctrl+E", true).unwrap(), Choice::Saved);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -106,14 +106,17 @@ function isOnDay(rule, first, day) {
   const byMonth = rule.BYMONTH?.split(",").map(number => Number(number) - 1);
   if (byMonth && !byMonth.includes(month)) return false;
   const isWeekday = () => !byDay || byDay.some(name => name.slice(-2) === WEEKDAYS[b.getUTCDay()]);
+  const listed = rule.BYMONTHDAY?.split(",").map(Number);
+  const lastOf = month => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  // `-1` is the last day of a month.
+  const isListed = (date, last) => !listed || listed.some(number => number === date || number + last + 1 === date);
   // Whether the rule names this day of the months that belong together. `2TU` is the second Tuesday of a month, and
   // `-1FR` the last Friday.
   const isIn = together => {
-    const listed = rule.BYMONTHDAY?.split(",").map(Number);
     const datesOf = month => {
-      const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      const last = lastOf(month);
       const fits = date => {
-        if (listed && !listed.some(number => number === date || number + last + 1 === date)) return false;
+        if (!isListed(date, last)) return false;
         if (!byDay) return listed ? true : date === a.getUTCDate();
         const weekday = WEEKDAYS[new Date(Date.UTC(year, month, date)).getUTCDay()];
         const [fromStart, fromEnd] = [Math.ceil(date / 7), -Math.ceil((last - date + 1) / 7)];
@@ -135,7 +138,7 @@ function isOnDay(rule, first, day) {
     return rule.BYSETPOS.split(",").map(Number).some(number => number === place + 1 || number === place - dates.length);
   };
   switch (rule.FREQ) {
-    case "DAILY": return days % interval === 0 && isWeekday();
+    case "DAILY": return days % interval === 0 && isWeekday() && isListed(b.getUTCDate(), lastOf(month));
     case "WEEKLY": {
       const starts = WEEKDAYS.indexOf(rule.WKST ?? "MO");
       const weekOf = date => (date - ((new Date(date).getUTCDay() - starts + 7) % 7) * DAY) / DAY / 7;
