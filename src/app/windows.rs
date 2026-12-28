@@ -122,9 +122,9 @@ impl App {
                 self.notify("Could not open the page in another window, so the tab stays here")?;
                 continue;
             }
-            // The user may have gone on to another page meanwhile.
-            let index = self.position(tab);
-            if index.is_some_and(|index| self.tabs[index].save().is_some_and(|tab| tab.url == url)) {
+            // The user may have gone on to another page meanwhile, or have pinned the tab.
+            let is_same = |index| self.can_move(index) && self.tabs[index].save().is_some_and(|tab| tab.url == url);
+            if self.position(tab).is_some_and(is_same) {
                 // The last one closes the window.
                 let _ = self.factory.proxy.send_event(UserEvent::Closed(tab));
             }
