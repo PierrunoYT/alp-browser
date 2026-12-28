@@ -154,12 +154,12 @@ impl App {
         self.tabs.iter().try_for_each(|tab| self.fill_start_page(tab))
     }
 
-    /// Lists the bookmarks and sets the search engine if the tab shows the start page.
+    /// Lists the most used bookmarks and sets the search engine if the tab shows the start page.
     pub fn fill_start_page(&self, tab: &Tab) -> wry::Result<()> {
         match &tab.page {
             Some(Page { webview, .. }) if tab.url == START => {
                 let engine = self.settings.get().search;
-                webview.evaluate_script(&start::script(self.bookmarks.list(), engine, self.private))
+                webview.evaluate_script(&start::script(self.bookmarks.list(), &self.history, engine, self.private))
             }
             _ => Ok(()),
         }

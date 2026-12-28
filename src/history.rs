@@ -53,6 +53,12 @@ impl VisitedPage {
         Self { url: url.to_owned(), title: title.to_owned(), time, visits, past }
     }
 
+    /// How much the user goes there. Old visits count less.
+    fn weight(&self, now: u64) -> f64 {
+        let weeks = now.saturating_sub(self.time) as f64 / WEEK;
+        f64::from(self.visits) / (1.0 + weeks)
+    }
+
     /// The visits to remember after another one at this time.
     fn remember(self, now: u64) -> Vec<PastVisit> {
         let mut past = self.past;
@@ -278,9 +284,8 @@ impl History {
         let (search, now) = (Search::new(input), now());
         let starts = |url: &str| short(url).starts_with(input);
         let mut found: HashMap<&str, (&str, bool, f64)> = HashMap::new();
-        for VisitedPage { url, title, time, visits, .. } in self.search(&search) {
-            let weeks = now.saturating_sub(*time) as f64 / WEEK;
-            found.insert(url, (title, starts(url), f64::from(*visits) / (1.0 + weeks)));
+        for page in self.search(&search) {
+            found.insert(&page.url, (&page.title, starts(&page.url), page.weight(now)));
         }
         for Bookmark { title, url } in others {
             if search.matches(title, url) {
@@ -293,6 +298,27 @@ impl History {
         });
         let best = found.into_iter().take(MAX_SUGGESTIONS);
         best.map(|(url, (title, ..))| Bookmark { title: title.into(), url: url.into() }).collect()
+    }
+
+    /// Leaves only the bookmarks that the user visits most, in the order that they had.
+    pub fn keep_most_used(&self, bookmarks: &mut Vec<&Bookmark>, count: usize) {
+        if bookmarks.len() <= count {
+            return;
+        }
+        // Bookmarks often have an address that leads to a slightly different one.
+        let same = |url: &'_ str| short(url).trim_end_matches('/').to_owned();
+        let mut weights: HashMap<String, f64> = bookmarks.iter().map(|bookmark| (same(&bookmark.url), 0.0)).collect();
+        let now = now();
+        for page in &self.pages {
+            if let Some(weight) = weights.get_mut(short(&page.url).trim_end_matches('/')) {
+                *weight += page.weight(now);
+            }
+        }
+        let mut best: Vec<_> = bookmarks.iter().map(|bookmark| weights[&same(&bookmark.url)]).enumerate().collect();
+        best.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        best.truncate(count);
+        best.sort_by_key(|(index, _)| *index);
+        *bookmarks = best.into_iter().map(|(index, _)| bookmarks[index]).collect();
     }
 }
 
@@ -378,6 +404,27 @@ fn write(path: &Path, pages: &[VisitedPage]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_most_used_bookmarks_in_their_order() {
+        let folder = Folder::new("history-most-used");
+        let mut history = History::open(&folder.0);
+        for url in ["https://www.c.test/", "https://a.test/", "https://www.c.test/", "https://other.test/"] {
+            history.visit(url, "Page").unwrap();
+        }
+        let bookmark = |url: &str| Bookmark { title: "Page".into(), url: url.into() };
+        let all = ["https://z.test/", "https://a.test/", "https://b.test/", "http://c.test"].map(bookmark);
+        let kept = |count| {
+            let mut kept: Vec<_> = all.iter().collect();
+            history.keep_most_used(&mut kept, count);
+            kept.into_iter().map(|bookmark| bookmark.url.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(kept(1), ["http://c.test"]);
+        assert_eq!(kept(2), ["https://a.test/", "http://c.test"]);
+        // Those that were never visited fill the rest.
+        assert_eq!(kept(3), ["https://z.test/", "https://a.test/", "http://c.test"]);
+        assert_eq!(kept(4).len(), 4);
+    }
 
     #[test]
     fn imports_only_new_pages() {

@@ -8,11 +8,15 @@ use std::sync::LazyLock;
 
 use crate::{
     bookmarks::{Bookmark, escape},
+    history::History,
     settings::SearchEngine,
 };
 
 /// Stands for the start page wherever Alp keeps an address. No website can have it.
 pub const START: &str = "alp:start";
+
+/// Two rows. More of them would hide the view, and all are in the list of bookmarks.
+const MAX_BOOKMARKS: usize = 8;
 
 /// The address contains the whole page, except for what `script` adds. Unlike HTML loaded without an address, it
 /// can be reloaded and returned to. Everything special is escaped, so that the engines report the address
@@ -33,12 +37,15 @@ pub fn recognize(url: String) -> String {
     if is_start { START.to_owned() } else { url }
 }
 
-/// Shows the bookmarks on the start page, makes it use the search engine and tells whether the window is
+/// Shows the most used bookmarks on the start page, makes it use the search engine and tells whether the window is
 /// private. They are not in the page itself, whose address would then change with them. Does nothing on any
 /// other page, should the tab have moved on.
-pub fn script(bookmarks: &[Bookmark], engine: SearchEngine, private: bool) -> String {
+pub fn script(bookmarks: &[Bookmark], history: &History, engine: SearchEngine, private: bool) -> String {
     let json = |text: &str| serde_json::to_string(text).expect("text is serializable");
-    let (address, items) = (json(&ADDRESS), json(&items(bookmarks)));
+    // The engines do not let this page open files.
+    let mut shown = bookmarks.iter().filter(|bookmark| bookmark.url.starts_with("http")).collect();
+    history.keep_most_used(&mut shown, MAX_BOOKMARKS);
+    let (address, items) = (json(&ADDRESS), json(&items(&shown)));
     let (action, parameter) = engine.address();
     let (action, parameter) = (json(action), json(parameter));
     format!(
@@ -57,11 +64,9 @@ pub fn script(bookmarks: &[Bookmark], engine: SearchEngine, private: bool) -> St
     )
 }
 
-fn items(bookmarks: &[Bookmark]) -> String {
+fn items(bookmarks: &[&Bookmark]) -> String {
     bookmarks
         .iter()
-        // The engines do not let this page open files.
-        .filter(|bookmark| bookmark.url.starts_with("http"))
         .map(|Bookmark { title, url }| {
             let (title, url) = (escape(title), escape(url));
             format!("<li><a href=\"{url}\" title=\"{title}&#10;{url}\">{title}</a></li>")
@@ -85,7 +90,7 @@ mod tests {
             title: "\"><script>alert(1)</script>".into(),
             url: "https://a.test/\"onclick=\"x".into(),
         };
-        let items = items(&[bookmark]);
+        let items = items(&[&bookmark]);
         assert!(!items.contains("<script") && !items.contains("\"onclick"), "{items}");
     }
 }
