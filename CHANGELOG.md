@@ -69,7 +69,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
   tabs of Arc.
 - Sharing of bookmarks, boosts, searches, spaces and pinned tabs between your computers, encrypted, through a folder of
   your choice.
-- Sharing of a space, a folder or a split view with others, as a text.
+- Sharing of a space, a folder or a split view with others, as a link. Its page shows the tabs in any browser, and Alp
+  adds them. The tabs are in the link itself, and no server gets them.
 - Your own keyboard shortcuts.
 - Updates with one click. Alp tells you about a new version, checks what it downloads, and starts again with it.
 - Buttons in the settings for the launch video and for help if you come from Arc.

@@ -116,7 +116,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
   Thorium, Yandex, Firefox, Zen, LibreWolf, Waterfox, Floorp and Arc, and the spaces and pinned tabs of Arc.
 - **Several computers** share bookmarks, spaces, pinned tabs and more through a folder, such as one in OneDrive, iCloud
   Drive or Syncthing. Alp encrypts what it puts there with your password.
-- **Share** a space, a folder or a split view as a text that others paste into the address bar of their Alp.
+- **Share** a space, a folder or a split view as a link. Its page lists the tabs in any browser, and Alp can add them. The
+  tabs are in the part of the link that browsers send to nobody, so whoever has the link can see them, but no server.
 - **Updates.** Alp tells you about a new version, and installs it when you click "Update". It then closes for a moment. If
   you have built Alp yourself, the button opens the page with the downloads.
 

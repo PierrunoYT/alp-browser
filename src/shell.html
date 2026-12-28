@@ -72,6 +72,7 @@
     <button id="close-peek">Close</button>
   </span>
   <button id="main" title="Open this page in the main window" hidden>Move to Alp</button>
+  <button id="add-shared" title="Add the tabs that this page lists" hidden>Add to Alp</button>
   <span id="notice" role="status" hidden></span>
   <button id="update" hidden>Update</button>
   <button id="lists" aria-label="Bookmarks, history, ad blocking and settings"><svg viewBox="0 0 16 16"><path d="M3 3h10M3 8h10M3 13h10"/></svg></button>
@@ -220,6 +221,7 @@
 
     $("peek").hidden = !next.peek;
     $("main").hidden = !next.small;
+    $("add-shared").hidden = next.small || !/^https:\/\/alpbrowser\.com\/share\/#./.test(next.url);
     // At the top, there is only room for this while it is open.
     $("archive").hidden = next.sidebar === null && next.panel !== "archive";
     $("allTabs").hidden = next.sidebar === null && next.panel !== "allTabs";

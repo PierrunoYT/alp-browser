@@ -61,6 +61,8 @@
   $("close-peek").onclick = () => send("closeActiveTab");
   $("close-peek").title = hint("Close this preview", "Ctrl+W", "⌘W");
   $("main").onclick = () => send("moveToMain", null);
+  // Alp adds what such an address contains, in place of loading it again.
+  $("add-shared").onclick = () => send("navigate", state.url);
   $("sidebar").parentElement.title = hint("Show or hide the sidebar", "Ctrl+Shift+L", "⇧⌘L");
   const edge = $("edge");
   edge.onpointerdown = event => {

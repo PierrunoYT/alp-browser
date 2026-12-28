@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
-//! Spaces, folders and split views as a text for somebody else, who pastes it into the address bar. It contains
-//! the tabs themselves, so that nobody has to keep them on a server.
+//! Spaces, folders and split views as a link for somebody else. The page there lists the tabs, and Alp can add them. The
+//! tabs themselves are in the part of the address that browsers send to no server, so that nobody else gets them.
 
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -15,8 +15,8 @@ use crate::{
     unix_time,
 };
 
-/// What the text starts with.
-const START: &str = "alp-share:";
+/// The page that reads the rest of the link. Its script knows the names in `Shared`, `Item` and `Link`.
+const START: &str = "https://alpbrowser.com/share/#";
 /// More could make Alp slow. The text comes from somebody else.
 const MAX_TABS: usize = 500;
 /// How deep folders can be in each other.
@@ -51,7 +51,7 @@ enum Shared {
     Split { tabs: Vec<Link>, stacked: bool, shares: Vec<f64> },
 }
 
-/// Whether the text wants to be something shared, so that it must not be searched.
+/// Whether the text is a link to something shared, so that Alp adds that in place of opening the page.
 pub fn is_shared(input: &str) -> bool {
     input.trim_start().starts_with(START)
 }
@@ -125,7 +125,7 @@ impl App {
         if !has_right_size(shared) {
             return self.notify(&format!("This is too much to share. The most are {MAX_TABS} tabs and folders."));
         }
-        self.copy(&write(shared), "a text to share. Others paste it into the address bar of Alp")
+        self.copy(&write(shared), "a link to share. It contains the addresses and titles of the tabs")
     }
 
     pub fn share_space(&self) -> wry::Result<()> {
@@ -159,7 +159,7 @@ impl App {
             return self.notify("Paste this into a large window");
         }
         let Some(shared) = read(input) else {
-            return self.notify("This text is damaged. Copy all of it once more.");
+            return self.notify("This link is damaged. Copy all of it once more.");
         };
         if !matches!(shared, Shared::Split { .. }) && !self.require_sidebar()? {
             return Ok(());
@@ -257,6 +257,8 @@ mod tests {
         let shared = Shared::Space { look: Space::new(0, "Work".into()), items: vec![inner, tab("https://b.test/")] };
         let text = write(&shared);
         assert!(is_shared(&text));
+        assert_eq!(url::Url::parse(&text).unwrap().as_str(), text);
+        assert!(!is_shared("https://alpbrowser.com/share/"));
         assert_eq!(read(&text), Some(shared));
         // A mail program may break lines.
         let (start, end) = text.split_at(40);
