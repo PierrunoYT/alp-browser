@@ -12,9 +12,10 @@
   };
   // Shows an icon, or none. The title next to it says the same to screen readers.
   function showSiteIcon(image, id) {
-    if (image.shownIcon === id) return;
-    image.shownIcon = id;
-    const address = siteIcons.get(id);
+    // Its number may have come before the icon.
+    const address = siteIcons.get(id) ?? null;
+    if (image.shownIcon === address) return;
+    image.shownIcon = address;
     image.hidden = !address;
     if (address) image.src = address; else image.removeAttribute("src");
   }
