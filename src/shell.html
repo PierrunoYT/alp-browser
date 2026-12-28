@@ -112,6 +112,10 @@
 <script>
   const $ = id => document.getElementById(id);
   const send = (type, value) => window.ipc.postMessage(JSON.stringify({ type, value }));
+  // Keys that choose a character, as in Japanese, are not for Alp. WebKit only tells by the number of the key.
+  addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229) event.stopImmediatePropagation();
+  }, true);
   const address = $("address");
   const mac = navigator.platform.startsWith("Mac");
   const hint = (text, keys, macKeys) => `${text} (${mac ? macKeys : keys})`;
