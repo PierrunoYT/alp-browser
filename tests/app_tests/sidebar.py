@@ -341,7 +341,11 @@ def test_copies_the_address_without_trackers():
     # The other parameters stay as they are and in their order.
     clean = url("a", "clean", part="1", last="2")
     for wanted in (clean, address):
+        requests.clear()
         app.go(address)
+        # The page before has the same title.
+        wait_for("the page did not load", lambda: seen("a", "/clean"))
+        time.sleep(0.5)
         wait_title("clean")
         app.press("copy address")
         time.sleep(0.5)
