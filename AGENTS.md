@@ -22,7 +22,11 @@ cargo clippy --all-targets
 Clippy must be free of warnings on every system, since each one compiles its own module.
 `.github/workflows/ci.yml` runs clippy and the tests on all three after each push. It also builds the
 packages, installs them and starts Alp. Then `tests/app.py` uses it with real clicks and key presses. The
-jobs with an `instabox` runner use paid machines of instabox.sh. If one stays queued, `instabox ci` tells why.
+jobs with an `instabox` runner use paid machines of instabox.sh. If one stays queued, `instabox ci` tells why. For
+Windows, `.github/windows/run.sh` starts a machine there from the snapshot that `setup.ps1` describes, and `job.ps1`
+runs on it. The key for this, the secret `INSTABOX_API_KEY`, ends after 90 days. Three jobs stay on GitHub: the
+signature for macOS because of its certificate, the use of the app on macOS because the Macs of instabox take no
+pictures of the screen, and the package on Ubuntu 24.04 because instabox has no AppArmor.
 `tests/app.py` also runs over SSH on a Mac that is rented there, but first look at its screen: a question of macOS
 in front of Alp catches the clicks.
 
