@@ -95,6 +95,7 @@
         <dt>Shield</dt><dd>In the address bar, allows ads on a site you want to support</dd>
       </dl>
       <button class="quiet" id="make-default">Make Alp the default browser</button>
+      <button class="quiet" id="welcome-video">Watch Alp in 25 seconds</button>
     </section>
     <footer>
       <span></span>
@@ -175,6 +176,8 @@
   atTop.onclick = () => send("showSidebar", false);
   inSidebar.onclick = () => send("showSidebar", true);
   $("make-default").onclick = () => send("becomeDefaultBrowser");
+  // This ends the welcome, and is therefore only at its end.
+  $("welcome-video").onclick = () => { send("endWelcome"); send("openInNewTab", "https://alpbrowser.com/video/"); };
 
   // The toolbar is behind this, so messages go here.
   const { notify } = window;

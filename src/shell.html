@@ -259,7 +259,11 @@
     $("site").hidden = !/^https?:/.test(next.url);
     $("developer").hidden = !next.developer;
     $("update").hidden = !next.new_version;
-    $("update").title = `Alp ${next.new_version} is available. Click to go to its page.`;
+    $("update").title = `Alp ${next.new_version} is available. Click to install it. Alp closes for a moment, also its other windows.`;
+    $("update").textContent = next.updating ? "Updating…" : "Update";
+    $("install").hidden = !next.new_version;
+    $("install").textContent = next.updating ? "Updating…" : `Install Alp ${next.new_version}`;
+    $("update").disabled = $("install").disabled = next.updating;
     $("enable").textContent = next.blocking_enabled ? "Turn off" : "Turn on";
 
     checkCard();

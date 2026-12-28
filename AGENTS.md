@@ -57,7 +57,7 @@ it, never end the process yourself.
 |`src/quote.rs`, `src/quote.js`, `src/selection.js`|Links to the selected text of a page|
 |`src/placement.rs`|Keeping the size and place of the window|
 |`src/settings.rs`|Settings, except for those of the ad blocker|
-|`src/version.rs`|Looking for a new version|
+|`src/version.rs`, `src/update.rs`|Looking for a new version, and installing it|
 |`src/tint.rs`|The colors of a toolbar that looks like the website|
 |`src/zoom.rs`|Keeping the size of each site|
 |`src/downloads.rs`|The list of downloads|
@@ -113,6 +113,9 @@ that websites cannot reach them. It is in front of the pages and becomes higher 
   user asks for that. If the user has turned that on, it can also give a file that Alp has just downloaded another
   name. `naming.rs` makes sure that this is only a name, in the same folder, with the same ending, and that the user can
   undo it. Pages can contain instructions for it.
+- **Never install an update without a click of the user, or one that is not verified.** `update.rs` compares the SHA-256
+  that GitHub names, and on macOS, `update_macos.rs` only takes apps signed by the same team as the running one. The names
+  of the packages in a release must stay as they are, as installed copies look for them.
 - **Always complete the deferral of a new-window request**, also on errors. The opening page is blocked
   until then.
 - **Open popups with `SetNewWindow`**, not by loading their URL in a new tab. Sign-in popups need

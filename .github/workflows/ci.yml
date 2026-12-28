@@ -78,8 +78,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $app = "$env:LOCALAPPDATA\Programs\Alp"
           $profileDir = "$env:LOCALAPPDATA\Alp"
-          function Install {
-            $setup = Start-Process target\installer\Alp-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          function Install([string[]]$options) {
+            $setup = Start-Process target\installer\Alp-Setup.exe (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') + $options) -PassThru
             if (-not $setup.WaitForExit(300000)) { throw 'The installer did not finish.' }
             if ($setup.ExitCode) { throw "The installer failed with $($setup.ExitCode)." }
           }
@@ -114,6 +114,15 @@ jobs:
 
           Install
           if (-not $alp.WaitForExit(10000)) { throw 'The update did not close Alp.' }
+          if (Get-Process alp -ErrorAction SilentlyContinue) { throw 'The installer started Alp without being asked.' }
+
+          # Alp updates itself like this.
+          Install '/RELAUNCH'
+          for ($i = 0; -not ($alp = Get-Process alp -ErrorAction SilentlyContinue) -and $i -lt 20; $i++) { Start-Sleep 1 }
+          if (-not $alp) { throw 'Alp did not start again after the update.' }
+          Start-Sleep 5
+          $alp.CloseMainWindow() | Out-Null
+          if (-not $alp.WaitForExit(10000)) { throw 'Alp did not close.' }
 
           $profileSetup = Start-Process target\installer\Alp-Setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$profileDir" -PassThru
           if (-not $profileSetup.WaitForExit(300000)) { throw 'The installer did not finish.' }

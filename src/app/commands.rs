@@ -26,7 +26,7 @@ use crate::{
     start::START,
     tab::{Page, Tab, TabId},
     undo::Step,
-    unix_time, version, zoom,
+    unix_time, zoom,
 };
 
 /// How long after the toolbar gets the keyboard it may tell of the press that has done this.
@@ -964,7 +964,8 @@ impl App {
                 self.render()?;
                 self.refresh_settings()?;
             }
-            Command::ShowNewVersion => self.open_tab(Some(version::DOWNLOAD_PAGE))?,
+            Command::CheckNow => self.latest.check_now(),
+            Command::InstallNewVersion => return self.install_new_version(),
             Command::ClearHistory { hours: Some(hours) } => {
                 self.change_history(|history| history.clear_last(hours))?;
                 let time = Duration::from_secs(u64::from(hours) * 60 * 60);

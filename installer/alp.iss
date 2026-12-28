@@ -169,6 +169,39 @@ begin
     end;
 end;
 
+// Alp starts the installer with this to update itself.
+function StartsAlpAgain: Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 1 to ParamCount do
+    Result := Result or (CompareText(ParamStr(Index), '/RELAUNCH') = 0);
+end;
+
+var
+  Installed: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    Installed := True;
+end;
+
+// Also after a failure, as Alp has closed for the update. A window that is still open can go on then.
+procedure DeinitializeSetup;
+var
+  ExitCode: Integer;
+begin
+  if StartsAlpAgain then
+    try
+      if Installed or not AlpRunning then
+        Exec(ExpandConstant('{app}\alp.exe'), '', '', SW_SHOWNORMAL, ewNoWait, ExitCode);
+    except
+      Log(GetExceptionMessage);
+    end;
+end;
+
 // Updates close Alp, but the uninstaller cannot, and would leave the program behind.
 function InitializeUninstall: Boolean;
 begin

@@ -22,10 +22,15 @@ mod requests;
 mod rules;
 #[cfg(not(target_os = "macos"))]
 mod shortcuts;
+#[cfg_attr(windows, path = "update_windows.rs")]
+#[cfg_attr(target_os = "macos", path = "update_macos.rs")]
+#[cfg_attr(target_os = "linux", path = "update_linux.rs")]
+mod update;
 #[cfg(windows)]
 mod windows;
 
 pub use capture::capture;
+pub use update::{can_update, finish_update, prepare_update, sha256_of_file};
 #[cfg(windows)]
 pub use extensions::{Wanted, apply_extensions, sha256};
 #[cfg(target_os = "linux")]

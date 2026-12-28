@@ -207,8 +207,9 @@ pub struct ShellState<'a> {
     /// The colors of the toolbar if it looks like the website.
     pub tint: Option<Tint>,
     pub private: bool,
-    /// The number of a newer version of Alp.
+    /// The number of a newer version of Alp, and whether Alp is installing it.
     pub new_version: Option<&'a str>,
+    pub updating: bool,
     /// In percent. `None` if the page has its normal size.
     pub zoom: Option<u32>,
 }

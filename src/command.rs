@@ -451,8 +451,10 @@ pub enum Command {
     /// The toolbar has sent what the user has written last.
     NoteFinished,
     DeleteNote(String),
-    /// Opens the page with the latest version.
-    ShowNewVersion,
+    /// Asks for the latest version right away.
+    CheckNow,
+    /// Installs the latest version and starts Alp again, or opens its page if that is not possible.
+    InstallNewVersion,
     OpenInNewTab(String),
     /// Asks for pages that fit the text in the address bar.
     Suggest(String),

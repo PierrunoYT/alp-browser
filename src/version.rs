@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
-//! Finds out whether there is a new version of Alp. The user decides about installing it.
+//! Finds out whether there is a new version of Alp. `update.rs` installs it if the user wants that.
 
 use std::{
     fs, io,
@@ -31,20 +31,38 @@ pub struct LatestVersion {
     file: PathBuf,
     number: Option<String>,
     next_check: Instant,
-    worker: Option<JoinHandle<()>>,
+    /// Tells whether it has got an answer.
+    worker: Option<JoinHandle<bool>>,
+    /// Whether the user has asked for a check since the start.
+    asked: bool,
+    /// Whether the user waits for the answer.
+    waits: bool,
 }
 
 impl LatestVersion {
     pub fn open(folder: &Path) -> Self {
         let file = folder.join("latest-version.txt");
-        let mut latest = Self { file, number: None, next_check: Instant::now(), worker: None };
+        let mut latest =
+            Self { file, number: None, next_check: Instant::now(), worker: None, asked: false, waits: false };
         latest.read();
         latest
     }
 
     /// The number of the latest version, if this one is older.
     pub fn newer(&self) -> Option<&str> {
-        self.number.as_deref().filter(|number| parse(number) > parse(CURRENT))
+        self.number.as_deref().filter(|number| is_newer(number))
+    }
+
+    /// Checks right away, however long ago the last time was.
+    pub fn check_now(&mut self) {
+        (self.asked, self.waits) = (true, true);
+        if self.worker.is_none() {
+            self.start();
+        }
+    }
+
+    pub fn was_asked(&self) -> bool {
+        self.asked
     }
 
     /// Reads what the last check has found.
@@ -55,38 +73,55 @@ impl LatestVersion {
 
     /// Checks if the last time was long ago. Returns when to call this again, and whether the number may have
     /// changed.
-    pub fn update(&mut self) -> (Instant, bool) {
+    pub fn update(&mut self) -> (Instant, Checked) {
         let now = Instant::now();
-        if let Some(worker) = &self.worker {
-            if !worker.is_finished() {
-                return (now + WORKER_CHECK, false);
-            }
-            self.worker = None;
+        if let Some(worker) = self.worker.take_if(|worker| worker.is_finished()) {
+            let has_answer = worker.join().unwrap_or(false);
             self.read();
-            return (self.next_check, true);
+            let waited = std::mem::take(&mut self.waits);
+            return (self.next_check, if waited { Checked::ForUser { has_answer } } else { Checked::Alone });
+        }
+        if self.worker.is_some() {
+            return (now + WORKER_CHECK, Checked::Nothing);
         }
         if now < self.next_check {
-            return (self.next_check, false);
+            return (self.next_check, Checked::Nothing);
         }
-        self.next_check = now + CHECK_AGAIN;
         let modified = fs::metadata(&self.file).and_then(|file| file.modified());
         // A date in the future counts as new.
         if modified.is_ok_and(|time| time.elapsed().unwrap_or_default() < LIFETIME) {
+            self.next_check = now + CHECK_AGAIN;
             self.read();
-            return (self.next_check, true);
+            return (self.next_check, Checked::Alone);
         }
+        self.start();
+        (now + WORKER_CHECK, Checked::Nothing)
+    }
+
+    fn start(&mut self) {
+        self.next_check = Instant::now() + CHECK_AGAIN;
         let file = self.file.clone();
         self.worker = Some(thread::spawn(move || {
             let save = |number: String| {
                 let _lock = lock(&file)?;
                 replace_file(&file, number.as_bytes())
             };
-            if let Err(error) = check().and_then(save) {
-                eprintln!("alp: cannot check for a new version: {error}");
-            }
+            check()
+                .and_then(save)
+                .inspect_err(|error| eprintln!("alp: cannot check for a new version: {error}"))
+                .is_ok()
         }));
-        (now + WORKER_CHECK, false)
     }
+}
+
+/// What has come of a check.
+#[derive(Debug, PartialEq)]
+pub enum Checked {
+    /// The number is still the same.
+    Nothing,
+    Alone,
+    /// The user has asked for it, and wants to know how it went.
+    ForUser { has_answer: bool },
 }
 
 /// Asks GitHub, which answers with the address of the latest version. Sends nothing about the user.
@@ -103,6 +138,11 @@ fn check() -> io::Result<String> {
     let number = output.rsplit('/').next().and_then(|tag| tag.trim().strip_prefix('v'));
     let number = number.filter(|number| parse(number).is_some());
     number.map(str::to_owned).ok_or_else(|| io::Error::other("the answer has no version"))
+}
+
+/// Whether this is the number of a newer version than this one.
+pub fn is_newer(number: &str) -> bool {
+    parse(number) > parse(CURRENT)
 }
 
 fn parse(number: &str) -> Option<[u32; 3]> {

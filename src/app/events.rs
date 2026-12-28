@@ -383,6 +383,7 @@ impl App {
                 }
             }
             UserEvent::Expired => return Ok(false),
+            UserEvent::UpdateReady => return Ok(self.waits_for_note()),
             UserEvent::PeekAt(id, url) => {
                 let Some(index) = self.position(id).filter(|index| self.on_screen().contains(index)) else {
                     return Ok(true);

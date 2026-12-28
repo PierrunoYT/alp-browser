@@ -335,7 +335,8 @@ impl App {
             sidebar: self.sidebar_width(),
             tint: self.tint(),
             private: self.private,
-            new_version: self.latest.newer().filter(|_| self.checks_version()),
+            new_version: self.offered_version(),
+            updating: self.updater.is_working(),
             zoom: (!zoom::is_normal(zoom)).then(|| (zoom * 100.0).round() as u32),
         };
         self.call_shell("render", &state)

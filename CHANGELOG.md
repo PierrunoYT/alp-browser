@@ -71,6 +71,8 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
   your choice.
 - Sharing of a space, a folder or a split view with others, as a text.
 - Your own keyboard shortcuts.
+- Updates with one click. Alp tells you about a new version, checks what it downloads, and starts again with it.
+- Buttons in the settings for the launch video and for help if you come from Arc.
 
 ### Security
 

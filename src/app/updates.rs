@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(not(windows))]
 use crate::factory::Held;
-use crate::{App, command::Panel, factory::TabFactory, platform, tab::Page};
+use crate::{App, command::Panel, factory::TabFactory, platform, tab::Page, version::Checked};
 
 /// How long a page stays only to delete the data of its websites, which the web engine does on its own.
 const CLEARING_TIME: Duration = Duration::from_secs(30);
@@ -116,12 +116,16 @@ impl App {
             Ok(check) => next = check.map_or(next, |check| check.min(next)),
             Err(error) => eprintln!("alp: {error}"),
         }
-        if self.checks_version() {
+        if self.checks_version() || self.latest.was_asked() {
             let (next_check, checked) = self.latest.update();
             next = next.min(next_check);
-            if checked && let Err(error) = self.render() {
+            if let Err(error) = self.tell_checked(checked) {
                 eprintln!("alp: {error}");
             }
+        }
+        match self.update_installation() {
+            Ok(check) => next = check.map_or(next, |check| check.min(next)),
+            Err(error) => eprintln!("alp: {error}"),
         }
         #[cfg(windows)]
         match self.update_extensions() {
@@ -176,6 +180,22 @@ impl App {
                 next
             }
         }
+    }
+
+    /// Shows what a check for a new version has found.
+    fn tell_checked(&self, checked: Checked) -> wry::Result<()> {
+        if checked == Checked::Nothing {
+            return Ok(());
+        }
+        self.render()?;
+        let Checked::ForUser { has_answer } = checked else { return Ok(()) };
+        let answer = match self.latest.newer() {
+            _ if !has_answer => "Could not find out the latest version. Try again later.".to_owned(),
+            None => "You have the latest version".to_owned(),
+            Some(number) if self.offered_version().is_some() => format!("Alp {number} is available"),
+            Some(number) => format!("Alp {number} is available. Install it in the window that keeps your tabs."),
+        };
+        self.notify(&answer)
     }
 
     /// Helps new tabs whose page does not start. Returns when to call this again.

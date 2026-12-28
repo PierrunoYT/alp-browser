@@ -117,6 +117,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 - **Several computers** share bookmarks, spaces, pinned tabs and more through a folder, such as one in OneDrive, iCloud
   Drive or Syncthing. Alp encrypts what it puts there with your password.
 - **Share** a space, a folder or a split view as a text that others paste into the address bar of their Alp.
+- **Updates.** Alp tells you about a new version, and installs it when you click "Update". It then closes for a moment. If
+  you have built Alp yourself, the button opens the page with the downloads.
 
 ## Get Alp
 
@@ -216,6 +218,7 @@ Besides the websites that you open:
 | Microsoft, on Windows | WebView2 sends diagnostic data, and reports when it crashes. The installer of Alp downloads WebView2 if it is missing | The optional part, in the settings of Windows |
 | ublockorigin.github.io, malware-filter.gitlab.io, pgl.yoyo.org and the lists you add | Once a day, for new filter lists | Turn off ad blocking |
 | github.com | Once a day, for the number of the latest version | "Updates" in the settings |
+| api.github.com and github.com | You click for an update, which Alp then downloads | |
 | The store of your extensions, at Google or Microsoft | Once a day, for new versions | Remove the extensions |
 | api.github.com | Every ten minutes, for each live folder. Also when you rest on a pull request in one, for its checks and reviews | Remove the folder, or turn off previews of tabs |
 | Your calendar | Every ten minutes with the sidebar, and otherwise when you rest on the tab of a calendar | Remove the calendar |

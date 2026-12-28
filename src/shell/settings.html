@@ -143,11 +143,19 @@
     <p>Websites on this computer, such as localhost:3000, have a button for the developer tools in the address bar.</p>
     <label><input id="developerMode" type="checkbox">Show it on all websites</label>
     <h2>Updates</h2>
-    <p>This is Alp <span id="version"></span>. Once a day, it can ask GitHub for the number of the latest version. It installs nothing by itself.</p>
+    <p>This is Alp <span id="version"></span>. Once a day, it can ask GitHub for the number of the latest version. It only installs one when you click for it. Alp then closes for a moment, also its other windows.</p>
     <label><input id="checkVersion" type="checkbox">Tell me about new versions</label>
-    <h2>Welcome</h2>
-    <p>The questions that Alp asked at its first start.</p>
-    <button id="show-welcome" class="text">Set up Alp again</button>
+    <div class="row">
+      <button id="install" class="text" hidden></button>
+      <button id="checkNow" class="text">Check now</button>
+    </div>
+    <h2>Get to know Alp</h2>
+    <p>What Alp can do in 25 seconds, how to move here from Arc, and the questions of the first start.</p>
+    <div class="row">
+      <button id="watch-video" class="text">Watch the video</button>
+      <button id="from-arc" class="text">Coming from Arc?</button>
+      <button id="show-welcome" class="text">Set up Alp again</button>
+    </div>
   </div>
   <form id="boost" hidden>
     <h2></h2>

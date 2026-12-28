@@ -44,7 +44,10 @@
   $("openWindow").onclick = () => send("newWindow");
   $("openPrivate").title = hint("New private window", "Ctrl+Shift+N", "⇧⌘N");
   $("openPrivate").onclick = () => send("newPrivateWindow");
-  $("update").onclick = () => send("showNewVersion");
+  $("update").onclick = $("install").onclick = () => send("installNewVersion");
+  $("checkNow").onclick = () => send("checkNow");
+  $("watch-video").onclick = () => send("openInNewTab", "https://alpbrowser.com/video/");
+  $("from-arc").onclick = () => send("openInNewTab", "https://alpbrowser.com/arc/");
   $("checkVersion").onchange = event => send("checkVersion", event.target.checked);
   $("restoreTabs").onchange = event => send("restoreTabs", event.target.checked);
   $("bookmarksBar").onchange = event => send("showBookmarksBar", event.target.checked);

@@ -63,6 +63,7 @@ mod text;
 mod tint;
 mod trackers;
 mod undo;
+mod update;
 mod version;
 mod welcome;
 mod zoom;
@@ -108,6 +109,7 @@ use split::{Side, Split};
 use tab::{ClosedTab, Page, Tab, TabId};
 use tint::Color;
 use undo::Steps;
+use update::Updater;
 use version::LatestVersion;
 use zoom::ZoomLevels;
 use tao::{
@@ -262,6 +264,8 @@ enum UserEvent {
     OpenFrom(TabId, String),
     /// Nobody has used this small window for long, and its pages are in the archive.
     Expired,
+    /// The new version is there, and Alp has to close for it.
+    UpdateReady,
 }
 
 /// A deleted space, and whether its logins are gone.
@@ -382,6 +386,7 @@ struct App {
     zoom_levels: ZoomLevels,
     next_settings_check: Instant,
     latest: LatestVersion,
+    updater: Updater,
     downloads: downloads::Downloads,
     naming: naming::Naming,
     /// The pages of closed tabs with running downloads.
@@ -600,6 +605,7 @@ impl App {
             zoom_levels: ZoomLevels::open(&folder, private),
             next_settings_check: Instant::now() + SETTINGS_CHECK,
             latest: LatestVersion::open(&folder),
+            updater: Updater::new(&folder),
             downloads: Default::default(),
             naming: Default::default(),
             #[cfg(windows)]
@@ -715,6 +721,7 @@ impl App {
         }
         app.update_anywhere();
         if app.session.is_some() {
+            app.updater.delete_left();
             if let Err(error) = app.take_from_others(&folder) {
                 eprintln!("alp: cannot take links from others: {error}");
             }
@@ -806,8 +813,12 @@ fn main() {
                 // a clean shutdown to save cookies.
                 #[cfg(windows)]
                 let (reopen, kind) = (browser.crashed.then(|| browser.tabs_to_reopen()), browser.kind());
+                let package = browser.updater.take_ready();
                 app = None;
                 *control_flow = ControlFlow::Exit;
+                if let Some(Err(error)) = package.map(|package| platform::finish_update(&package)) {
+                    platform::show_error(&format!("Alp could not start its new version.\n\n{error}"));
+                }
                 #[cfg(windows)]
                 match reopen {
                     // Its cookies are gone, and its addresses must not get into a file.
