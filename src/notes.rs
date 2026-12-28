@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
-//! Notes: surfaces on which the user puts texts, pictures and links. Each has its own file.
+//! Notes: surfaces on which the user puts texts, pictures and links, and draws. Each has its own file.
 
 use std::{
     collections::HashMap,
@@ -35,6 +35,28 @@ pub struct Note {
     /// When the user changed it last, in seconds since 1970.
     changed: u64,
     items: Vec<Item>,
+    /// What the user has drawn on top of everything.
+    lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Line {
+    ink: Ink,
+    /// How thick it is, in pixels.
+    size: f64,
+    /// The places on the surface, by turns from the left and from the top.
+    points: Vec<f64>,
+}
+
+/// Names of colors, as those of the surface depend on the look of Alp.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Ink {
+    Text,
+    Blue,
+    Red,
+    Green,
+    Yellow,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,7 +81,7 @@ enum Content {
 
 impl Note {
     fn new(title: String) -> io::Result<Self> {
-        Ok(Self { id: random_name()?, title, changed: crate::unix_time(), items: Vec::new() })
+        Ok(Self { id: random_name()?, title, changed: crate::unix_time(), items: Vec::new(), lines: Vec::new() })
     }
 
     /// What the list shows below the title.
@@ -69,13 +91,15 @@ impl Note {
             Content::Picture { .. } => "Picture",
             Content::Link { title, url } => if title.is_empty() { url } else { title },
         });
-        let text = texts.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
+        let drawing = (!self.lines.is_empty()).then_some("Drawing");
+        let text = texts.chain(drawing).flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
         text.chars().take(200).collect()
     }
 
     /// Adds a picture below everything else.
     fn add_picture(&mut self, picture: String, width: f64, height: f64) {
-        let end = self.items.iter().map(|item| item.y + item.height).fold(0.0, f64::max);
+        let drawn = self.lines.iter().flat_map(|line| line.points.iter().skip(1).step_by(2).copied());
+        let end = self.items.iter().map(|item| item.y + item.height).chain(drawn).fold(0.0, f64::max);
         self.items.push(Item { x: 24.0, y: end + 24.0, width, height, content: Content::Picture { picture } });
         self.changed = crate::unix_time();
     }
@@ -435,8 +459,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("alp-notes-{}", std::process::id()));
         let mut notes = Notes::new(&folder);
         assert_eq!(notes.list().unwrap(), []);
-        let mut first = Note { changed: 10, id: "a1".into(), title: "First".into(), items: Vec::new() };
-        let second = Note { changed: 20, id: "b2".into(), title: "Second".into(), items: Vec::new() };
+        let line = Line { ink: Ink::Red, size: 3.0, points: vec![1.0, 2.0, 5.0, 90.0] };
+        let mut first = Note { changed: 10, id: "a1".into(), title: "First".into(), items: Vec::new(), lines: vec![line] };
+        let second = Note { changed: 20, id: "b2".into(), title: "Second".into(), ..Note::default() };
         notes.save(first.clone()).unwrap();
         notes.save(second.clone()).unwrap();
         assert_eq!(notes.list().unwrap(), [second.clone(), first.clone()]);
@@ -448,7 +473,8 @@ mod tests {
         first.changed = 30;
         notes.save(first.clone()).unwrap();
         assert_eq!(notes.show("a1").unwrap().as_ref(), Some(&first));
-        assert_eq!((notes.list().unwrap()[0].id.as_str(), first.summary().as_str()), ("a1", "a b c https://a.test/"));
+        let summary = "a b c https://a.test/ Drawing";
+        assert_eq!((notes.list().unwrap()[0].id.as_str(), first.summary().as_str()), ("a1", summary));
 
         notes.delete("a1").unwrap();
         assert_eq!((notes.show("a1").unwrap(), notes.list().unwrap()), (None, vec![second]));

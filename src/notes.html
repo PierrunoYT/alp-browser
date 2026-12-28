@@ -13,6 +13,21 @@
   #note-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   #note-unsaved span { flex: 1 1 160px; color: var(--accent); font-weight: 600; }
   #surface { position: relative; flex: 1; min-height: 0; overflow: auto; border-radius: 10px; background: var(--field); }
+  #note button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
+  #note-pens { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  #note-pens[hidden] { display: none; }
+  #note-pens .ink { width: 32px; height: 32px; border-radius: 50%; }
+  #note-pens .ink::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); }
+  [data-ink=text] { --ink: var(--text); }
+  [data-ink=blue] { --ink: var(--accent); }
+  [data-ink=red] { --ink: #dc3b50; }
+  [data-ink=green] { --ink: #2f9e60; }
+  [data-ink=yellow] { --ink: #dba000; }
+  /* On top of everything. It lets the mouse through, as the surface itself follows it. */
+  #ink { position: absolute; z-index: 1; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+  #ink path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+  #surface.drawing { cursor: crosshair; touch-action: none; }
+  #surface.drawing .noted { pointer-events: none; }
   /* Leaves room to put something below the last item. */
   #surface::after { content: ""; position: absolute; top: calc(var(--end, 0px) + 200px); width: 1px; height: 1px; }
   .noted { position: absolute; display: flex; flex-direction: column; min-width: 60px; min-height: 48px; overflow: hidden; border-radius: 8px; background: var(--bar); box-shadow: 0 1px 4px #0003; }
@@ -33,8 +48,19 @@
     <button id="note-text" type="button" class="text">Text</button>
     <button id="note-picture" type="button" class="text">Picture</button>
     <button id="note-page" type="button" class="text">This page</button>
+    <button id="note-draw" type="button" class="text" aria-pressed="false">Draw</button>
     <input id="note-file" type="file" accept="image/*" multiple hidden>
   </form>
+  <div id="note-pens" role="toolbar" aria-label="Drawing" hidden>
+    <button type="button" class="ink" data-ink="text" aria-label="Color of the text" title="Color of the text"></button>
+    <button type="button" class="ink" data-ink="blue" aria-label="Blue" title="Blue"></button>
+    <button type="button" class="ink" data-ink="red" aria-label="Red" title="Red"></button>
+    <button type="button" class="ink" data-ink="green" aria-label="Green" title="Green"></button>
+    <button type="button" class="ink" data-ink="yellow" aria-label="Yellow" title="Yellow"></button>
+    <button id="note-thick" type="button" class="text" aria-pressed="false">Thick</button>
+    <button id="note-erase" type="button" class="text" aria-pressed="false" title="Removes the lines that you touch">Erase</button>
+    <button id="note-undo" type="button" class="text">Undo line</button>
+  </div>
   <div id="note-unsaved" hidden>
     <span>This note is not saved.</span>
     <button id="note-retry" type="button" class="text">Try again</button>
@@ -62,7 +88,8 @@
     send("discardNote", note.id);
     $("note-back").click();
   });
-  const endOf = ({ items }) => Math.max(0, ...items.map(({ y, height }) => y + height));
+  const bottomOf = ({ points }) => points.reduce((end, place, index) => index % 2 ? Math.max(end, place) : end, 0);
+  const endOf = ({ items, lines }) => Math.max(0, ...items.map(({ y, height }) => y + height), ...lines.map(bottomOf));
   const changed = () => {
     surface.style.setProperty("--end", `${endOf(note)}px`);
     clearTimeout(saving);
@@ -138,6 +165,111 @@
     return content;
   }
 
+  // What the user draws, as lines in one picture on top of the surface.
+  const ink = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  ink.id = "ink";
+  ink.ariaHidden = "true";
+  const pen = { ink: "text", isThick: false, erases: false, draws: false };
+  // The elements of the lines.
+  const shownLines = new Map();
+
+  // Goes through the middle between two points each, which makes the corners round.
+  function pathOf(points) {
+    let path = `M${points[0]} ${points[1]}`;
+    for (let i = 2; i < points.length - 2; i += 2) {
+      path += `Q${points[i]} ${points[i + 1]} ${(points[i] + points[i + 2]) / 2} ${(points[i + 1] + points[i + 3]) / 2}`;
+    }
+    // One without a length would not be there, so that this is a dot.
+    return points.length > 2 ? `${path}L${points.at(-2)} ${points.at(-1)}` : `${path}h.01`;
+  }
+  function showLine(line) {
+    const path = shownLines.get(line) ?? document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.dataset.ink = line.ink;
+    path.setAttribute("stroke-width", line.size);
+    path.setAttribute("d", pathOf(line.points));
+    shownLines.set(line, path);
+    if (!path.isConnected) ink.append(path);
+  }
+  function removeLine(line) {
+    note.lines.splice(note.lines.indexOf(line), 1);
+    shownLines.get(line)?.remove();
+    shownLines.delete(line);
+    changed();
+  }
+  function showLines() {
+    shownLines.clear();
+    ink.replaceChildren();
+    note.lines.forEach(showLine);
+  }
+  // How far a place is from the nearest part of a line.
+  function distance({ points }, x, y) {
+    let nearest = Infinity;
+    for (let i = 0; i < points.length; i += 2) {
+      const [left, top] = [points[i], points[i + 1]];
+      const [right, down] = [(points[i + 2] ?? left) - left, (points[i + 3] ?? top) - top];
+      const part = Math.min(1, Math.max(0, ((x - left) * right + (y - top) * down) / (right ** 2 + down ** 2 || 1)));
+      nearest = Math.min(nearest, Math.hypot(x - left - part * right, y - top - part * down));
+    }
+    return nearest;
+  }
+
+  function choosePen(change) {
+    Object.assign(pen, change);
+    surface.classList.toggle("drawing", pen.draws);
+    $("note-pens").hidden = !pen.draws;
+    $("note-draw").ariaPressed = String(pen.draws);
+    $("note-thick").ariaPressed = String(pen.isThick);
+    $("note-erase").ariaPressed = String(pen.erases);
+    for (const button of $("note-pens").querySelectorAll(".ink")) {
+      button.ariaPressed = String(!pen.erases && button.dataset.ink === pen.ink);
+    }
+  }
+  choosePen({});
+  $("note-draw").onclick = () => choosePen({ draws: !pen.draws, erases: false });
+  $("note-thick").onclick = () => choosePen({ isThick: !pen.isThick, erases: false });
+  $("note-erase").onclick = () => choosePen({ erases: !pen.erases });
+  $("note-undo").onclick = () => { if (note.lines.length) removeLine(note.lines.at(-1)); };
+  for (const button of $("note-pens").querySelectorAll(".ink")) {
+    button.onclick = () => choosePen({ ink: button.dataset.ink, erases: false });
+  }
+  surface.onpointerdown = event => {
+    const frame = surface.getBoundingClientRect();
+    // The scrollbars are a part of the surface.
+    const isInside = event.clientX < frame.left + surface.clientWidth && event.clientY < frame.top + surface.clientHeight;
+    if (!pen.draws || event.button !== 0 || !isInside) return;
+    event.preventDefault();
+    surface.setPointerCapture(event.pointerId);
+    const placeOf = event => [event.clientX - frame.left + surface.scrollLeft, event.clientY - frame.top + surface.scrollTop]
+      .map(place => Math.max(0, Math.round(place)));
+    const erase = event => {
+      const [x, y] = placeOf(event);
+      for (const line of note.lines.filter(line => distance(line, x, y) < 8 + line.size / 2)) removeLine(line);
+    };
+    const line = pen.erases ? null : { ink: pen.ink, size: pen.isThick ? 8 : 3, points: placeOf(event) };
+    if (line) {
+      note.lines.push(line);
+      showLine(line);
+    } else {
+      erase(event);
+    }
+    const drawn = note;
+    surface.onpointermove = event => {
+      // Another note may have taken its place.
+      if (note !== drawn) return;
+      if (!line) return erase(event);
+      for (const step of event.getCoalescedEvents?.() ?? [event]) {
+        const [x, y] = placeOf(step);
+        // Fewer points keep the file small.
+        if (Math.hypot(x - line.points.at(-2), y - line.points.at(-1)) >= 2) line.points.push(x, y);
+      }
+      showLine(line);
+    };
+    surface.onpointerup = surface.onpointercancel = () => {
+      surface.onpointermove = surface.onpointerup = surface.onpointercancel = null;
+      if (note === drawn) changed();
+    };
+  };
+
   // Puts something new where the user looks, and not exactly on top of the last one.
   function add(width, height, content) {
     const step = note.items.length % 8 * 24;
@@ -189,7 +321,9 @@
     $("note-unsaved").hidden = true;
     askToDiscard(false);
     $("note-title").value = note.title;
-    surface.replaceChildren();
+    surface.replaceChildren(ink);
+    choosePen({ draws: false, erases: false });
+    showLines();
     for (const item of note.items) show(item);
     surface.scrollTo(0, 0);
     $("note").hidden = false;
