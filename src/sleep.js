@@ -45,7 +45,7 @@
     if (field.type === "file") return field.files.length > 0;
     if (["text", "textarea", "search", "email", "tel", "url", "password"].includes(field.type)) {
       // Chats empty their field after sending, but one that had a text from the start was emptied by the user.
-      return field.value.trim() !== "" ? isEdited(field) : field.defaultValue.trim() !== "" && !isSearch(field);
+      return field.value.trim() !== "" ? isEdited(field) : field.defaultValue.trim() !== "" && (used.has(field) || !isSearch(field));
     }
     return !["button", "submit", "reset", "image", "hidden"].includes(field.type) && field.value !== field.defaultValue;
   };
