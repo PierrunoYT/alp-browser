@@ -7,7 +7,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{self, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -299,8 +299,17 @@ impl History {
 fn append(path: &Path, page: &VisitedPage) -> io::Result<()> {
     let mut line = serde_json::to_vec(page)?;
     line.push(b'\n');
-    let mut file = OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+    let mut file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path)?;
     let end = file.seek(SeekFrom::End(0))?;
+    if end > 0 {
+        // Another running Alp may have stopped while it wrote.
+        let mut last = [0];
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+        if last != *b"\n" {
+            line.insert(0, b'\n');
+        }
+    }
     file.write_all(&line).inspect_err(|_| {
         // The next visit must not continue an incomplete line, as on a full disk.
         let _ = file.set_len(end);
@@ -576,6 +585,13 @@ mod tests {
         History::open(&folder.0).visit("https://a.test/", "First").unwrap();
         History::open(&folder.0).visit("https://b.test/", "Second").unwrap();
         assert_eq!(found(&History::open(&folder.0), ""), ["Second", "First"]);
+
+        // Another window stops while this one is open.
+        let mut open = History::open(&folder.0);
+        let mut file = OpenOptions::new().append(true).open(folder.0.join("history.jsonl")).unwrap();
+        file.write_all(b"{\"url\":\"ht").unwrap();
+        open.visit("https://c.test/", "Third").unwrap();
+        assert_eq!(found(&History::open(&folder.0), ""), ["Third", "Second", "First"]);
     }
 
     #[test]
