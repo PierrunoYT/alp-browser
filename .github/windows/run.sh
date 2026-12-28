@@ -11,7 +11,7 @@
 
 set -euo pipefail
 part=$1
-snapshot=alp-windows-1
+snapshot=alp-windows-2
 box=alp-$part-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-1}
 home=/c/Users/dev
 trap 'instabox rm --yes "$box" > /dev/null 2>&1 || true' EXIT
