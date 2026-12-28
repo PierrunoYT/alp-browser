@@ -304,11 +304,14 @@ impl App {
                 (tabs, place)
             }
         };
-        // Some may be gone since.
+        // Some may be gone since, which moves the others.
+        let current = tabs.get(place).copied();
         let tabs: Vec<TabId> = tabs.into_iter().filter(|id| self.position(*id).is_some()).collect();
         if tabs.is_empty() {
             return Ok(());
         }
+        let place_of = |wanted: Option<TabId>| tabs.iter().position(|id| Some(*id) == wanted);
+        let place = place_of(current).or_else(|| place_of(Some(self.split_base()))).unwrap_or_default();
         let place = (if backwards { place + tabs.len() - 1 } else { place + 1 }) % tabs.len();
         let id = tabs[place];
         if let Some(index) = self.position(id) {
