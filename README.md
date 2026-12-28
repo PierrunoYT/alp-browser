@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://alpbrowser.com"><strong>alpbrowser.com</strong></a> ·
   <a href="#why-alp">Why Alp</a> ·
   <a href="#features">Features</a> ·
   <a href="#get-alp">Get Alp</a> ·
@@ -25,6 +26,8 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<p align="center"><img src="assets/screenshots/home.webp" alt="Alp on Windows with a blue sidebar for the space Home: favorites, a folder with recipes, and three tabs. The page shows the Wikipedia article about the Alps." width="900"></p>
+
 ## Why Alp
 
 On an alp, a mountain pasture, you are above the noise and see far. Alp wants to give you that on the web:
@@ -32,7 +35,7 @@ On an alp, a mountain pasture, you are above the noise and see far. Alp wants to
 - **Calm.** Ads and trackers are gone from the start. Tabs you no longer need can move to an archive by themselves.
 - **Order.** Spaces and folders keep work and private life apart, even with separate logins.
 - **Small.** Alp brings no web engine of its own, but uses the one of your system.
-- **Open.** The source code is free, and Alp has no accounts and collects nothing about you.
+- **Open.** The source code is free, and Alp has no accounts and sends nothing about you to its developer.
 
 The window, tabs and controls are built in Rust, with [wry](https://github.com/tauri-apps/wry) and
 [tao](https://github.com/tauri-apps/tao). The pages are displayed by:
@@ -46,6 +49,12 @@ The window, tabs and controls are built in Rust, with [wry](https://github.com/t
 Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/).
 
 ## Features
+
+| Split view, in a space of its own | A space for reading |
+| --- | --- |
+| <img src="assets/screenshots/work.webp" alt="The space Work with a green sidebar. Two pages share the window: the README of Alp on GitHub and the Rust book."> | <img src="assets/screenshots/read.webp" alt="The space Reading with a sidebar in warm colors. The page shows the first chapter of Heidi."> |
+| **The command bar** | **Tabs on top, if you prefer** |
+| <img src="assets/screenshots/command-bar.webp" alt="The command bar after typing “al”. It offers a web search, three open tabs, a visited page, and commands such as Mute all tabs and Open all folders."> | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/start-dark.webp"><img src="assets/screenshots/start-light.webp" alt="Alp with tabs above the page. The start page shows the logo, a search field and mountains."></picture> |
 
 ### Tabs in order
 
@@ -270,3 +279,9 @@ Alp is free software, licensed under the [GNU General Public License v3.0 or lat
 comes with no warranty; see [LICENSE](LICENSE) for details.
 
 The licenses of the open-source software included in Alp are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+
+The screenshots show works of others: the article [Alps](https://en.wikipedia.org/wiki/Alps) by the authors of Wikipedia
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) with a satellite picture by NASA,
+[The Rust Programming Language](https://doc.rust-lang.org/book/) by Steve Klabnik, Carol Nichols, Chris Krycho and others
+([MIT or Apache 2.0](https://github.com/rust-lang/book/blob/main/COPYRIGHT)), and Heidi by Johanna Spyri, translated by
+Marion Edwards, from [Project Gutenberg](https://www.gutenberg.org/ebooks/1448).
