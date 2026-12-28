@@ -258,28 +258,26 @@ impl Blocker {
         if new == *self.settings.borrow() {
             return false;
         }
+        self.take_over(new);
+        true
+    }
+
+    /// Uses these settings from now on.
+    fn take_over(&self, new: Settings) {
         let old = self.settings.replace(new);
         self.last_page.take();
         let new = self.settings.borrow();
         for url in old.lists.iter().filter(|url| !new.lists.contains(url)) {
-            // This Alp may have downloaded it after the other one had deleted it.
+            // This Alp may also have downloaded it after another one had deleted it.
             let _ = fs::remove_file(self.lists_folder.join(AddedList::new(url).file));
         }
-        if (&old.rules, &old.lists) != (&new.rules, &new.lists) {
+        // On Linux, WebKit needs to know the allowed sites for popups, which share the rules of the page that opens them.
+        let has_other_sites = cfg!(target_os = "linux") && old.allowed_sites != new.allowed_sites;
+        if (&old.rules, &old.lists) != (&new.rules, &new.lists) || has_other_sites {
             self.reload_list();
         } else if new.enabled && !old.enabled {
+            // This may need the list right away.
             self.next_check.set(Instant::now());
-        }
-        if new.allowed_sites != old.allowed_sites {
-            self.allowed_sites_changed();
-        }
-        true
-    }
-
-    /// On Linux, WebKit needs to know these sites for popups, which share the rules of the page that opens them.
-    fn allowed_sites_changed(&self) {
-        if cfg!(target_os = "linux") {
-            self.reload_list();
         }
     }
 
@@ -305,9 +303,7 @@ impl Blocker {
                 }
             }
             settings.rules = rules;
-        })?;
-        self.reload_list();
-        Ok(())
+        })
     }
 
     /// Hides what matches the selector on the site of the page. The selector comes from the page, so it may
@@ -315,7 +311,6 @@ impl Blocker {
     pub fn hide_on(&self, page: &str, selector: &str) -> io::Result<bool> {
         let Some(site) = site(page).filter(|_| is_plain_selector(selector)) else { return Ok(false) };
         self.change(|settings| add_line(&mut settings.rules, &format!("{site}##{selector}")))?;
-        self.reload_list();
         Ok(true)
     }
 
@@ -334,15 +329,13 @@ impl Blocker {
                 settings.lists.push(url);
             }
         })?;
+        // Also for one that is there already, as the user may want to try its download again.
         self.reload_list();
         Ok(true)
     }
 
     pub fn remove_list(&self, url: &str) -> io::Result<()> {
-        self.change(|settings| settings.lists.retain(|list| list != url))?;
-        let _ = fs::remove_file(self.lists_folder.join(AddedList::new(url).file));
-        self.reload_list();
-        Ok(())
+        self.change(|settings| settings.lists.retain(|list| list != url))
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -398,8 +391,6 @@ impl Blocker {
     }
 
     pub fn enable(&self, enabled: bool) -> io::Result<()> {
-        // Turning it on may need the list right away.
-        self.next_check.set(Instant::now());
         self.change(|settings| settings.enabled = enabled)
     }
 
@@ -409,24 +400,18 @@ impl Blocker {
             if !settings.allowed_sites.contains(&site) {
                 settings.allowed_sites.push(site);
             }
-        })?;
-        self.allowed_sites_changed();
-        Ok(())
+        })
     }
 
     /// Blocks ads again on this page, and on every site that allowed them there.
     pub fn disallow(&self, page: &str) -> io::Result<()> {
         let Some(host) = site(page) else { return Ok(()) };
-        self.change(|settings| settings.allowed_sites.retain(|site| !belongs_to(&host, site)))?;
-        self.allowed_sites_changed();
-        Ok(())
+        self.change(|settings| settings.allowed_sites.retain(|site| !belongs_to(&host, site)))
     }
 
     /// Removes one of the allowed sites.
     pub fn remove_site(&self, name: &str) -> io::Result<()> {
-        self.change(|settings| settings.allowed_sites.retain(|site| site != name))?;
-        self.allowed_sites_changed();
-        Ok(())
+        self.change(|settings| settings.allowed_sites.retain(|site| site != name))
     }
 
     fn change(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
@@ -435,8 +420,7 @@ impl Blocker {
         let mut settings: Settings = read_json(&self.settings_file)?.unwrap_or_default();
         change(&mut settings);
         replace_file(&self.settings_file, &serde_json::to_vec_pretty(&settings)?)?;
-        *self.settings.borrow_mut() = settings;
-        self.last_page.take();
+        self.take_over(settings);
         Ok(())
     }
 
@@ -787,6 +771,11 @@ mod tests {
         blocker.update();
         let update = blocker.worker.borrow_mut().take().unwrap().recv().unwrap();
         assert!(update.error.is_none() && blocker.finish(update).is_some());
+
+        // Its new rules also count if this one changes something before it hears of them.
+        other.set_rules("||ads.test^".into()).unwrap();
+        blocker.allow("https://other.test/").unwrap();
+        assert!(!blocker.reload() && blocker.outdated.get());
         fs::remove_dir_all(folder).unwrap();
     }
 
