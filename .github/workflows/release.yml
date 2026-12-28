@@ -73,8 +73,7 @@ jobs:
           - **macOS 12 or later:** \`Alp.dmg\`
           - **Debian, Ubuntu and systems based on them, x64:** \`alp.deb\`
 
-          The installer for Windows is not signed, and the app for macOS is signed without a certificate and not
-          notarized, so both systems warn about them. The
+          The installer for Windows is not signed, so Windows warns about it. The
           [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#packages)
           explains how to continue.
           END

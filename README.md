@@ -127,8 +127,8 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 | Debian, Ubuntu and systems based on them | [alp.deb](https://github.com/PierrunoYT/alp-browser/releases/latest/download/alp.deb) | x64, X11 or Wayland |
 | Other Linux systems | [Build it yourself](#build-and-run) | WebKitGTK 4.1 and `curl`, on X11 or Wayland |
 
-Windows and macOS warn about Alp, because it is not signed by a company they know. On Windows, choose **More info → Run
-anyway**. On macOS, allow it in **System Settings → Privacy & Security → Open Anyway**.
+Windows warns about Alp, because it is not signed by a company it knows. Choose **More info → Run anyway**. For macOS,
+Alp is signed and checked by Apple.
 
 On Linux, websites run in a sandbox that keeps them away from your files. It needs user namespaces, and Alp does not
 start without them. Ubuntu 24.04 and later only allow them for programs with an AppArmor profile, which the package
@@ -254,9 +254,10 @@ Each package is built on its own system and written to `target/installer`.
 | macOS | `installer/macos/build.sh` | `Alp.dmg` |
 | Debian and Ubuntu | `installer/linux/build.sh` | `alp.deb`, for the release it was built on and later ones |
 
-The installer for Windows is not signed, and the app for macOS is signed without a certificate and not notarized, so both
-systems warn about downloaded copies. On Windows, choose **More info → Run anyway**. On macOS, allow Alp in **System
-Settings → Privacy & Security → Open Anyway**.
+The installer for Windows is not signed, so Windows warns about downloaded copies. Choose **More info → Run anyway**.
+`installer/macos/sign.sh` signs the app for macOS and lets Apple check it, which needs a certificate of Apple. Without
+that, macOS warns about downloaded copies of `Alp.dmg`. Allow them in **System Settings → Privacy & Security → Open
+Anyway**.
 
 ## Development
 

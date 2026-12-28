@@ -39,7 +39,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$output/alp.iconset" -o "$contents/Resources/alp.icns"
 
-# "-" signs without a certificate. Apple silicon does not start apps that have no signature at all.
+# "-" signs without a certificate. Apple silicon does not start apps that have no signature at all. For releases,
+# sign.sh replaces this.
 codesign --force --sign - "$image/Alp.app"
 
 ln -s /Applications "$image/Applications"

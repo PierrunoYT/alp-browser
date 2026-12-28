@@ -24,8 +24,8 @@ jobs:
       matrix:
         include:
           - { system: Windows, runner: windows-latest }
-          - { system: macOS, runner: macos-latest }
-          # Machines of instabox.sh are paid, but faster. They have Ubuntu 24.04 and no Windows.
+          # Machines of instabox.sh are paid, but faster. They have macOS and Ubuntu 24.04, but no Windows.
+          - { system: macOS, runner: instabox-macos }
           - { system: Linux, runner: instabox-medium }
     steps:
       - uses: actions/checkout@v7
@@ -192,9 +192,40 @@ jobs:
           path: target/installer/${{ matrix.file }}
           if-no-files-found: error
 
+  # On a machine of GitHub, as the certificate must not get to others. Its secrets are only there for `main`.
+  sign:
+    name: macOS signature
+    needs: package
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    environment: signing
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Alp.dmg
+      - name: Sign and notarize
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash installer/macos/sign.sh Alp.dmg
+      # The next jobs and release.yml take the signed one.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Alp.dmg
+          path: Alp.dmg
+          if-no-files-found: error
+          overwrite: true
+
   app:
     name: ${{ matrix.system }} app
-    needs: package
+    needs: [package, sign]
+    # Pull requests are not signed.
+    if: ${{ !cancelled() && needs.package.result == 'success' && needs.sign.result != 'failure' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     strategy:
@@ -202,6 +233,7 @@ jobs:
       matrix:
         include:
           - { system: Windows, runner: windows-latest, file: Alp-Setup.exe }
+          # Jobs on the Macs of instabox cannot take pictures of the screen or use other apps.
           - { system: macOS, runner: macos-latest, file: Alp.dmg }
           - { system: Linux, runner: instabox-medium, file: alp.deb }
     steps:

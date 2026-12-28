@@ -223,7 +223,10 @@ Inno Setup 6.3 or later. The result is `target/installer/Alp-Setup.exe`.
 On macOS, `installer/macos/build.sh` builds `target/installer/Alp.dmg`.
 
 - Never change `CFBundleIdentifier` in `Info.plist`. WebKit names the browser profile after it.
-- The app is signed without a certificate and not notarized, so macOS warns about downloaded copies.
+- `build.sh` signs without a certificate. For pushes to `main`, CI runs `installer/macos/sign.sh`, which signs the app
+  with a Developer ID and lets Apple notarize it. The secrets for that are in the environment `signing` on GitHub, which
+  only `main` can use. Never use them on machines of others, such as those of instabox.
+- The certificate ends on 27 January 2028, and Apple's agreements sometimes have to be accepted anew.
 
 On Linux, `installer/linux/build.sh` builds `target/installer/alp.deb`. Build it on the oldest release
 it should run on.
