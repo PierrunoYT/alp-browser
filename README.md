@@ -201,8 +201,10 @@ Besides the websites that you open:
 | Who | When | Turn it off |
 | --- | --- | --- |
 | Your search engine, at first DuckDuckGo | You search | |
+| duckduckgo.com | You choose "Open the first result", also with another search engine | |
 | The server that a website names for its icon, often its own | You open the website | |
 | Microsoft SmartScreen, on Windows | It checks sites and downloads for known threats | |
+| Microsoft, on Windows | WebView2 sends diagnostic data, and reports when it crashes. The installer of Alp downloads WebView2 if it is missing | The optional part, in the settings of Windows |
 | ublockorigin.github.io, malware-filter.gitlab.io, pgl.yoyo.org and the lists you add | Once a day, for new filter lists | Turn off ad blocking |
 | github.com | Once a day, for the number of the latest version | "Updates" in the settings |
 | The store of your extensions, at Google or Microsoft | Once a day, for new versions | Remove the extensions |
