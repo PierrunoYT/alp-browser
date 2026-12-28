@@ -120,7 +120,12 @@ impl App {
             }
             let Some(selector) = selector else { return Ok(None) };
             let message = match self.factory.blocker.hide_on(&url, &selector) {
-                Ok(true) => "Hidden from now on. \"Ad blocking\" lists the rule.",
+                Ok(true) => {
+                    // This may also have taken over what another window has changed.
+                    self.apply_filter();
+                    self.render()?;
+                    "Hidden from now on. \"Ad blocking\" lists the rule."
+                }
                 Ok(false) => "This element cannot be hidden",
                 Err(error) => {
                     eprintln!("alp: cannot save the rule: {error}");
