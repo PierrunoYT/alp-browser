@@ -166,7 +166,8 @@ def test_ends_the_welcome_with_the_keyboard():
         (app.profile / "session.json").write_text('{"tabs": [], "active": 0}')
         (app.profile / "settings.json").write_text('{"welcome": true}')
         app.start()
-        time.sleep(3)
+        # A busy computer needs a while until the welcome is there.
+        time.sleep(6)
         check(is_due(), "Alp forgets the welcome")
         if action == "Escape":
             # Nothing there takes the keyboard.

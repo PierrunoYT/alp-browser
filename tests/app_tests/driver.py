@@ -365,8 +365,8 @@ class App:
 
     def press_control(self, name, times=1):
         """Presses a control in the settings."""
-        # The keyboard starts at the chosen search engine. On macOS, it only goes to text fields.
-        steps, y = {"restore tabs": (1, 680), "delete site data": (2, 781), "keys for a small window": (6, None)}[name]
+        # The keyboard starts at the chosen search engine. On macOS, Tab alone only goes to text fields.
+        steps = {"restore tabs": 1, "delete site data": 2, "keys for a small window": 6}[name]
         left, top, width, _ = self.bounds()
         # The settings are in the middle, and at most 800 wide.
         left += max(24, (width - 800) // 2)
@@ -378,11 +378,11 @@ class App:
         if (seconds := time.monotonic() - start) > 1:
             print(f"slow    the settings took {seconds:.1f} s", flush=True)
         time.sleep(1)
-        for _ in range(0 if MAC else steps):
-            self.key("Tab")
+        for _ in range(steps):
+            self.script("key code 48 using option down") if MAC else self.key("Tab")
             time.sleep(0.2)
         for _ in range(times):
-            self.click(left + 68, top + y) if MAC else self.key("space")
+            self.script("key code 49") if MAC else self.key("space")
             time.sleep(0.5)
         self.screenshot(name.replace(" ", "_"))
 

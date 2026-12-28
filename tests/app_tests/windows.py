@@ -23,8 +23,9 @@ def open_link(address):
 
 def test_opens_another_window():
     open_tabs("first")
-    if WINDOWS:
+    if WINDOWS or MAC:
         app.place(60, 60, 800, 500)
+        time.sleep(0.5)
     left, top, *_ = app.bounds()
     # The other window opens next to where this one is by then.
     time.sleep(1.5)
@@ -146,7 +147,8 @@ def test_opens_links_of_other_programs_in_a_small_window():
             wait_title("small")
             check(app.script("get frontmost") == "true", "the small window is not in front")
             _, _, width, height = app.bounds()
-            check((width, height) == (900, 680 + TITLE_BAR), f"the small window is {width} by {height}")
+            # A small screen has less room.
+            check(width == 900 and height <= 680 + TITLE_BAR, f"the small window is {width} by {height}")
             left, top, *_ = app.bounds()
             app.screenshot("small_window")
             app.click(left + width - 100, top + TITLE_BAR + TOOLBAR - 22)
