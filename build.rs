@@ -66,7 +66,10 @@ fn render_smaller(logo: &Tree, path: PathBuf) -> Result<(), Box<dyn Error>> {
 fn embed_icon(logo: &Tree, path: PathBuf) -> Result<(), Box<dyn Error>> {
     let mut icon = IconDir::new(ResourceType::Icon);
     for size in WINDOWS_SIZES {
-        icon.add_entry(IconDirEntry::encode(&render(logo, size)?)?);
+        let image = render(logo, size)?;
+        // Not every part of Windows shows smaller ones as PNG, such as for a downloaded installer.
+        let entry = if size < 256 { IconDirEntry::encode_as_bmp(&image)? } else { IconDirEntry::encode_as_png(&image)? };
+        icon.add_entry(entry);
     }
     icon.write(File::create(&path)?)?;
 
