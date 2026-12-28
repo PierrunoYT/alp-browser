@@ -99,9 +99,9 @@ impl Records {
         has_changed
     }
 
-    /// Whether `merge` leaves something out for now, as its time is too far in the future.
-    pub fn is_ahead(&self, now: u64) -> bool {
-        self.0.values().any(|record| record.time > now + MAX_AHEAD)
+    /// When `merge` takes the next record that it leaves out for now, as its time is too far in the future.
+    pub fn next_due(&self, now: u64) -> Option<u64> {
+        self.0.values().map(|record| record.time).filter(|time| *time > now + MAX_AHEAD).min().map(|time| time - MAX_AHEAD)
     }
 
     /// Takes note that this device has lost everything of some kinds, rather than that the user has deleted it.

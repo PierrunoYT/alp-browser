@@ -52,7 +52,9 @@ struct Kept {
     behind: Behind,
 }
 
-type Stamps = HashMap<PathBuf, (SystemTime, u64)>;
+/// When a file had changed, its size, and when to read it again although it is the same. Something in it can be too far
+/// in the future to count yet.
+type Stamps = HashMap<PathBuf, (SystemTime, u64, Option<u64>)>;
 
 #[derive(Default)]
 struct Answer {
@@ -125,7 +127,10 @@ fn exchange(kept: &Kept, write: bool, known: &Stamps) -> io::Result<Answer> {
         let read = || {
             let file = fs::metadata(&path)?;
             let stamp = (file.modified()?, file.len());
-            if !file.is_file() || known.get(&path) == Some(&stamp) {
+            let is_known = known.get(&path).is_some_and(|(changed, size, due)| {
+                (*changed, *size) == stamp && due.is_none_or(|due| unix_time() < due)
+            });
+            if !file.is_file() || is_known {
                 return Ok(None);
             }
             Ok::<_, io::Error>(Some((stamp, sync::open(&fs::read(&path)?, &kept.password)?)))
@@ -133,9 +138,8 @@ fn exchange(kept: &Kept, write: bool, known: &Stamps) -> io::Result<Answer> {
         match read() {
             Ok(None) => {}
             Ok(Some((stamp, Some(records)))) => {
-                // What is too far in the future now counts later, so the file has to be read again.
-                if stamp.0.elapsed().is_ok_and(|age| age > SETTLED) && !records.is_ahead(unix_time()) {
-                    answer.stamps.insert(path, stamp);
+                if stamp.0.elapsed().is_ok_and(|age| age > SETTLED) {
+                    answer.stamps.insert(path, (stamp.0, stamp.1, records.next_due(unix_time())));
                 }
                 answer.others.push(records);
             }
@@ -849,15 +853,21 @@ mod tests {
         let answer = exchange(&two, true, &Stamps::new()).unwrap();
         // Files that have not changed are not read again.
         assert!(exchange(&two, false, &answer.stamps).unwrap().others.is_empty());
-        // Unless something in them was too far in the future.
+        // Unless something in them was too far in the future, and its time has come.
         let mut early = one.clone();
         early.records.note(&BTreeMap::new(), &mut Behind::new(), unix_time() + 48 * 60 * 60);
         early.publish().unwrap();
         let file = fs::File::options().write(true).open(folder.join("one.alp-sync")).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(60)).unwrap();
         drop(file);
-        let answer = exchange(&two, false, &Stamps::new()).unwrap();
-        assert!(answer.others == [early.records] && answer.stamps.is_empty());
+        let mut answer = exchange(&two, false, &Stamps::new()).unwrap();
+        assert!(answer.others == [early.records.clone()]);
+        assert!(exchange(&two, false, &answer.stamps).unwrap().others.is_empty());
+        for (.., due) in answer.stamps.values_mut() {
+            assert!(due.is_some_and(|due| due > unix_time()));
+            *due = Some(unix_time());
+        }
+        assert!(exchange(&two, false, &answer.stamps).unwrap().others == [early.records]);
         one.publish().unwrap();
         let stranger = exchange(&device("three", "ferret 2"), false, &Stamps::new()).unwrap();
         assert!(stranger.others.is_empty() && stranger.other_password);
