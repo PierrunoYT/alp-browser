@@ -4,24 +4,6 @@ Notable changes to Alp are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.0.1] - 2026-12-28
-
-### Fixed
-
-- On Windows, changing the size of two pages next to each other with the mouse wheel, one right after the other, keeps
-  both sizes when you open the next page.
-- On Windows, the open tab no longer gets lost if you close Alp just after it has started.
-- On macOS and Linux, a tab no longer goes to sleep when you have emptied a text on its page or chosen the first entry of
-  a list, which was lost then.
-- Pinning a tab while it moves to another window keeps it.
-- Ctrl+Tab goes on to the next tab if you have closed another one in between.
-- When you write Japanese, Chinese or Korean, Enter, Escape and the arrow keys choose characters in the address bar and
-  the command bar, rather than opening or closing something.
-- A visit stays in the history if another window of Alp was stopped while it saved one.
-- Rules for the ad blocker that you add in one window also work in another one that changes its settings at that moment.
-- Changes from a computer whose clock was wrong arrive on your other ones as soon as their time has come, not only after
-  a restart.
-
 ## [1.0.0] - 2026-12-28
 
 Alp is a small, open-source browser built in Rust. It blocks ads and trackers from the start, keeps your history on your
@@ -100,7 +82,7 @@ computer, and sorts your tabs into spaces. This is the first version, for Window
 ### Packages
 
 - An installer for Windows in English and German, which needs no administrator rights.
-- A disk image for Macs with Apple silicon and Intel.
+- A disk image for Macs with Apple silicon and Intel, signed and checked by Apple.
 - A package for Debian, Ubuntu and systems based on them.
 
 ### Good to know
