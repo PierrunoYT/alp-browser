@@ -238,6 +238,13 @@ impl App {
                     return self.close(index);
                 }
             }
+            UserEvent::Moved(id, url) => {
+                // The user may have gone on to another page meanwhile, or have pinned the tab.
+                let is_same = |index: &usize| self.can_move(*index) && self.tabs[*index].save().is_some_and(|tab| tab.url == url);
+                if let Some(index) = self.position(id).filter(is_same) {
+                    return self.close(index);
+                }
+            }
             UserEvent::ShellCrashed => {
                 let (count, last) = self.shell_crashes;
                 let count = if last.elapsed() < SHELL_CRASH_REST { count + 1 } else { 1 };

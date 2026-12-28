@@ -209,6 +209,8 @@ enum UserEvent {
     #[cfg(not(target_os = "macos"))]
     Fullscreen(TabId, bool),
     Closed(TabId),
+    /// Another window has opened this address of a tab that moves there.
+    Moved(TabId, String),
     /// The user went to a page, which may be one of several on screen.
     #[cfg(not(target_os = "macos"))]
     PageFocused(TabId),
