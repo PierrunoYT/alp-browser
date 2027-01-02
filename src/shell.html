@@ -31,7 +31,8 @@
         <option value="true">dark</option>
       </select>
     </label>
-    <label id="own-logins" title="Websites then know you apart from your other spaces. Its open pages load again."><input type="checkbox">Own cookies and logins</label>
+    <label id="profile" title="Spaces with the same profile share cookies, logins and history. Changing it loads the open pages of this space again. If the space that a profile comes from is gone, Alp deletes the profile once no other space uses it.">Profile<select></select></label>
+    <button id="switch-profile" type="button" hidden>Delete the old profile and switch</button>
     <button id="remove-space" type="button"></button>
     <button>Done</button>
     <button id="space-to-folder" type="button" title="Its pinned tabs and folders become a folder in another space" aria-haspopup="menu">Turn into a folder…</button>
@@ -94,7 +95,7 @@
       <button id="adBlocking">Ad blocking</button>
       <button id="settings">Settings</button>
     </div>
-    <button id="clear">Clear history</button>
+    <button id="clear" title="Clear visits in this profile and archived tabs in all spaces">Clear history</button>
     <div id="periods" role="group" aria-label="Clear history" hidden>
       <button data-hours="1">Last hour</button>
       <button data-hours="24">Last day</button>
@@ -157,7 +158,10 @@
       && (document.hasFocus() || next.url === state.url);
     // What was found belongs to the previous page.
     if (state && state.url !== next.url) { searched = false; $("matches").textContent = ""; }
+    const profile = state && profileOf(shownSpace());
     state = next;
+    // Each profile has its own history.
+    const otherHistory = profile !== undefined && profile !== profileOf(shownSpace());
 
     document.documentElement.classList.toggle("private", next.private);
     document.documentElement.classList.toggle("sidebar", next.sidebar !== null);
@@ -276,6 +280,12 @@
 
     checkCard();
     if (next.panel !== shownPanel) showPanel(next.panel);
+    else if (otherHistory && shownPanel === "history") {
+      askToClear(false);
+      $("items").replaceChildren();
+      window.refreshPanel();
+    }
+    if (otherHistory) showSuggestions([]);
 
     if (!early && (switched || (!typing && address.value !== shownUrl()))) {
       showSuggestions([]);

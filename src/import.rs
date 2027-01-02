@@ -23,7 +23,7 @@ use crate::{
     history::OldVisit,
     platform,
     profile::{lock, with_suffix},
-    session::Space,
+    session::{Space, SpaceId},
     share::{Item, Link},
     sqlite::Database,
 };
@@ -86,7 +86,8 @@ pub struct Found {
     spaces: Vec<OldSpace>,
 }
 
-pub type Import = JoinHandle<io::Result<Found>>;
+/// The profile in use when the user asked for the import, and the worker.
+pub type Import = (Option<SpaceId>, JoinHandle<io::Result<Found>>);
 
 /// The folders in which browsers keep their profiles, by the name of the browser.
 fn browser_folders() -> Vec<(&'static str, Kind, PathBuf)> {
@@ -417,23 +418,24 @@ impl App {
             return self.notify("Only the window that keeps its tabs can take them over");
         }
         let folder = copies(&profile);
-        self.import = Some(thread::spawn(move || {
+        let worker = thread::spawn(move || {
             // Another window may be importing, too.
             let _lock = lock(&folder)?;
             read_source(&source, &folder)
-        }));
+        });
+        self.import = Some((self.logins_of(self.space), worker));
         self.notify("Reading the other browser…")
     }
 
     /// Takes over what the worker has read. Returns when to call this again.
     pub fn update_import(&mut self) -> wry::Result<Option<Instant>> {
-        let Some(worker) = self.import.take_if(|worker| worker.is_finished()) else {
+        let Some((profile, worker)) = self.import.take_if(|(_, worker)| worker.is_finished()) else {
             return Ok(self.import.is_some().then(|| Instant::now() + WORKER_CHECK));
         };
         let found = worker.join().unwrap_or_else(|_| Err(io::Error::other("the worker has crashed")));
         let is_saved = match found {
             Ok(found) if !found.spaces.is_empty() || !found.favorites.is_empty() => self.add_old_spaces(found)?,
-            Ok(found) => self.add_old_pages(found)?,
+            Ok(found) => self.add_old_pages(found, profile)?,
             Err(error) => {
                 eprintln!("alp: cannot read another browser: {error}");
                 self.notify("Could not read the other browser. Close it and try again.")?;
@@ -445,14 +447,19 @@ impl App {
     }
 
     /// Returns whether everything is saved. The user can otherwise try again, which adds nothing twice.
-    fn add_old_pages(&mut self, Found { bookmarks, visits, .. }: Found) -> wry::Result<bool> {
+    fn add_old_pages(&mut self, Found { bookmarks, visits, .. }: Found, profile: Option<SpaceId>) -> wry::Result<bool> {
+        if profile.is_some_and(|id| !Space::keeps_profile(&self.spaces, id)) {
+            self.notify("The profile for this import is gone")?;
+            return Ok(false);
+        }
         let mut added = None;
         self.change_bookmarks(|own| {
             added = Some(own.import(bookmarks)?.1);
             Ok(())
         })?;
         let Some(added) = added else { return Ok(false) };
-        let pages = match self.history.import(visits) {
+        let imported = self.histories.of(profile).import(visits);
+        let pages = match imported {
             Ok(pages) => pages,
             Err(error) => {
                 eprintln!("alp: cannot save the history: {error}");

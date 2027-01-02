@@ -1006,7 +1006,8 @@ impl App {
                     .filter(|(_, tab)| !tab.url.is_empty())
                     .map(|(id, SavedTab { url, title, .. })| (id, Bookmark { title, url }))
                     .unzip();
-                let pages = self.history.suggest(&input, self.bookmarks.list().iter().chain(&open));
+                let logins = self.logins_of(self.space);
+                let pages = self.histories.of(logins).suggest(&input, self.bookmarks.list().iter().chain(&open));
                 let suggested = |page: Bookmark| match history::find_tab(&input, &page.url, &open) {
                     Some(index) => SuggestedPage { page: open[index].clone(), tab: Some(ids[index]), icon: None },
                     None => SuggestedPage { page, tab: None, icon: None },

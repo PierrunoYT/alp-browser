@@ -126,7 +126,8 @@ impl App {
             }
         }
         if !input.trim().is_empty() {
-            let pages = self.history.suggest(input, self.bookmarks.list().iter());
+            let history = self.histories.of(self.logins_of(self.space));
+            let pages = history.suggest(input, self.bookmarks.list().iter());
             for Bookmark { title, url } in pages.into_iter().filter(|page| !open.contains(&page.url)) {
                 let title = if title.is_empty() { url.clone() } else { title };
                 let command = Command::OpenInNewTab(url.clone());

@@ -773,6 +773,29 @@ def test_undoes_a_move_behind_a_link():
     app.start_anew()
 
 
+def click_in_editor(x, y):
+    """Clicks in the form for a space, or on the name of the space above it, which opens and closes that."""
+    left, top, *_ = app.bounds()
+    app.click(left + x, top + TITLE_BAR + y)
+    time.sleep(0.5)
+
+
+def choose_profile(name, steps):
+    """Chooses a profile in the open form for a space. It is that many steps below the one before."""
+    click_in_editor(150, 231)
+    time.sleep(0.5)
+    app.screenshot("profiles")
+    if MAC:
+        app.script(f'keystroke "{name}"')
+    else:
+        for _ in range(steps):
+            app.key("Down")
+            time.sleep(0.1)
+    time.sleep(0.3)
+    app.script("key code 36") if MAC else app.key("Return")
+    time.sleep(0.5)
+
+
 def test_keeps_the_logins_of_spaces_apart():
     app.start_anew()
     app.press("sidebar")
@@ -795,15 +818,10 @@ def test_keeps_the_logins_of_spaces_apart():
     wait_for("the space has no name", lambda: [space["name"] for space in session()["spaces"]] == ["Main", "Work"])
     app.go(url("a", "shared"))
     wait_title("shared")
-
-    def click_in_editor(x, y):
-        app.click(left + x, top + TITLE_BAR + y)
-        time.sleep(0.5)
-
     # The name of the space opens its settings.
     click_in_editor(60, 99)
     requests.clear()
-    click_in_editor(90, 231)
+    choose_profile("Own", 1)
     app.screenshot("own_logins")
     wait_for("the space shares its logins", lambda: session()["spaces"][1]["own_logins"])
     wait_for("the page did not load again", lambda: seen("a", "/shared"))
@@ -861,6 +879,114 @@ def test_keeps_the_logins_of_spaces_apart():
     app.start_anew()
 
 
+def test_shares_a_profile_between_spaces():
+    app.start_anew()
+    app.stop()
+    # On macOS, what websites keep outlives the test, so these numbers must be new.
+    work = int(time.time())
+    trip = work + 1
+    names = {0: "Main", work: "Work", trip: "Trip"}
+    spaces = [{"id": number, "name": name} for number, name in names.items()]
+    tabs = [{"url": url("a", name.lower()), "title": name, "space": number} for number, name in names.items()]
+    (app.profile / "session.json").write_text(json.dumps({"tabs": tabs, "active": 1, "space": work, "spaces": spaces}))
+    (app.profile / "settings.json").write_text('{"sidebar": true, "check_version": false}')
+    app.start()
+    wait_title("work")
+    time.sleep(1)
+    session = lambda: json.loads(saved("session.json"))
+    space = lambda number: next(space for space in session()["spaces"] if space["id"] == number)
+    own_history = f"history-{work}.jsonl"
+
+    def visit(name):
+        """Returns what an earlier page has kept, and the cookies."""
+        app.go(url("a", name, keep=1))
+        wait_title(name)
+        told = wait_for("the page told nothing", lambda: seen("a", f"/stored?by={name}&"))
+        return told[0][2].split("&had=")[1], seen("a", f"/{name}?")[0][4]
+
+    def check_history(name, file, other):
+        wait_for(f"{name} is not in {file}", lambda: url("a", name) in saved(file))
+        check(url("a", name) not in saved(other), f"{name} is also in {other}")
+
+    def delete_space(left):
+        click_in_editor(60, 99)
+        click_in_editor(73, 266)
+        click_in_editor(73, 266)
+        wait_for("the space is still there", lambda: [space["id"] for space in session()["spaces"]] == left)
+
+    visit("usual")
+    # This page keeps nothing when it loads again with the other profile.
+    app.go(url("a", "plain"))
+    wait_title("plain")
+    click_in_editor(60, 99)
+    requests.clear()
+    choose_profile("Own", 1)
+    wait_for("the space has no profile of its own", lambda: space(work)["own_logins"])
+    wait_for("the page did not load again", lambda: seen("a", "/plain"))
+    time.sleep(1)
+    wait_title("plain")
+    click_in_editor(60, 99)
+    check((had := visit("owner")) == ("undefined", ""), f"the new profile has {had}")
+    check_history("owner", own_history, "history.jsonl")
+    check_history("usual", "history.jsonl", own_history)
+
+    app.press("next space")
+    wait_title("trip")
+    click_in_editor(60, 99)
+    requests.clear()
+    # Below the default profile and its own one.
+    choose_profile("Profile of Work", 2)
+    wait_for("the space does not share the profile", lambda: space(trip).get("shared_profile") == work)
+    check(not space(trip)["own_logins"], "the space also has a profile of its own")
+    wait_for("the page did not load again", lambda: seen("a", "/trip"))
+    time.sleep(1)
+    wait_title("trip")
+    click_in_editor(60, 99)
+    check((had := visit("shared")) == ("owner", "kept=owner"), f"the shared profile has {had}")
+    check_history("shared", own_history, "history.jsonl")
+    check(not (app.profile / f"history-{trip}.jsonl").exists(), "the space has a history of its own")
+
+    # The profile stays without the space that it comes from.
+    app.press("second space")
+    wait_title("owner")
+    delete_space([0, trip])
+    wait_title("main")
+    check((had := visit("other")) == ("usual", "kept=usual"), f"the default profile has {had}")
+    check_history("other", "history.jsonl", own_history)
+    app.press("second space")
+    wait_title("shared")
+    check((had := visit("kept")) == ("shared", "kept=shared"), f"without its first space, the profile has {had}")
+    check(work not in session()["deleted_spaces"], "the profile would go at the next start")
+    time.sleep(2)
+    app.stop()
+    app.start()
+    wait_title("kept")
+    # On macOS, the toolbar misses the first letters right after the start.
+    time.sleep(1)
+    check((had := visit("later")) == ("kept", "kept=kept"), f"after a restart, the profile has {had}")
+    # The address bar still knows what the deleted space has visited.
+    app.go("owner", suggestion=True)
+    wait_title("owner")
+    click_in_editor(60, 99)
+    app.screenshot("profile_of_deleted_space")
+    click_in_editor(60, 99)
+
+    # It goes with the last space that uses it.
+    delete_space([0])
+    wait_title("other")
+    if MAC:
+        # WebKit empties the store at once, but only deletes it at the next start.
+        time.sleep(2)
+        app.stop()
+        app.start()
+        wait_title("other")
+    wait_for("the profile is still there", lambda: session()["deleted_spaces"] == [], 30)
+    wait_for("its history is still there", lambda: not (app.profile / own_history).exists())
+    if not MAC and not WINDOWS:
+        check(not (app.profile / "spaces" / str(work)).exists(), "the data of the profile is still there")
+    app.start_anew()
+
+
 def test_turns_a_folder_into_a_space_and_back():
     app.start_anew()
     app.press("sidebar")
@@ -895,11 +1021,6 @@ def test_turns_a_folder_into_a_space_and_back():
     second = session()["spaces"][1]["id"]
     check(second > first, "the new space has the number of the old one")
     wait_title("home")
-    left, top, *_ = app.bounds()
-
-    def click_in_editor(x, y):
-        app.click(left + x, top + TITLE_BAR + y)
-        time.sleep(0.5)
 
     def turn_into_folder():
         click_in_editor(60, 99)
@@ -921,7 +1042,7 @@ def test_turns_a_folder_into_a_space_and_back():
 
     # With its own logins, which come back with the space.
     click_in_editor(60, 99)
-    click_in_editor(90, 231)
+    choose_profile("Own", 1)
     wait_for("the space shares its logins", lambda: session()["spaces"][1]["own_logins"])
     click_in_editor(60, 99)
     check(visit("own") == "undefined", "the space has the logins of the other one")

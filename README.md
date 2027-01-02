@@ -60,9 +60,11 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 
 - **Sidebar.** Your tabs and the address bar are on the left, or at the top if you prefer that. Favorites are always at
   hand, and pinned tabs can be in folders.
-- **Spaces.** Sort your tabs into spaces with their own name, icon and color. A space can have its own cookies and
-  logins, to use two accounts of one website. A folder can become a space, and a space a folder in another one.
-  Swipe two fingers left over the sidebar for the next space, or right for the previous one.
+- **Spaces.** Sort your tabs into spaces with their own name, icon and color. A folder can become a space, and a space
+  a folder in another one. Swipe two fingers left over the sidebar for the next space, or right for the previous one.
+- **Profiles.** Click a space's name in the main window and choose **Profile → Own** to keep its cookies, logins
+  and history separate. To share them, choose that profile in another space. New spaces use **Default**.
+  Changing the profile reloads the space's pages.
 - **Command bar.** With the sidebar, Ctrl+T finds tabs, bookmarks, visited pages and commands.
 - **Split view.** Up to four pages share the window. Drag a tab to a side of the page to put it there, and drag the gap
   between them to give one more room.
@@ -129,7 +131,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
 | System | Download | You need |
 | --- | --- | --- |
 | Windows | [Alp-Setup.exe](https://github.com/PierrunoYT/alp-browser/releases/latest/download/Alp-Setup.exe) | Windows 10 (version 1809 or later) or Windows 11, x64, with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 120 or later. Windows 11 includes it. Before version 150, some ads get through; Windows updates it by itself |
-| macOS | [Alp.dmg](https://github.com/PierrunoYT/alp-browser/releases/latest/download/Alp.dmg) | macOS 12 or later, on Apple silicon or Intel. Spaces with their own logins need macOS 14. Websites cannot get your location |
+| macOS | [Alp.dmg](https://github.com/PierrunoYT/alp-browser/releases/latest/download/Alp.dmg) | macOS 12 or later, on Apple silicon or Intel. Separate profiles need macOS 14. Websites cannot get your location |
 | Debian, Ubuntu and systems based on them | [alp.deb](https://github.com/PierrunoYT/alp-browser/releases/latest/download/alp.deb) | x64, X11 or Wayland |
 | Other Linux systems | [Build it yourself](#build-and-run) | WebKitGTK 4.1, `curl` and `xdg-utils`, on X11 or Wayland |
 
@@ -201,6 +203,11 @@ delete them. To erase them, close Alp and delete these folders:
 Alp does not encrypt these folders. They also contain the password with which you share with your other computers, the
 key for your language model and the address of your calendar, all as plain text. Whoever can read the folders or a
 backup of them has these, too.
+
+Profiles stay on this device. Switching away from a space's own profile keeps it for later. Deleting the space
+removes that profile only when no other space uses it. Visits from before Alp kept separate histories stay in
+**Default**. Clearing history removes visits from the current profile, but clears archived tabs across all spaces.
+Bookmarks and the list of open tabs are shared. A favorite keeps the profile of the space it belongs to.
 
 What websites save in a private window does not go into these folders. On Linux, it is in memory, in a folder in
 `/dev/shm` that Alp deletes when the window closes, or at the next start if the window could not close properly. If

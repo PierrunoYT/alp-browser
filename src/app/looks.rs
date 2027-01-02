@@ -156,9 +156,12 @@ impl App {
     pub fn forget_icon(&self, page: &str) {
         let Some(site) = icons::site(page) else { return };
         let is_here = |url: &str| icons::site(url).as_ref() == Some(&site);
+        // All spaces share the icons.
+        let in_history = |profile| self.histories.of(profile).search(&Search::new("")).any(|page| is_here(&page.url));
         let is_needed = self.tabs.iter().any(|tab| is_here(tab.address()))
             || self.bookmarks.list().iter().any(|bookmark| is_here(&bookmark.url))
-            || self.history.search(&Search::new("")).any(|page| is_here(&page.url));
+            || in_history(None)
+            || crate::session::logins_in(&self.spaces).into_iter().any(|id| in_history(Some(id)));
         if !is_needed && let Err(error) = self.icons.forget(&site) {
             eprintln!("alp: cannot delete the icon of a site: {error}");
         }

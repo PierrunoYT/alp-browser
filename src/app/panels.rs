@@ -144,6 +144,7 @@ impl App {
         }
         let allowed_sites;
         let archived;
+        let history;
         let downloads: Vec<ShownDownload>;
         let items: Vec<PanelItem> = match self.panel {
             Some(Panel::Bookmarks) => self
@@ -155,15 +156,20 @@ impl App {
                     PanelItem { title, url, time: None, note: None, first_name: None, waiting: false }
                 })
                 .collect(),
-            Some(Panel::History) => self
-                .history
-                .search(&search)
-                .take(MAX_SHOWN_PAGES)
-                .map(|page| {
-                    let time = Some(page.time);
-                    PanelItem { title: &page.title, url: &page.url, time, note: None, first_name: None, waiting: false }
-                })
-                .collect(),
+            Some(Panel::History) => {
+                history = self.histories.of(self.logins_of(self.space));
+                let pages = history.search(&search).take(MAX_SHOWN_PAGES);
+                pages
+                    .map(|page| PanelItem {
+                        title: &page.title,
+                        url: &page.url,
+                        time: Some(page.time),
+                        note: None,
+                        first_name: None,
+                        waiting: false,
+                    })
+                    .collect()
+            }
             Some(Panel::Archive) => {
                 archived = self.archive.tabs().unwrap_or_else(|error| {
                     eprintln!("alp: cannot read the archive: {error}");

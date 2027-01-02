@@ -64,17 +64,24 @@ impl App {
     }
 
     pub fn edit_space(&mut self, mut changed: Space) -> wry::Result<()> {
-        let Some(space) = self.spaces.iter_mut().find(|space| space.id == changed.id) else { return Ok(()) };
+        let id = changed.id;
+        let Some(place) = self.spaces.iter().position(|space| space.id == id) else { return Ok(()) };
+        let space = &self.spaces[place];
         if !self.has_own_logins {
             changed.own_logins = space.own_logins;
+            changed.shared_profile = space.shared_profile;
+        } else if let Some(profile) = changed.shared_profile
+            && (changed.own_logins || profile == id || !Space::keeps_profile(&self.spaces, profile))
+        {
+            // A stale editor must not reopen a deleted profile.
+            self.call_shell("editSpace", &id)?;
+            return self.notify("Choose an available profile");
         }
         changed.had_logins = space.had_logins || space.own_logins || changed.own_logins;
         // The toolbar may not know it yet.
         changed.key.clone_from(&space.key);
-        let (id, own_logins) = (space.id, space.own_logins);
-        let has_other_logins = own_logins != changed.own_logins;
-        *space = changed;
-        if has_other_logins {
+        let previous = std::mem::replace(&mut self.spaces[place], changed);
+        if previous.profile() != self.spaces[place].profile() {
             // All pages at once, as some with the old logins and some with the new ones would mix them up.
             let prepare = |index| self.prepare_logins(index).map(|new| Some((index, new?))).transpose();
             let prepared: wry::Result<Vec<_>> = (0..self.tabs.len()).filter_map(prepare).collect();
@@ -85,14 +92,17 @@ impl App {
                     }
                 }
                 Err(error) => {
-                    eprintln!("alp: cannot change the logins of a space: {error}");
-                    self.spaces.iter_mut().filter(|space| space.id == id).for_each(|space| space.own_logins = own_logins);
+                    eprintln!("alp: cannot change the profile of a space: {error}");
+                    self.spaces[place] = previous;
                     self.render()?;
                     // The form still shows what the user wanted.
                     self.call_shell("editSpace", &id)?;
-                    return self.notify("Could not change the logins of this space");
+                    return self.notify("Could not change the profile of this space");
                 }
             }
+            let unused = previous.unused_profiles(&self.spaces);
+            self.deleted_spaces.extend(&unused);
+            self.release_profiles(unused)?;
         }
         self.render()?;
         self.refresh_settings()
@@ -130,31 +140,36 @@ impl App {
         }
         self.render()?;
         self.refresh_settings()?;
-        let Some(logins) = logins else { return Ok(()) };
-        self.save_session(false);
-        // WebKit does not delete a store that it has used since the start, but empties it.
-        #[cfg(target_os = "macos")]
-        {
-            self.clear_unused_logins(Some(logins))
-        }
-        // This would end the downloads of closed pages, so it has to wait for the next start.
-        #[cfg(windows)]
-        if !self.closed_pages.is_empty() {
-            return Ok(());
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            self.clearing.retain(|(_, space, _)| *space != Some(logins));
-            self.delete_logins(logins)
-        }
+        self.release_profiles(logins)
     }
 
-    /// Removes a space that is not on screen and has no tabs, except for favorites. Returns its number if websites have
-    /// kept something in it, which the next start deletes.
-    pub fn drop_space(&mut self, id: SpaceId) -> Option<SpaceId> {
-        let logins = Some(id).filter(|id| self.used_logins().contains(id));
-        self.spaces.retain(|space| space.id != id);
-        self.deleted_spaces.extend(logins);
+    /// Only delete unreferenced profiles once the new choices are safely on disk.
+    fn release_profiles(&mut self, unused: Vec<SpaceId>) -> wry::Result<()> {
+        if unused.is_empty() || !self.has_own_logins || !self.save_session(false) {
+            return Ok(());
+        }
+        for profile in unused {
+            if self.steps.can_restore_profile(profile) {
+                continue;
+            }
+            // WebKit can empty a store it has used, but only delete it at the next start.
+            #[cfg(target_os = "macos")]
+            {
+                self.histories.remove_profile(profile)?;
+                self.clear_unused_logins(Some(profile))?;
+            }
+            #[cfg(not(target_os = "macos"))]
+            self.delete_logins(profile)?;
+        }
+        Ok(())
+    }
+
+    /// A space can leave behind its own profile and the last reference to somebody else's.
+    pub fn drop_space(&mut self, id: SpaceId) -> Vec<SpaceId> {
+        let Some(index) = self.spaces.iter().position(|space| space.id == id) else { return Vec::new() };
+        let removed = self.spaces.remove(index);
+        let logins = removed.unused_profiles(&self.spaces);
+        self.deleted_spaces.extend(&logins);
         self.folders.retain(|folder| folder.space != id);
         self.last_tabs.remove(&id);
         for tab in self.tabs.iter_mut().filter(|tab| tab.space == id) {
@@ -279,7 +294,7 @@ impl App {
     fn all_used_logins(&self) -> wry::Result<Vec<SpaceId>> {
         if self.session.is_some() {
             let mut spaces = self.used_logins();
-            spaces.extend(self.deleted_spaces.iter().filter(|id| self.steps.has_gone_space(**id)));
+            spaces.extend(self.deleted_spaces.iter().filter(|id| self.steps.can_restore_profile(**id)));
             return Ok(spaces);
         }
         match platform::profile_dir().filter(|_| platform::has_own_logins(&self.factory.shell)) {
@@ -290,6 +305,14 @@ impl App {
 
     /// Deletes what websites have kept in a space with its own logins. Its pages must be gone.
     pub fn delete_logins(&mut self, space: SpaceId) -> wry::Result<()> {
+        self.histories.remove_profile(space)?;
+        // Deleting the profile would end the downloads of closed pages. Wait for the next start.
+        #[cfg(windows)]
+        if !self.closed_pages.is_empty() {
+            return Ok(());
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.clearing.retain(|(_, profile, _)| *profile != Some(space));
         #[cfg(windows)]
         {
             // WebView2 only deletes a profile through one of its pages.

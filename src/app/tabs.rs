@@ -38,10 +38,12 @@ impl App {
         self.add(tab)
     }
 
-    /// Returns the number of the logins of a space if it has its own.
+    /// None is the default profile shared by spaces without an explicit choice.
     pub fn logins_of(&self, space: SpaceId) -> Option<SpaceId> {
-        let has_own = |space: &&Space| space.own_logins && self.has_own_logins;
-        self.spaces.iter().find(|other| other.id == space).filter(has_own).map(|space| space.id)
+        if !self.has_own_logins {
+            return None;
+        }
+        self.spaces.iter().find(|other| other.id == space).and_then(Space::profile)
     }
 
     /// Loads the page of a tab again if its space has other logins.
@@ -223,7 +225,11 @@ impl App {
             tab.muted = false;
         }
         tab.page = Some(page);
-        tab.logins = logins;
+        if tab.logins != logins {
+            tab.visited.clear();
+            tab.visited_at = 0;
+            tab.logins = logins;
+        }
         tab.loading = true;
         tab.sleeping = false;
         #[cfg(not(windows))]

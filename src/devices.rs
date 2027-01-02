@@ -268,7 +268,7 @@ fn remove_left_folders(folders: &mut Vec<Folder>, left: Vec<FolderId>, has_tabs:
 
 /// A space without what is only true on this device.
 fn shared_space(space: &Space) -> Value {
-    json!(Space { id: 0, key: String::new(), own_logins: false, had_logins: false, ..space.clone() })
+    json!(Space { id: 0, key: String::new(), ..space.clone().without_profile() })
 }
 
 impl App {
@@ -641,13 +641,13 @@ impl App {
         let key = key.to_owned();
         match self.spaces.iter_mut().find(|space| space.key == key) {
             Some(space) => {
-                let Space { id, own_logins, had_logins, .. } = *space;
-                *space = Space { id, key, own_logins, had_logins, ..new };
+                let Space { id, own_logins, shared_profile, had_logins, .. } = *space;
+                *space = Space { id, key, own_logins, shared_profile, had_logins, ..new };
             }
             None => {
                 // The space may have been here before, and what websites have kept in it must not come back.
                 let id = self.take_space_number();
-                self.spaces.push(Space { id, key, own_logins: false, had_logins: false, ..new });
+                self.spaces.push(Space { id, key, ..new.without_profile() });
             }
         }
     }
@@ -744,6 +744,9 @@ mod tests {
         // Neither the number nor the logins of this device are for the others.
         one[1].own_logins = true;
         let there = Space { id: 7, key: "other".into(), ..Space::new(0, "Work".into()) };
+        assert_eq!(shared_space(&one[1]), shared_space(&there));
+        one[1].own_logins = false;
+        one[1].shared_profile = Some(0);
         assert_eq!(shared_space(&one[1]), shared_space(&there));
     }
 

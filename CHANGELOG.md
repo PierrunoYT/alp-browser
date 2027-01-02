@@ -7,6 +7,8 @@ Notable changes to Alp are listed here. The format follows
 ## [Unreleased]
 
 - Swipe left or right with two fingers over the sidebar to switch spaces.
+- Choose a profile for each space. Spaces with the same profile share cookies, logins and browsing history.
+  Previous visits stay in the default profile.
 
 ## [0.1.0] - 2026-12-28
 

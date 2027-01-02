@@ -7,7 +7,7 @@
 use crate::{
     App,
     selection::gather,
-    session::{FolderId, SpaceId},
+    session::{FolderId, Space, SpaceId},
     tab::{Tab, TabId},
     undo::{Arrangement, Move, Step, TabPlace},
 };
@@ -110,8 +110,10 @@ impl App {
     /// nothing to do with this.
     fn arrange(&mut self, mut step: Move) -> wry::Result<()> {
         let back = step.bring_back_spaces(&mut self.spaces);
-        // Their logins are still there, as only the next start would delete them.
-        self.deleted_spaces.retain(|id| !back.contains(id));
+        // These profiles are still there, as only the next start would delete them.
+        if !back.is_empty() {
+            self.deleted_spaces.retain(|id| !Space::keeps_profile(&self.spaces, *id));
+        }
         let has_space = |id: SpaceId| self.spaces.iter().any(|space| space.id == id);
         step.before.folders.retain(|folder| has_space(folder.space));
         step.before.tabs.iter_mut().filter(|tab| !has_space(tab.space)).for_each(|tab| tab.space = self.space);

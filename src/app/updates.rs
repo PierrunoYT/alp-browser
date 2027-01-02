@@ -258,10 +258,7 @@ impl App {
             eprintln!("alp: cannot read the bookmarks: {error}");
             false
         });
-        let history_changed = self.history.reload().unwrap_or_else(|error| {
-            eprintln!("alp: cannot read the history: {error}");
-            false
-        });
+        let history_changed = self.histories.reload();
         if bookmarks_changed || history_changed || settings.search != before.search {
             self.fill_start_pages()?;
         }

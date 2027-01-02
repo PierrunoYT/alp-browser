@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional permission under GPLv3 section 7: see LICENSE-EXCEPTION.md.
 
-//! The visited pages, kept in the browser profile.
+//! The visited pages, kept in the browser profile. Spaces with their own logins also have their own history.
 
 use std::{
+    cell::{RefCell, RefMut},
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -17,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     address::without_password,
     bookmarks::Bookmark,
-    profile::{Search, lock, replace_file},
+    profile::{Search, lock, replace_file, with_suffix},
+    session::SpaceId,
 };
 
 const MAX_PAGES: usize = 10_000;
@@ -97,6 +99,60 @@ impl OldVisit {
     }
 }
 
+/// The history of each of the logins, which are named by the space that they belong to, or `None` for those that
+/// spaces share by default.
+pub struct Histories {
+    folder: PathBuf,
+    /// Those that were needed so far.
+    open: RefCell<HashMap<Option<SpaceId>, History>>,
+}
+
+impl Histories {
+    pub fn new(folder: &Path) -> Self {
+        Self { folder: folder.to_owned(), open: RefCell::default() }
+    }
+
+    /// Reads the file the first time. Drop the result before asking for another one.
+    pub fn of(&self, logins: Option<SpaceId>) -> RefMut<'_, History> {
+        RefMut::map(self.open.borrow_mut(), |open| {
+            open.entry(logins).or_insert_with(|| History::open(&self.folder, logins))
+        })
+    }
+
+    /// Takes over what another running Alp has changed. Returns whether it has.
+    pub fn reload(&mut self) -> bool {
+        let mut changed = false;
+        for history in self.open.get_mut().values_mut() {
+            changed |= history.reload().unwrap_or_else(|error| {
+                eprintln!("alp: cannot read the history: {error}");
+                false
+            });
+        }
+        changed
+    }
+
+    /// Deletes the history of a space whose logins are deleted, too.
+    pub fn remove_profile(&mut self, id: SpaceId) -> io::Result<()> {
+        self.open.get_mut().remove(&Some(id));
+        let path = file_of(&self.folder, Some(id));
+        // If Alp was stopped while it wrote, the new file is still there.
+        for file in [with_suffix(&path, ".new"), with_suffix(&path, ".lock"), path] {
+            fs::remove_file(file).or_else(|error| match error.kind() {
+                io::ErrorKind::NotFound => Ok(()),
+                _ => Err(error),
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn file_of(folder: &Path, logins: Option<SpaceId>) -> PathBuf {
+    match logins {
+        Some(id) => folder.join(format!("history-{id}.jsonl")),
+        None => folder.join("history.jsonl"),
+    }
+}
+
 /// The file has one page per line. A visit adds a line, which replaces the earlier ones of that page.
 pub struct History {
     path: PathBuf,
@@ -107,8 +163,8 @@ pub struct History {
 }
 
 impl History {
-    pub fn open(folder: &Path) -> Self {
-        let path = folder.join("history.jsonl");
+    fn open(folder: &Path, logins: Option<SpaceId>) -> Self {
+        let path = file_of(folder, logins);
         let stamp = stamp(&path);
         let tidy = || {
             let _lock = lock(&path)?;
@@ -408,7 +464,7 @@ mod tests {
     #[test]
     fn keeps_the_most_used_bookmarks_in_their_order() {
         let folder = Folder::new("history-most-used");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         for url in ["https://www.c.test/", "https://a.test/", "https://www.c.test/", "https://other.test/"] {
             history.visit(url, "Page").unwrap();
         }
@@ -429,20 +485,20 @@ mod tests {
     #[test]
     fn imports_only_new_pages() {
         let folder = Folder::new("history-import");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         history.visit("https://mail.test/", "Mail").unwrap();
         let old = |url: &str, time| OldVisit::new(url.into(), "Old".into(), time, 0);
         let visits = vec![old("https://mail.test/", 5), old("https://me:secret@b.test/", 9), old("https://a.test/", 7)];
         assert_eq!(history.import(visits).unwrap(), 2);
         assert_eq!(history.import(vec![old("chrome://settings", 5), old("https://a.test/", 5)]).unwrap(), 0);
-        let urls: Vec<_> = History::open(&folder.0).pages.into_iter().map(|page| page.url).collect();
+        let urls: Vec<_> = History::open(&folder.0, None).pages.into_iter().map(|page| page.url).collect();
         assert_eq!(urls, ["https://a.test/", "https://b.test/", "https://mail.test/"]);
     }
 
     #[test]
     fn counts_only_imported_pages_that_stay() {
         let folder = Folder::new("history-full");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         let old = |number: usize| OldVisit::new(format!("https://a.test/{number}"), "A".into(), number as i64, 1);
         assert_eq!(history.import((10..MAX_PAGES + 8).map(old).collect()).unwrap(), MAX_PAGES - 2);
         // There is only room for the last two.
@@ -453,7 +509,7 @@ mod tests {
     fn a_cleared_visit_takes_its_title_along() {
         const HOUR: u64 = 60 * 60;
         let folder = Folder::new("history-title");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         let start = now();
         let visit = |page, title, age| VisitedPage::after(page, "https://mail.test/", title, start - age);
         let page = visit(Some(visit(None, "Inbox", 3 * HOUR)), "Secret news", 60);
@@ -466,25 +522,25 @@ mod tests {
     #[test]
     fn new_titles_do_not_bring_removed_pages_back() {
         let folder = Folder::new("history-removed");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         history.visit("https://mail.test/", "Mail").unwrap();
         history.set_title("https://mail.test/", "Mail (1)").unwrap();
-        assert_eq!(History::open(&folder.0).pages[0].title, "Mail (1)");
+        assert_eq!(History::open(&folder.0, None).pages[0].title, "Mail (1)");
         // Another running Alp.
-        History::open(&folder.0).clear().unwrap();
+        History::open(&folder.0, None).clear().unwrap();
         history.set_title("https://mail.test/", "Mail (2)").unwrap();
-        assert!(History::open(&folder.0).pages.is_empty());
+        assert!(History::open(&folder.0, None).pages.is_empty());
     }
 
     #[test]
     fn learns_what_other_windows_have_cleared() {
         let folder = Folder::new("history-reload");
-        let mut one = History::open(&folder.0);
+        let mut one = History::open(&folder.0, None);
         one.visit("https://a.test/", "One").unwrap();
         one.visit("https://b.test/", "Two").unwrap();
         // Its own visits are no news.
         assert!(!one.reload().unwrap());
-        let mut two = History::open(&folder.0);
+        let mut two = History::open(&folder.0, None);
         two.remove("https://a.test/").unwrap();
         assert!(one.reload().unwrap());
         assert_eq!(found(&one, ""), ["Two"]);
@@ -504,21 +560,21 @@ mod tests {
             visits: 1,
             past: Vec::new(),
         };
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         write(&history.path, &[page("old", 25 * 3600), page("today", 2 * 3600)]).unwrap();
         // Another running Alp.
-        History::open(&folder.0).visit("https://new.test/", "new").unwrap();
+        History::open(&folder.0, None).visit("https://new.test/", "new").unwrap();
         history.clear_last(1).unwrap();
         assert_eq!(found(&history, ""), ["today", "old"]);
         history.clear_last(24).unwrap();
-        assert_eq!(found(&History::open(&folder.0), ""), ["old"]);
+        assert_eq!(found(&History::open(&folder.0, None), ""), ["old"]);
     }
 
     #[test]
     fn keeps_what_was_visited_before_the_last_hours() {
         const HOUR: u64 = 60 * 60;
         let folder = Folder::new("history-earlier");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         let start = now();
         let visit = |page, age| Some(VisitedPage::after(page, "https://a.test/", "A", start - age));
         // The third one is too close to the second one to be remembered.
@@ -534,7 +590,7 @@ mod tests {
         assert_eq!(found(&history, ""), ["B", "A"]);
         assert_eq!((history.pages[0].time, history.pages[0].visits), (start - 3 * HOUR, 4));
         history.clear_last(24).unwrap();
-        let saved = History::open(&folder.0).pages;
+        let saved = History::open(&folder.0, None).pages;
         assert_eq!(saved.len(), 1);
         assert_eq!((saved[0].time, saved[0].visits), (start - 30 * HOUR, 2));
     }
@@ -542,7 +598,7 @@ mod tests {
     #[test]
     fn clears_visits_with_a_wrong_clock_by_their_order() {
         let folder = Folder::new("history-clock");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         let page = |name: &str, time| VisitedPage::after(None, &format!("https://{name}.test/"), name, time);
         let (future, old) = (now() + 48 * 3600, now() - 2 * 3600);
         write(&history.path, &[page("before", future), page("old", old), page("last", future)]).unwrap();
@@ -553,18 +609,18 @@ mod tests {
     #[test]
     fn counts_the_visits_of_all_windows() {
         let folder = Folder::new("history-windows");
-        let mut one = History::open(&folder.0);
-        let mut two = History::open(&folder.0);
+        let mut one = History::open(&folder.0, None);
+        let mut two = History::open(&folder.0, None);
         one.visit("https://a.test/", "One").unwrap();
         two.visit("https://a.test/", "Two").unwrap();
         // Belongs to the first visit, even within the same second.
         one.set_title("https://a.test/", "Late").unwrap();
-        let saved = &History::open(&folder.0).pages[0];
+        let saved = &History::open(&folder.0, None).pages[0];
         assert_eq!((&*saved.title, saved.visits), ("Two", 2));
         // The page is still there.
         assert_eq!(found(&one, ""), ["Two"]);
         one.visit("https://a.test/", "One").unwrap();
-        assert_eq!(History::open(&folder.0).pages[0].visits, 3);
+        assert_eq!(History::open(&folder.0, None).pages[0].visits, 3);
     }
 
     #[test]
@@ -578,6 +634,81 @@ mod tests {
         // Only the history knows this title.
         assert_eq!(find_tab("Sent", mail, &open), Some(1));
         assert_eq!(find_tab("Rust", "https://other.test/", &open), None);
+    }
+
+    fn titles(histories: &Histories, logins: Option<SpaceId>) -> Vec<String> {
+        found(&histories.of(logins), "")
+    }
+
+    #[test]
+    fn profiles_do_not_know_the_pages_of_others() {
+        let folder = Folder::new("history-profiles");
+        // As an earlier version has left it.
+        History::open(&folder.0, None).visit("https://shared.test/", "Shared").unwrap();
+        let histories = Histories::new(&folder.0);
+        histories.of(Some(0)).visit("https://main.test/", "Main").unwrap();
+        histories.of(Some(7)).visit("https://work.test/", "Work").unwrap();
+        let old = OldVisit::new("https://old.test/".into(), "Old".into(), 5, 1);
+        assert_eq!(histories.of(Some(7)).import(vec![old]).unwrap(), 1);
+
+        // Also after a restart.
+        for histories in [histories, Histories::new(&folder.0)] {
+            assert_eq!(titles(&histories, None), ["Shared"]);
+            assert_eq!(titles(&histories, Some(0)), ["Main"]);
+            assert_eq!(titles(&histories, Some(7)), ["Work", "Old"]);
+            assert!(titles(&histories, Some(8)).is_empty());
+            assert!(histories.of(Some(0)).suggest("work", []).is_empty());
+            assert_eq!(histories.of(Some(7)).suggest("work", []).len(), 1);
+            assert_eq!(histories.of(Some(0)).last_visit("https://work.test/"), None);
+        }
+    }
+
+    #[test]
+    fn clears_only_the_history_of_one_profile() {
+        let folder = Folder::new("history-profiles-clear");
+        let histories = Histories::new(&folder.0);
+        for (logins, title) in [(None, "Shared"), (Some(0), "Main"), (Some(7), "Work")] {
+            histories.of(logins).visit("https://same.test/", title).unwrap();
+        }
+        histories.of(Some(0)).clear_last(1).unwrap();
+        histories.of(None).clear().unwrap();
+        for histories in [histories, Histories::new(&folder.0)] {
+            assert!(titles(&histories, None).is_empty());
+            assert!(titles(&histories, Some(0)).is_empty());
+            assert_eq!(titles(&histories, Some(7)), ["Work"]);
+        }
+    }
+
+    #[test]
+    fn a_removed_profile_leaves_no_history() {
+        let folder = Folder::new("history-profiles-remove");
+        let mut histories = Histories::new(&folder.0);
+        for (logins, title) in [(None, "Shared"), (Some(0), "Main"), (Some(7), "Work")] {
+            histories.of(logins).visit("https://same.test/", title).unwrap();
+        }
+        fs::write(folder.0.join("history-0.jsonl.new"), "left").unwrap();
+        histories.remove_profile(0).unwrap();
+        let mut files = fs::read_dir(&folder.0).unwrap().map(|file| file.unwrap().file_name());
+        assert!(!files.any(|name| name.to_string_lossy().starts_with("history-0.")));
+        // There is nothing left to delete.
+        histories.remove_profile(0).unwrap();
+        assert!(titles(&histories, Some(0)).is_empty());
+        assert_eq!(titles(&histories, None), ["Shared"]);
+        assert_eq!(titles(&histories, Some(7)), ["Work"]);
+    }
+
+    #[test]
+    fn learns_what_other_windows_have_changed_in_any_profile() {
+        let folder = Folder::new("history-profiles-reload");
+        let mut one = Histories::new(&folder.0);
+        one.of(None).visit("https://a.test/", "Shared").unwrap();
+        one.of(Some(7)).visit("https://a.test/", "Work").unwrap();
+        assert!(!one.reload());
+        Histories::new(&folder.0).of(Some(7)).clear().unwrap();
+        assert!(one.reload());
+        assert!(titles(&one, Some(7)).is_empty());
+        assert_eq!(titles(&one, None), ["Shared"]);
+        assert!(!one.reload());
     }
 
     struct Folder(PathBuf);
@@ -603,7 +734,7 @@ mod tests {
     #[test]
     fn keeps_each_page_once_across_restarts() {
         let folder = Folder::new("history");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         history.visit("https://a.test/", "").unwrap();
         history.set_title("https://a.test/", "First").unwrap();
         history.visit("https://me:secret@b.test/", "Second").unwrap();
@@ -612,16 +743,16 @@ mod tests {
         let file = folder.0.join("history.jsonl");
         OpenOptions::new().append(true).open(&file).unwrap().write_all(b"{\"url\":\"ht").unwrap();
 
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         assert_eq!(found(&history, ""), ["First", "Second"]);
         assert_eq!(found(&history, "SECOND b.test"), ["Second"]);
         assert_eq!(history.pages[1].visits, 2);
         assert!(!fs::read_to_string(&file).unwrap().contains("secret"));
 
         history.remove("https://a.test/").unwrap();
-        assert_eq!(found(&History::open(&folder.0), ""), ["Second"]);
+        assert_eq!(found(&History::open(&folder.0, None), ""), ["Second"]);
         history.clear().unwrap();
-        assert!(found(&History::open(&folder.0), "").is_empty());
+        assert!(found(&History::open(&folder.0, None), "").is_empty());
     }
 
     #[test]
@@ -629,22 +760,22 @@ mod tests {
         let folder = Folder::new("history-line");
         // Stops within the two bytes of an "ä".
         fs::write(folder.0.join("history.jsonl"), b"{\"url\":\"ht\",\"title\":\"\xc3").unwrap();
-        History::open(&folder.0).visit("https://a.test/", "First").unwrap();
-        History::open(&folder.0).visit("https://b.test/", "Second").unwrap();
-        assert_eq!(found(&History::open(&folder.0), ""), ["Second", "First"]);
+        History::open(&folder.0, None).visit("https://a.test/", "First").unwrap();
+        History::open(&folder.0, None).visit("https://b.test/", "Second").unwrap();
+        assert_eq!(found(&History::open(&folder.0, None), ""), ["Second", "First"]);
 
         // Another window stops while this one is open.
-        let mut open = History::open(&folder.0);
+        let mut open = History::open(&folder.0, None);
         let mut file = OpenOptions::new().append(true).open(folder.0.join("history.jsonl")).unwrap();
         file.write_all(b"{\"url\":\"ht").unwrap();
         open.visit("https://c.test/", "Third").unwrap();
-        assert_eq!(found(&History::open(&folder.0), ""), ["Third", "Second", "First"]);
+        assert_eq!(found(&History::open(&folder.0, None), ""), ["Third", "Second", "First"]);
     }
 
     #[test]
     fn suggests_addresses_that_start_like_the_input_first() {
         let folder = Folder::new("suggestions");
-        let mut history = History::open(&folder.0);
+        let mut history = History::open(&folder.0, None);
         for _ in 0..9 {
             history.visit("https://news.test/rust", "News about Rust").unwrap();
         }

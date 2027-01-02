@@ -56,7 +56,7 @@ pub type FolderId = u32;
 /// A group of tabs. The sidebar shows one at a time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Space {
-    /// Also the number of its logins. It only means something on this device.
+    /// Also the number of the profile this space can create. It only means something on this device.
     pub id: SpaceId,
     /// What all devices know it by. Empty until it is shared.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -77,17 +77,23 @@ pub struct Space {
     /// Whether the sidebar is dark. Without this, the system decides.
     #[serde(default)]
     pub dark: Option<bool>,
-    /// Whether websites know the user apart from the other spaces.
+    /// Use the profile with this space's number, as in older sessions.
     #[serde(default)]
     pub own_logins: bool,
-    /// Whether this was so at some time, as the data of the websites is then still there.
+    /// A profile created by another space. This is a store ID, not a link to that space's current choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_profile: Option<SpaceId>,
+    /// Keep the space's own profile available even after switching away from it.
     #[serde(default)]
     pub had_logins: bool,
 }
 
-/// The spaces whose websites have kept logins apart, also if the user has turned that off again.
+/// The non-default profiles, including those kept for later.
 pub fn logins_in(spaces: &[Space]) -> Vec<SpaceId> {
-    spaces.iter().filter(|space| space.own_logins || space.had_logins).map(|space| space.id).collect()
+    let mut profiles: Vec<_> = spaces.iter().flat_map(Space::profiles).collect();
+    profiles.sort_unstable();
+    profiles.dedup();
+    profiles
 }
 
 fn usual_strength() -> u8 {
@@ -106,8 +112,32 @@ impl Space {
             strength: usual_strength(),
             dark: None,
             own_logins: false,
+            shared_profile: None,
             had_logins: false,
         }
+    }
+
+    pub fn profile(&self) -> Option<SpaceId> {
+        if self.own_logins { Some(self.id) } else { self.shared_profile }
+    }
+
+    pub fn profiles(&self) -> impl Iterator<Item = SpaceId> {
+        let own = (self.own_logins || self.had_logins).then_some(self.id);
+        own.into_iter().chain(self.shared_profile)
+    }
+
+    /// A profile can outlive the space that created it, until the last space lets it go.
+    pub fn unused_profiles(&self, remaining: &[Space]) -> Vec<SpaceId> {
+        self.profiles().filter(|id| !Self::keeps_profile(remaining, *id)).collect()
+    }
+
+    pub fn keeps_profile(spaces: &[Space], id: SpaceId) -> bool {
+        spaces.iter().flat_map(Space::profiles).any(|other| other == id)
+    }
+
+    /// Sharing a space never exports a local profile or lets another device choose one here.
+    pub fn without_profile(self) -> Self {
+        Self { own_logins: false, had_logins: false, shared_profile: None, ..self }
     }
 }
 
@@ -231,7 +261,10 @@ impl Session {
         if self.spaces.is_empty() {
             self.spaces.push(Space::new(0, "Main".into()));
         }
-        let next = self.spaces.iter().map(|space| space.id + 1).max().unwrap_or_default();
+        let profiles = logins_in(&self.spaces);
+        self.deleted_spaces.retain(|id| !profiles.contains(id));
+        let numbers = self.spaces.iter().map(|space| space.id).chain(profiles);
+        let next = numbers.chain(self.deleted_spaces.iter().copied()).max().map_or(0, |id| id + 1);
         self.next_space = self.next_space.max(next);
         let first = self.spaces[0].id;
         let Self { tabs, spaces, space, folders, .. } = self;
@@ -424,6 +457,26 @@ mod tests {
         drop(file);
         assert!(SessionFile::open(&folder).unwrap().unwrap().saved().tabs[0].pinned);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn profiles_survive_their_creator_and_are_not_redirected_by_it() {
+        let mut main = Space { own_logins: true, ..Space::new(0, "Main".into()) };
+        let work = Space { shared_profile: Some(0), had_logins: true, ..Space::new(5, "Work".into()) };
+        assert_eq!(main.profile(), work.profile());
+        main.own_logins = false;
+        main.had_logins = true;
+        main.shared_profile = Some(5);
+        assert_eq!(main.profile(), Some(5));
+        assert_eq!(work.profile(), Some(0));
+        assert!(main.unused_profiles(std::slice::from_ref(&work)).is_empty());
+        let mut session = Session { spaces: vec![work], deleted_spaces: vec![0], ..Session::default() };
+        session.repair();
+        assert!(session.deleted_spaces.is_empty());
+        let kept: Session = serde_json::from_str(&serde_json::to_string(&session).unwrap()).unwrap();
+        assert_eq!(kept.spaces[0].profile(), Some(0));
+        assert_eq!(logins_in(&kept.spaces), [0, 5]);
+        assert_eq!(kept.spaces[0].unused_profiles(&[]), [5, 0]);
     }
 
     #[test]

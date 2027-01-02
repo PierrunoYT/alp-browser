@@ -38,6 +38,39 @@
   $("open-boost").onclick = () => send("togglePanel", "boost");
   let edited = null;
   const shownSpace = () => state.spaces.find(space => space.id === state.space);
+  // The number of the profile that a space uses, or nothing for the default one. Its own one has the number of the space.
+  const profileOf = ({ id, own_logins, shared_profile }) => own_logins ? id : shared_profile ?? null;
+  let listedProfiles = "";
+  function showProfiles(space, chosen) {
+    const { spaces } = state;
+    const numbers = new Set([
+      ...spaces.filter(({ own_logins, had_logins }) => own_logins || had_logins).map(({ id }) => id),
+      // The space that a profile comes from may be gone.
+      ...spaces.map(({ shared_profile }) => shared_profile).filter(number => number != null),
+    ]);
+    numbers.delete(space.id);
+    const profiles = new Map([["Default", ""], ["Own", String(space.id)]]);
+    for (const number of numbers) {
+      const owner = spaces.find(({ id }) => id === number);
+      const others = spaces.filter(({ id, shared_profile }) => shared_profile === number && id !== space.id);
+      const users = others.length ? others : [space];
+      const text = owner ? `Profile of ${owner.name}` : `Used by ${users.map(({ name }) => name).join(", ")}`;
+      let label = text;
+      // Spaces can have the same name.
+      for (let count = 2; profiles.has(label); count++) label = `${text} (${count})`;
+      profiles.set(label, String(number));
+    }
+    const select = $("profile").firstElementChild;
+    const listed = JSON.stringify([...profiles]);
+    // New options would close the list while the user chooses.
+    if (listed !== listedProfiles) {
+      listedProfiles = listed;
+      select.replaceChildren(...[...profiles].map(([label, number]) => new Option(label, number)));
+    }
+    if (select.value !== chosen) select.value = chosen;
+    // Another space had the last use of it.
+    if (select.selectedIndex < 0) select.value = String(profileOf(space) ?? "");
+  }
   // A trackpad keeps sending wheel events while the swipe coasts.
   let lastWheel = -Infinity;
   let travel = 0;
@@ -89,6 +122,7 @@
     const listed = JSON.stringify([next.spaces, next.space, recording]);
     if (listed === listedSpaces) return;
     listedSpaces = listed;
+    if (edited !== null) showProfiles(space, $("profile").firstElementChild.value);
     const focused = [...$("spaces").children].indexOf(document.activeElement);
     $("spaces").replaceChildren(...next.spaces.map(({ id, name, icon }, index) => {
       const button = spaceButton(icon || [...name][0]?.toUpperCase() || "•", index < 8 ? hint(name, `Alt+${index + 1}`, `⌃${index + 1}`) : name);
@@ -117,8 +151,9 @@
     $("strength").firstElementChild.value = space.strength;
     $("scheme").value = String(space.dark ?? "");
     showColorChoices();
-    $("own-logins").firstElementChild.checked = space.own_logins;
-    $("own-logins").hidden = !state.has_own_logins;
+    showProfiles(space, String(profileOf(space) ?? ""));
+    $("switch-profile").hidden = true;
+    $("profile").hidden = !state.has_own_logins;
     askToRemove(false);
     $("remove-space").hidden = $("space-to-folder").hidden = state.spaces.length === 1;
     $("space").hidden = false;
@@ -133,15 +168,32 @@
     $("title").ariaExpanded = "false";
   }
   $("title").onclick = () => { if (edited === null) window.editSpace(state.space); else closeSpaceEditor(); };
-  $("space").oninput = () => {
-    showColorChoices();
+  function saveSpace(profile) {
     const scheme = $("scheme").value;
     send("editSpace", {
       id: edited, icon: $("icon").value.trim(), name: $("name").value.trim() || shownSpace().name,
       color: chosenHue("colors"), second_color: chosenHue("second-colors"),
       strength: Number($("strength").firstElementChild.value), dark: scheme ? scheme === "true" : null,
-      own_logins: $("own-logins").firstElementChild.checked,
+      own_logins: profile === edited, shared_profile: profile === edited ? null : profile,
     });
+  }
+  const chosenProfile = () => {
+    const { value } = $("profile").firstElementChild;
+    return value === "" ? null : Number(value);
+  };
+  $("space").oninput = event => {
+    showColorChoices();
+    const previous = shownSpace().shared_profile;
+    const chosen = chosenProfile();
+    // Switching away from the last user of a profile would delete its history and logins.
+    const last = previous != null && previous !== chosen
+      && !state.spaces.some(space => space.id === previous || (space.id !== edited && space.shared_profile === previous));
+    $("switch-profile").hidden = !last;
+    if (!last || !event.target.closest("#profile")) saveSpace(last ? previous : chosen);
+  };
+  $("switch-profile").onclick = () => {
+    $("switch-profile").hidden = true;
+    saveSpace(chosenProfile());
   };
   $("space").onsubmit = event => { event.preventDefault(); closeSpaceEditor(); };
   $("space").onkeydown = event => { if (event.key === "Escape") closeSpaceEditor(); };

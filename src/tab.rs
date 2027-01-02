@@ -70,7 +70,7 @@ pub struct Tab {
     /// The tab with the page that has opened this one, and whether the page may still need that.
     pub opener: Option<TabId>,
     pub needs_opener: bool,
-    /// The space whose own logins the page has, if it does.
+    /// The profile of this page, which several spaces may use. None means the default.
     pub logins: Option<SpaceId>,
     /// The tab with the link, if the user only has a look at the page. It is in front of that tab, and not in the
     /// list of tabs.

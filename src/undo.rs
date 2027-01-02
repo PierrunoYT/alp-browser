@@ -236,10 +236,10 @@ impl Steps {
         self.steps.pop()
     }
 
-    /// Whether undoing something could bring this space back.
-    pub fn has_gone_space(&self, id: SpaceId) -> bool {
+    /// Whether undoing a conversion to a folder could bring back a user of this profile.
+    pub fn can_restore_profile(&self, id: SpaceId) -> bool {
         self.steps.iter().any(|step| match step {
-            Step::Move(step) => step.gone_spaces.iter().any(|(_, space)| space.id == id),
+            Step::Move(step) => step.gone_spaces.iter().any(|(_, space)| space.profiles().any(|other| other == id)),
             Step::Close(_) => false,
         })
     }
@@ -463,6 +463,8 @@ mod tests {
         let space = |id: SpaceId, key: &str| Space { key: key.into(), ..Space::new(id, format!("Space {id}")) };
         let mut before = arrangement(&[1, 2]);
         before.spaces = vec![space(0, "main"), space(5, "five"), space(6, "")];
+        before.spaces[1].had_logins = true;
+        before.spaces[1].shared_profile = Some(8);
         before.tabs[1].space = 5;
         before.folders = vec![Folder::new(1, 5, "In".into(), None)];
         let mut now = arrangement(&[1, 2]);
@@ -471,7 +473,8 @@ mod tests {
             let mut steps = Steps::default();
             steps.start_move(before.clone());
             steps.finish_move(&now, 2);
-            assert!(steps.has_gone_space(5) && !steps.has_gone_space(6));
+            assert!(steps.can_restore_profile(5) && steps.can_restore_profile(8));
+            assert!(!steps.can_restore_profile(6));
             let Some(Step::Move(step)) = steps.take() else { panic!("there is no step") };
             step
         };

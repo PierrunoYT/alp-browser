@@ -17,21 +17,22 @@ use crate::{
 };
 
 impl App {
-    /// Adds the page on screen to the history, or corrects its title there. `loaded` tells whether the page
-    /// has just been loaded.
+    /// Adds the page on screen to the history of its logins, or corrects its title there. `loaded` tells whether the
+    /// page has just been loaded.
     pub fn record_visit(&mut self, index: usize, loaded: bool) {
         let tab = &mut self.tabs[index];
         if self.private || tab.failed.as_ref() == Some(&tab.url) {
             return;
         }
         let Some(url) = tab.lasting_url().map(Cow::into_owned) else { return };
+        let mut history = self.histories.of(tab.logins);
         // The user may have removed this visit from the history before loading the page again.
-        let is_kept = || self.history.last_visit(&url).is_some_and(|time| time >= tab.visited_at);
+        let is_kept = || history.last_visit(&url).is_some_and(|time| time >= tab.visited_at);
         let saved = if tab.visited == url && (!loaded || is_kept()) {
-            self.history.set_title(&url, &tab.title)
+            history.set_title(&url, &tab.title)
         } else {
-            let saved = self.history.visit(&url, &tab.title);
-            tab.visited_at = self.history.last_visit(&url).unwrap_or_default();
+            let saved = history.visit(&url, &tab.title);
+            tab.visited_at = history.last_visit(&url).unwrap_or_default();
             tab.visited = url;
             saved
         };
@@ -40,12 +41,15 @@ impl App {
         }
     }
 
-    /// Also brings the start pages up to date, which show the most used bookmarks.
+    /// Changes the history of the space on screen. Also brings the start pages up to date, which show the most used
+    /// bookmarks.
     pub fn change_history(
         &mut self,
         change: impl FnOnce(&mut History) -> std::io::Result<()>,
     ) -> wry::Result<()> {
-        match change(&mut self.history) {
+        // The start pages need the history again, so it must be free by then.
+        let changed = change(&mut self.histories.of(self.logins_of(self.space)));
+        match changed {
             Ok(()) => self.fill_start_pages(),
             Err(error) => {
                 eprintln!("alp: cannot change the history: {error}");
@@ -160,7 +164,8 @@ impl App {
         match &tab.page {
             Some(Page { webview, .. }) if tab.url == START => {
                 let engine = self.settings.get().search;
-                webview.evaluate_script(&start::script(self.bookmarks.list(), &self.history, engine, self.private))
+                let history = self.histories.of(tab.logins);
+                webview.evaluate_script(&start::script(self.bookmarks.list(), &history, engine, self.private))
             }
             _ => Ok(()),
         }

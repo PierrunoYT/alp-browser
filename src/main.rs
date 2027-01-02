@@ -92,7 +92,7 @@ use factory::with_downloads;
 #[cfg(not(windows))]
 use factory::Held;
 use factory::{TabFactory, own_page};
-use history::History;
+use history::Histories;
 use icons::Icons;
 #[cfg(windows)]
 use launch::restart;
@@ -385,7 +385,7 @@ struct App {
     /// When to show the icons that have changed.
     icons_due: Option<Instant>,
     bookmarks: Bookmarks,
-    history: History,
+    histories: Histories,
     settings: SettingsFile,
     routes: Routes,
     searches: Searches,
@@ -607,7 +607,7 @@ impl App {
             titles_due: None,
             icons: Icons::open(&folder, private),
             icons_due: None,
-            history: History::open(&folder),
+            histories: Histories::new(&folder),
             settings: SettingsFile::open(&folder),
             routes: Routes::open(&folder),
             searches: Searches::open(&folder),
