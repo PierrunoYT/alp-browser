@@ -62,6 +62,7 @@ Alp is one of the open-source desktop apps from [Pierruno](https://pierruno.dev/
   hand, and pinned tabs can be in folders.
 - **Spaces.** Sort your tabs into spaces with their own name, icon and color. A space can have its own cookies and
   logins, to use two accounts of one website. A folder can become a space, and a space a folder in another one.
+  Swipe two fingers left over the sidebar for the next space, or right for the previous one.
 - **Command bar.** With the sidebar, Ctrl+T finds tabs, bookmarks, visited pages and commands.
 - **Split view.** Up to four pages share the window. Drag a tab to a side of the page to put it there, and drag the gap
   between them to give one more room.

@@ -38,8 +38,44 @@
   $("open-boost").onclick = () => send("togglePanel", "boost");
   let edited = null;
   const shownSpace = () => state.spaces.find(space => space.id === state.space);
+  // A trackpad keeps sending wheel events while the swipe coasts.
+  let lastWheel = -Infinity;
+  let travel = 0;
+  let switched = false;
+  let slideTo = null;
+  let direction = 0;
+  document.addEventListener("wheel", event => {
+    if (state?.sidebar == null || state.spaces.length < 2 || event.ctrlKey || event.shiftKey ||
+        event.altKey || event.metaKey || !event.target.closest("#strip, #bar, #favorites")) return;
+    if (event.timeStamp - lastWheel > 180) {
+      travel = 0;
+      switched = false;
+    }
+    lastWheel = event.timeStamp;
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
+      travel = 0;
+      return;
+    }
+    event.preventDefault();
+    if (switched) return;
+    travel += event.deltaX * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? state.sidebar : 1);
+    if (Math.abs(travel) < 60) return;
+    switched = true;
+    direction = Math.sign(travel);
+    const spaces = state.spaces;
+    const index = spaces.findIndex(space => space.id === state.space);
+    slideTo = spaces[(index + direction + spaces.length) % spaces.length].id;
+    send("selectSpace", slideTo);
+  }, { passive: false });
   let listedSpaces = "";
   function showSpaces(next) {
+    if (slideTo === next.space) {
+      slideTo = null;
+      if (next.sidebar !== null && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        $("tabs").animate([{ transform: `translateX(${direction * 100}%)` }, { transform: "none" }],
+          { duration: 180, easing: "ease-out" });
+      }
+    }
     const space = next.spaces.find(space => space.id === next.space);
     document.documentElement.classList.toggle("colored", space.color !== null);
     document.documentElement.style.setProperty("--hue", space.color ?? 0);

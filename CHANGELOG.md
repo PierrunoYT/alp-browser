@@ -4,6 +4,10 @@ Notable changes to Alp are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Swipe left or right with two fingers over the sidebar to switch spaces.
+
 ## [0.1.0] - 2026-12-28
 
 Alp is a small, open-source browser built in Rust. It blocks ads and trackers from the start, keeps your history on your
